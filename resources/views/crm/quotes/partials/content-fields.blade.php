@@ -1,0 +1,14 @@
+<div class="row">
+@foreach($contentFields as $key=>$label)
+    <div class="form-group {{ in_array($key,['headline','subtitle','email_subject','scope','unit_price','item_description']) ? 'col-md-6' : 'col-12' }}">
+        <label for="quote-content-{{ $key }}">{{ $label }}</label>
+        @if(in_array($key,['headline','subtitle','email_subject','scope','unit_price','item_description','intro_title','benefits_title']))
+            <input id="quote-content-{{ $key }}" name="content[{{ $key }}]" class="form-control" value="{{ old('content.'.$key,$content[$key]??'') }}" {{ $key==='unit_price'?'type=number min=0 step=0.01':'' }}>
+        @else
+            <textarea id="quote-content-{{ $key }}" name="content[{{ $key }}]" class="form-control" rows="{{ in_array($key,['benefits','introduction','conditions'])?5:3 }}">{{ old('content.'.$key,$content[$key]??'') }}</textarea>
+        @endif
+        @error('content.'.$key)<small class="text-danger">{{ $message }}</small>@enderror
+    </div>
+@endforeach
+</div>
+<p class="small text-muted">En el correo puedes usar @{{nombre}}, @{{servicio}}, @{{numero}} y @{{total}}. El botón Pagar ahora se añade automáticamente con el importe del presupuesto.</p>

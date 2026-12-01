@@ -6,6 +6,8 @@ use App\Models\CrmQuote;
 use App\Models\CrmQuoteItem;
 use App\Models\Lead;
 use App\Models\User;
+use App\Models\{CrmQuoteTemplate, Servicio};
+use App\Services\{CrmQuoteTemplates, CrmQuoteDeliveryService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -17,7 +19,7 @@ class CrmQuoteController extends Controller
     public function listing(Request $request)
     {
         $status = (string) $request->query('status', '');
-        $query = CrmQuote::query()->with(['lead:id,nombre', 'client:id,name', 'createdBy:id,name'])->withCount('items');
+        $query = CrmQuote::query()->with(['lead:id,nombre', 'client:id,name', 'createdBy:id,name','servicio','profile','paymentOrder','deliveries.mailLog'])->withCount('items');
         $query->when(isset(CrmQuote::STATUSES[$status]), fn ($q) => $q->where('status', $status));
         $query->when($request->filled('q'), function ($q) use ($request): void {
             $term = '%' . trim($request->query('q')) . '%';
@@ -41,12 +43,15 @@ class CrmQuoteController extends Controller
             'contactLabel' => $lead ? trim($lead->nombre . ' · ' . ($lead->email ?: '')) . ' (Lead)' : ($client ? trim($client->name . ' · ' . ($client->email ?: '')) . ' (Representado)' : ''),
             'action' => route('crm.quotes.store'), 'method' => 'POST',
             'statuses' => CrmQuote::STATUSES,
+            ...$this->editorData(),
         ]);
     }
 
     public function edit(CrmQuote $quote)
     {
-        $quote->load(['lead:id,nombre,email', 'client:id,name,email', 'items']);
+        $quote->load(['lead:id,nombre,email', 'client:id,name,email', 'items','profile','servicio','paymentOrder']);
+        abort_if($quote->status === 'paid' || $quote->paymentOrder, 409, 'Este presupuesto tiene un pago iniciado y conserva sus condiciones.');
+        app(CrmQuoteTemplates::class)->profile($quote);
         return view('crm.quotes.form', [
             'quote' => $quote,
             'items' => $quote->items->map(fn (CrmQuoteItem $item) => $item->only(['description', 'quantity', 'unit_price']))->all(),
@@ -55,6 +60,7 @@ class CrmQuoteController extends Controller
                 : ($quote->client ? trim($quote->client->name . ' · ' . ($quote->client->email ?: '')) . ' (Representado)' : ''),
             'action' => route('crm.quotes.update', $quote), 'method' => 'PUT',
             'statuses' => CrmQuote::STATUSES,
+            ...$this->editorData(),
         ]);
     }
 
@@ -62,9 +68,9 @@ class CrmQuoteController extends Controller
     {
         $data = $this->validated($request);
         [$data['lead_id'], $data['client_id']] = $this->contactIds($request);
-        $this->persist($data, $request->user()->id);
+        $quote = $this->persist($data, $request->user()->id);
 
-        return redirect()->route('crm.quotes.index')->with('success', 'Presupuesto guardado como registro CRM.');
+        return redirect()->route('crm.quotes.show', $quote)->with('success', 'Presupuesto guardado. Revísalo y envíalo cuando esté listo.');
     }
 
     public function update(Request $request, CrmQuote $quote)
@@ -72,10 +78,13 @@ class CrmQuoteController extends Controller
         $data = $this->validated($request);
         [$data['lead_id'], $data['client_id']] = $this->contactIds($request);
         DB::transaction(function () use ($data, $quote): void {
+            $quote = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
+            abort_if($quote->status === 'paid' || $quote->paymentOrder()->exists(), 409, 'Este presupuesto tiene un pago iniciado. Conservamos sus condiciones e importe para evitar cobros inconsistentes.');
+            abort_if($quote->deliveries()->where('status','reserved')->exists(),409,'Espere a que termine el envío antes de editar el presupuesto.');
             $this->updateQuote($quote, $data);
         });
 
-        return redirect()->route('crm.quotes.index')->with('success', 'Presupuesto actualizado.');
+        return redirect()->route('crm.quotes.show', $quote)->with('success', 'Nueva versión guardada. Los correos anteriores conservan la propuesta que se envió.');
     }
 
     private function validated(Request $request): array
@@ -83,14 +92,17 @@ class CrmQuoteController extends Controller
         return $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:10000'],
-            'currency' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
+            'currency' => ['required', Rule::in(['EUR','USD','GBP'])],
             'tax_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'status' => ['required', Rule::in(array_keys(CrmQuote::STATUSES))],
+            'status' => ['required', Rule::in(['draft','rejected','expired'])],
+            'servicio_id' => ['required','integer','exists:servicios,id'],
+            'template_id' => ['nullable','integer','exists:crm_quote_templates,id'],
+            'content' => ['required','array'], 'followups_enabled' => ['sometimes','boolean'],
             'valid_until' => ['nullable', 'date'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.description' => ['required', 'string', 'max:255'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:1000000'],
-            'items.*.unit_price' => ['required', 'numeric', 'min:0', 'max:100000000'],
+            'items.*.quantity' => ['required', 'numeric', 'min:0.01', 'max:1000000'],
+            'items.*.unit_price' => ['required', 'numeric', 'min:0', 'max:999999.99'],
             'lead_id' => ['nullable', 'integer', 'exists:leads,id'],
             'client_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);
@@ -121,16 +133,19 @@ class CrmQuoteController extends Controller
         return DB::transaction(function () use ($data, $actorId): CrmQuote {
             $items = $data['items'];
             $taxPercent = (float) ($data['tax_percent'] ?? 0);
-            unset($data['items'], $data['tax_percent']);
+            $profile = $this->profileData($data);
+            unset($data['items'], $data['tax_percent'], $data['content'], $data['template_id'], $data['followups_enabled']);
+            $data['status'] = 'draft';
             $data['currency'] = strtoupper($data['currency']);
             $data['created_by_user_id'] = $actorId;
             $quote = CrmQuote::create([
                 ...$data,
-                'quote_number' => 'TMP-' . Str::uuid(),
+                'quote_number' => 'TMP-' . Str::random(24),
                 'subtotal' => 0, 'tax_amount' => 0, 'total' => 0,
             ]);
             $quote->quote_number = sprintf('COT-%s-%06d', now()->format('Y'), $quote->id);
             $this->replaceItemsAndTotals($quote, $items, $taxPercent);
+            $quote->profile()->create($profile);
 
             return $quote;
         });
@@ -140,7 +155,11 @@ class CrmQuoteController extends Controller
     {
         $items = $data['items'];
         $taxPercent = (float) ($data['tax_percent'] ?? 0);
-        unset($data['items'], $data['tax_percent']);
+        $profileData = $this->profileData($data);
+        unset($data['items'], $data['tax_percent'], $data['content'], $data['template_id'], $data['followups_enabled']);
+        $profile = app(CrmQuoteTemplates::class)->profile($quote);
+        // A revision needs explicit delivery; it never silently replaces an emailed proposal.
+        $profile->update($profileData + ['revision'=>$profile->revision+1,'next_followup_at'=>null]);
         $data['currency'] = strtoupper($data['currency']);
         $quote->update($data);
         $quote->items()->delete();
@@ -150,18 +169,92 @@ class CrmQuoteController extends Controller
     private function replaceItemsAndTotals(CrmQuote $quote, array $items, float $taxPercent): void
     {
         $subtotal = 0.0;
+        $rows = [];
         foreach (array_values($items) as $position => $item) {
             $quantity = round((float) $item['quantity'], 2);
             $unitPrice = round((float) $item['unit_price'], 2);
             $amount = round($quantity * $unitPrice, 2);
-            $quote->items()->create([
+            if ($amount > 999999.99) throw ValidationException::withMessages(['items'=>'El importe de cada concepto no puede superar 999.999,99.']);
+            $rows[] = [
                 'description' => $item['description'], 'quantity' => $quantity,
                 'unit_price' => $unitPrice, 'amount' => $amount, 'position' => $position,
-            ]);
+            ];
             $subtotal += $amount;
         }
         $subtotal = round($subtotal, 2);
         $taxAmount = round($subtotal * $taxPercent / 100, 2);
+        if ($subtotal + $taxAmount < 1 || $subtotal + $taxAmount > 999999.99) {
+            throw ValidationException::withMessages(['items' => 'El total debe estar entre 1 y 999.999,99 para pagar desde la app.']);
+        }
+        $quote->items()->createMany($rows);
         $quote->update(['subtotal' => $subtotal, 'tax_amount' => $taxAmount, 'total' => round($subtotal + $taxAmount, 2)]);
+    }
+
+    private function profileData(array $data): array
+    {
+        if (!empty($data['template_id'])) {
+            $template = CrmQuoteTemplate::findOrFail($data['template_id']);
+            if ($template->servicio_id && (int)$template->servicio_id !== (int)$data['servicio_id'])
+                throw ValidationException::withMessages(['template_id'=>'La plantilla debe corresponder al servicio seleccionado.']);
+        }
+        return ['template_id'=>$data['template_id']??null, 'content'=>app(CrmQuoteTemplates::class)->validate($data['content']),
+            'followups_enabled'=>(bool)($data['followups_enabled']??false)];
+    }
+
+    private function editorData(): array
+    {
+        $services = Servicio::orderBy('nombre')->get();
+        $templates = CrmQuoteTemplate::whereNotNull('servicio_id')->get()->keyBy('servicio_id');
+        return ['services'=>$services, 'serviceTemplates'=>$services->mapWithKeys(fn ($s)=>[$s->id=>[
+            'template_id'=>$templates->get($s->id)?->id,
+            'content'=>$templates->get($s->id)?->content ?: app(CrmQuoteTemplates::class)->defaults($s),
+        ]]),
+            'contentFields'=>CrmQuoteTemplates::FIELDS];
+    }
+
+    public function show(CrmQuote $quote)
+    {
+        $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder');
+        return view('crm.quotes.show',compact('quote'));
+    }
+
+    public function receipt(CrmQuote $quote)
+    {
+        abort_unless($quote->paymentOrder?->status === 'paid', 404);
+        return response(app(\App\Services\CrmQuotePdf::class)->receipt($quote->paymentOrder))
+            ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="Comprobante-'.$quote->quote_number.'.pdf"')
+            ->header('Cache-Control','private, no-store');
+    }
+
+    public function preview(CrmQuote $quote)
+    {
+        return response()->view('crm.quotes.document',['snapshot'=>app(CrmQuoteTemplates::class)->snapshot($quote),
+            'payUrl'=>null,'pdf'=>false])->header('Cache-Control','private, no-store');
+    }
+
+    public function pdf(CrmQuote $quote)
+    {
+        return response(app(\App\Services\CrmQuotePdf::class)->render(app(CrmQuoteTemplates::class)->snapshot($quote),route('quotes.client.show',$quote)))
+            ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="'.$quote->quote_number.'.pdf"')->header('Cache-Control','private, no-store');
+    }
+
+    public function send(CrmQuote $quote, CrmQuoteDeliveryService $delivery)
+    {
+        $sent=$delivery->send($quote);
+        return back()->with($sent?'success':'error',$sent?'Presupuesto enviado con PDF y botón Pagar ahora.':'No se confirmó el envío. Revisa su historial antes de volver a enviar.');
+    }
+
+    public function response(Request $request, CrmQuote $quote, CrmQuoteDeliveryService $delivery)
+    {
+        $data=$request->validate(['kind'=>['required',Rule::in(['interested','question','accepted','rejected','unsubscribed','responded'])],
+            'message'=>['nullable','string','max:3000']]);
+        $delivery->response($quote,$data['kind'],$data['message']??null);
+        return back()->with('success','Respuesta registrada. Seguimiento automático detenido.');
+    }
+
+    public function stop(CrmQuote $quote, CrmQuoteDeliveryService $delivery)
+    {
+        $delivery->stop(app(CrmQuoteTemplates::class)->profile($quote),'manual');
+        return back()->with('success','Seguimiento detenido.');
     }
 }

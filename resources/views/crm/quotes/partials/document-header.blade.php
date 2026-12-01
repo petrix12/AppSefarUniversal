@@ -1,0 +1,1 @@
+<table class="quote-head"><tr><td><img class="quote-logo" src="{{ $image('img/logonormal.png') }}" alt="Sefar Universal"></td><td class="quote-tagline">Hazlo posible con Sefar Universal<br>sefaruniversal.com</td></tr></table>

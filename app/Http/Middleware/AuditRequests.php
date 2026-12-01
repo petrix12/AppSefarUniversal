@@ -17,7 +17,7 @@ class AuditRequests
             $user = $request->user();
             $userId = $user?->getAuthIdentifier();
 
-            if ($userId === null) {
+            if ($userId === null || $request->routeIs('quotes.public.*')) {
                 return $response;
             }
 

@@ -49,12 +49,16 @@ class RouteAuthenticationCoverageTest extends TestCase
             'banca-online-2026/pago/{token}/stripe', 'banca-online-2026/gracias/{token}',
             'banca-online-2026/{country}', 'banca-online-2026/{country}/{plan}', 'banca-online-2026/{plan}',
             'email/t/{recipient}/open', 'email/t/{recipient}/click/{url}', 'email/unsubscribe/{recipient}',
+            // Random, 256-bit delivery capabilities. Payments additionally require the recipient's login.
+            'presupuesto/{token}', 'presupuesto/{token}/apertura.gif', 'presupuesto/{token}/pdf',
+            'presupuesto/{token}/respuesta', 'presupuesto/{token}/pagar',
             'livewire/livewire.js', 'livewire/livewire.min.js.map',
         ];
         // These handlers verify provider signatures or existing integration tokens.
         $providerAuthenticated = [
             'api/marketing/ses-events', 'api/stripe/banca-online/webhook', 'api/webhooks/monday', 'api/webhooks/kalendia/stripe', 'api/webhooks/kalendia',
             'api/webhooks/{provider}', 'api/webhooks/stripe/admin/{account}',
+            'api/stripe/quotes/webhook',
         ];
         $unprotected = [];
 

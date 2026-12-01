@@ -41,5 +41,7 @@ Los recordatorios de pago de registro conservan la cadencia de quince días y se
 
 ## Antes de entregar un cambio
 
+El módulo de presupuestos incorpora plantillas por servicio, PDF editable desde sus textos, envío individual, importación CSV/Excel y lotes por SES, tres recordatorios de quince días y pago con comprobante. Uso y despliegue: [Presupuestos: envío, seguimiento y pago](presupuestos-envio-seguimiento-y-pago.md).
+
 - Comprueba que la pantalla respeta el diseño de Sefar en modo claro y oscuro.
 - Revisa el texto visible y confirma que la persona del expediente se llama **representado** en todos los módulos.

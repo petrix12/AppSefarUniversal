@@ -265,6 +265,7 @@ return [
                 ['text' => 'Leads CRM', 'icon' => 'fa-fw fas fa-user-plus', 'icon_color' => 'white', 'route' => 'crm.leads.index', 'can' => 'administrador', 'data' => ['search' => 'crm leads prospectos contactos']],
                 ['text' => 'Actividades CRM', 'icon' => 'fa-fw fas fa-history', 'icon_color' => 'white', 'route' => 'crm.activities.index', 'can' => 'administrador', 'data' => ['search' => 'crm actividades llamadas correos whatsapp reuniones']],
                 ['text' => 'Presupuestos CRM', 'icon' => 'fa-fw fas fa-file-invoice-dollar', 'icon_color' => 'white', 'route' => 'crm.quotes.index', 'can' => 'administrador', 'data' => ['search' => 'crm presupuestos cotizaciones propuestas']],
+                ['text' => 'Envíos de presupuestos', 'icon' => 'fa-fw fas fa-mail-bulk', 'route' => 'crm.quote-batches.index', 'can' => 'administrador'],
                 [
                     'text' => 'Propuestas y estrategia',
                     'icon' => 'fa-fw fas fa-lightbulb',
@@ -610,6 +611,7 @@ return [
                     'route' => 'clientes.getinfo',
                     'can' => 'finish.register',
                 ],
+                ['text' => 'Mis presupuestos', 'icon' => 'fa-fw fas fa-file-invoice', 'route' => 'quotes.client.index', 'can' => 'cliente'],
                 ['text' => 'Agendar reunión inicial', 'route' => 'clientes.meeting', 'icon' => 'fa-fw fas fa-calendar-check', 'can' => 'registration.meeting'],
                 ['text' => 'Mis reuniones', 'route' => 'clientes.meetings', 'icon' => 'fa-fw fas fa-calendar-alt', 'can' => 'cliente'],
                 ['text' => 'Contratar consulta', 'route' => 'clientes.consultations', 'icon' => 'fa-fw fas fa-comments', 'can' => 'cliente'],

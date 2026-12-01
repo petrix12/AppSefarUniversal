@@ -46,6 +46,7 @@ Route::post('/marketing/ses-events', MarketingSesWebhookController::class)
     ->withoutMiddleware('throttle:api');
 
 Route::post('/stripe/banca-online/webhook', BancaOnlineStripeWebhookController::class);
+Route::post('/stripe/quotes/webhook', \App\Http\Controllers\CrmQuoteStripeWebhookController::class)->name('quotes.stripe.webhook');
 
 Route::post('/webhooks/monday', MondayWebhookController::class)
     ->name('api.monday.webhook')

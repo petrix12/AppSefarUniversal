@@ -70,6 +70,9 @@ class Kernel extends ConsoleKernel
         ->dailyAt('09:00')
         ->timezone('America/Caracas')
         ->withoutOverlapping();
+        $schedule->command('followups:crm-quotes')->dailyAt('09:30')->timezone('America/Caracas')->withoutOverlapping();
+        $schedule->command('quotes:reconcile-payments')->everyTenMinutes()->withoutOverlapping();
+        $schedule->command('quotes:send-batches')->everyMinute()->withoutOverlapping(15);
         $schedule->command('cos:refresh-active-clients')
             ->dailyAt('02:15')
             ->timezone('America/Caracas')

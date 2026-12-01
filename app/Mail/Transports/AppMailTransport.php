@@ -53,6 +53,12 @@ class AppMailTransport implements TransportInterface
             'subject' => $message instanceof Email ? Str::limit($message->getSubject() ?? '', 250, '') : null,
             'is_test' => $this->isTest, 'status' => 'sending',
         ]) : null;
+        if ($log && $message instanceof Email) {
+            $quoteDelivery = $message->getHeaders()->get('X-Sefar-Quote-Delivery')?->getBodyAsString();
+            if (is_string($quoteDelivery) && ctype_digit($quoteDelivery) && Schema::hasTable('crm_quote_deliveries')) {
+                \App\Models\CrmQuoteDelivery::whereKey($quoteDelivery)->update(['app_mail_log_id'=>$log->id]);
+            }
+        }
         if ($provider === 'ses' && $log && $message instanceof Email) {
             $message->getHeaders()->add(new MetadataHeader('app_mail_log_id', (string) $log->id));
         }

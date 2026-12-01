@@ -14,11 +14,12 @@ class CrmQuote extends Model
         'accepted' => 'Aceptado',
         'rejected' => 'Rechazado',
         'expired' => 'Vencido',
+        'paid' => 'Pagado',
     ];
 
     protected $fillable = [
         'quote_number', 'lead_id', 'client_id', 'created_by_user_id', 'title', 'description',
-        'subtotal', 'tax_amount', 'total', 'currency', 'status', 'valid_until',
+        'subtotal', 'tax_amount', 'total', 'currency', 'status', 'valid_until', 'servicio_id',
     ];
 
     protected function casts(): array
@@ -44,5 +45,18 @@ class CrmQuote extends Model
     public function items(): HasMany
     {
         return $this->hasMany(CrmQuoteItem::class)->orderBy('position');
+    }
+
+    public function servicio() { return $this->belongsTo(Servicio::class); }
+    public function profile() { return $this->hasOne(CrmQuoteProfile::class); }
+    public function deliveries() { return $this->hasMany(CrmQuoteDelivery::class)->latest('id'); }
+    public function latestSentDelivery()
+    {
+        return $this->hasOne(CrmQuoteDelivery::class)->ofMany(['id'=>'max'],fn ($query)=>$query->where('status','sent'));
+    }
+    public function paymentOrder() { return $this->hasOne(CrmQuotePaymentOrder::class); }
+    public function isExpired(): bool
+    {
+        return $this->valid_until && $this->valid_until->format('Y-m-d') < now('America/Caracas')->format('Y-m-d');
     }
 }

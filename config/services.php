@@ -64,6 +64,7 @@ return [
     ],
 
     'stripe' => [
+        'quote_webhook_secret' => env('STRIPE_QUOTE_WEBHOOK_SECRET', env('STRIPE_WEBHOOK_SECRET')),
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),
         // Historical account only. Never fall back to the principal or the retired regional key.

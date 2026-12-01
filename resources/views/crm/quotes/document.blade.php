@@ -1,0 +1,9 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ $snapshot['number'] }} · Sefar Universal</title>
+<style>{!! file_get_contents(public_path('css/crm-quotes.css')) !!}
+@if(!empty($pdf))
+@page{margin:18px 22px}body{margin:0;font-family:"DejaVu Sans",sans-serif;color:#093143}.quote-shell{padding:0;background:#fff}.quote-sheet{width:100%;max-width:none;box-shadow:none;border-radius:0;margin:0}.quote-sheet+.quote-sheet{page-break-before:always}.quote-head td{padding:12px 20px}.quote-logo{width:100px}.quote-hero{height:180px}.quote-hero-secondary{height:155px;margin:0 20px}.quote-body{padding:16px 22px 20px;font-size:10px;line-height:1.55}.quote-body h1{font-size:27px;margin:15px 0 10px}.quote-body h2{font-size:14px;margin:14px 0 8px}.quote-body p{margin-bottom:12px}.quote-recipient{font-size:9px}.quote-ribbon{font-size:11px;padding:8px 12px}.quote-price{font-size:10px}.quote-price td,.quote-price th{padding:8px}.quote-grand-total{font-size:18px;margin:12px 0}.quote-authority p{font-size:12px;width:46%;margin:5px 0}.quote-cta{font-size:13px;padding:10px 20px}.quote-foot{font-size:8px;padding:10px 22px}.quote-body h2,.quote-grand-total{page-break-after:avoid}tr{page-break-inside:avoid}
+@endif
+@if(!empty($pdf))
+.quote-sheet{overflow:visible}.quote-sheet+.quote-sheet{page-break-before:auto}.quote-page-break{page-break-before:always}.quote-intro-page .quote-hero{height:220px}.quote-intro-page .quote-body{font-size:14px;line-height:1.65;padding-top:24px;padding-bottom:30px}.quote-intro-page .quote-body h1{font-size:34px}.quote-intro-page .quote-body h2{font-size:18px}.quote-intro-page .quote-body p{margin-bottom:18px}.quote-body{font-size:12px}.quote-authority p{font-size:14px}.quote-head{page-break-inside:avoid}
+@endif
+</style></head><body><main class="quote-shell">@include('crm.quotes.partials.document-pages')</main></body></html>

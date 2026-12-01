@@ -8,6 +8,23 @@ use App\Http\Controllers\RegisterV2Controller;
 use Illuminate\Support\Facades\Route;
 
 // Explicit public entry points. Internal application routes belong in web.php.
+// Personal proposal links are 256-bit capabilities; payments additionally require the recipient's account.
+Route::prefix('presupuesto/{token}')->where(['token'=>'[a-f0-9]{64}'])->middleware('throttle:60,1')->name('quotes.public.')->group(function () {
+    $controller=\App\Http\Controllers\CrmQuotePublicController::class;
+    Route::get('/',[$controller,'show'])->name('show');
+    Route::get('/apertura.gif',[$controller,'pixel'])->name('open');
+    Route::get('/pdf',[$controller,'pdf'])->name('pdf');
+    Route::post('/respuesta',[$controller,'response'])->middleware('throttle:10,1')->name('response');
+    Route::get('/pagar',[$controller,'pay'])->name('pay');
+});
+Route::middleware('auth')->prefix('mis-presupuestos')->name('quotes.client.')->group(function () {
+    $controller=\App\Http\Controllers\CrmQuotePublicController::class;
+    Route::get('/',[$controller,'listing'])->name('index');
+    Route::get('/{quote}',[$controller,'client'])->whereNumber('quote')->name('show');
+    Route::post('/{quote}/pago',[$controller,'intent'])->whereNumber('quote')->middleware('throttle:6,1')->name('intent');
+    Route::get('/{quote}/confirmar',[$controller,'complete'])->whereNumber('quote')->middleware('throttle:20,1')->name('complete');
+    Route::get('/{quote}/comprobante',[$controller,'receipt'])->whereNumber('quote')->name('receipt');
+});
 Route::get('/registerv2', [RegisterV2Controller::class, 'index'])->name('register.v2.form');
 Route::post('/registerv2', [RegisterV2Controller::class, 'store'])->name('register.v2');
 Route::get('/auth/google', [GoogleAuthenticationController::class, 'loginRedirect'])

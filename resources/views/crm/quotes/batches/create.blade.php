@@ -1,0 +1,29 @@
+@extends('adminlte::page')
+@section('title','Preparar envío de presupuestos')
+@section('content_header')<h1>Un servicio, múltiples presupuestos</h1>@stop
+@section('content')
+@if($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+@if(!$sesReady)<div class="alert alert-warning">Configure Amazon SES en Correo de la app para enviar el lote. Puede preparar y revisar la lista.</div>@endif
+<form method="POST" action="{{ route('crm.quote-batches.store') }}" enctype="multipart/form-data">@csrf
+<input type="hidden" name="uuid" value="{{ old('uuid',(string)\Illuminate\Support\Str::uuid()) }}"><input type="hidden" name="template_id" id="batch-template-id" value="{{ old('template_id',$presets->get($serviceId)['template_id']??null) }}">
+<div class="card card-outline card-primary"><div class="card-body"><div class="form-row">
+<div class="form-group col-md-6"><label>Nombre del lote</label><input class="form-control" name="batch_name" maxlength="255" value="{{ old('batch_name') }}" required placeholder="Ej.: Estrategia España · Diciembre"></div>
+<div class="form-group col-md-6"><label>Servicio para todos los presupuestos</label><select class="form-control" id="batch-service" name="servicio_id" required>@foreach($services as $service)<option value="{{ $service->id }}" @selected((string)old('servicio_id',$serviceId)===(string)$service->id)>{{ $service->nombre }}</option>@endforeach</select></div>
+<div class="form-group col-md-6"><label>Nombre del presupuesto</label><input class="form-control" id="batch-title" name="title" value="{{ old('title',$content['headline']??'') }}" required maxlength="255"></div>
+<div class="form-group col-md-2"><label>Moneda</label><select class="form-control" name="currency">@foreach(['EUR','USD','GBP'] as $currency)<option @selected(old('currency','EUR')===$currency)>{{ $currency }}</option>@endforeach</select></div>
+<div class="form-group col-md-2"><label>Impuesto (%)</label><input type="number" min="0" max="100" step="0.01" class="form-control" name="tax_percent" value="{{ old('tax_percent',0) }}" required></div>
+<div class="form-group col-md-2"><label>Válido hasta</label><input type="date" class="form-control" name="valid_until" value="{{ old('valid_until',now()->addDays(60)->toDateString()) }}"></div>
+</div><p>Cada representado recibirá un presupuesto de una unidad del servicio, con el precio indicado abajo, su PDF, enlace privado y botón <strong>Pagar ahora</strong>.</p>
+<div class="form-row align-items-end"><div class="form-group col-md-4"><label for="quote-content-unit_price">Precio por presupuesto, antes de impuestos</label><input id="quote-content-unit_price" type="number" name="content[unit_price]" min="1" max="999999.99" step="0.01" class="form-control" value="{{ old('content.unit_price',$content['unit_price']??0) }}" required></div><div class="form-group col-md-8"><strong id="batch-total"></strong></div></div>
+<div class="form-group"><label>Importar Excel (.xlsx) o CSV</label><input type="file" class="form-control-file" name="recipients" accept=".csv,.txt,.xlsx"><small>Primera hoja, columnas <strong>email</strong> o <strong>correo</strong> y, opcionalmente, nombre y apellidos. Hasta {{ config('crm_quotes.max_import_rows') }} filas y 5 MB. <a href="{{ route('crm.quote-batches.sample') }}">Descargar ejemplo CSV</a>.</small></div>
+<div class="form-group"><label>O pegar una lista de correos</label><textarea class="form-control" name="recipient_text" rows="5" placeholder="persona@ejemplo.com&#10;otra@ejemplo.com">{{ old('recipient_text') }}</textarea><small>Un correo por línea. También puede pegar CSV con encabezados nombre,email. Use el archivo o este campo.</small></div>
+<input type="hidden" name="followups_enabled" value="0"><div class="custom-control custom-switch mb-3"><input type="checkbox" class="custom-control-input" id="batch-followups" name="followups_enabled" value="1" @checked(old('followups_enabled',true))><label class="custom-control-label" for="batch-followups">Máximo 3 recordatorios cada 15 días por presupuesto</label></div>
+<details><summary class="font-weight-bold mb-3">Editar textos y correo por presupuesto</summary>@include('crm.quotes.partials.content-fields',['contentFields'=>array_diff_key($contentFields,['unit_price'=>true])])</details>
+<p class="text-muted">Los correos que ya pertenecen a un representado se vincularán a su cuenta. Para los demás se creará un contacto lead, sin crear cuentas ni modificar la tabla de usuarios.</p>
+<a class="btn btn-outline-secondary" href="{{ route('crm.quote-batches.index') }}">Volver</a> <button class="btn btn-primary">Importar y revisar destinatarios</button>
+</div></div></form>
+@stop
+@section('js')
+<script type="application/json" id="batch-presets">@json($presets)</script>
+<script>(()=>{const presets=JSON.parse(document.getElementById('batch-presets').textContent);const price=document.getElementById('quote-content-unit_price');const tax=document.querySelector('[name="tax_percent"]');const currency=document.querySelector('[name="currency"]');const total=()=>{const cents=Math.round((Number(price.value)||0)*100);const taxCents=Math.round(cents*(Number(tax.value)||0)/100);document.getElementById('batch-total').textContent=`Total por presupuesto: ${((cents+taxCents)/100).toFixed(2)} ${currency.value}`;};[price,tax,currency].forEach(field=>field.addEventListener('input',total));document.getElementById('batch-service').addEventListener('change',event=>{const preset=presets[event.target.value];if(!preset)return;document.getElementById('batch-template-id').value=preset.template_id||'';document.getElementById('batch-title').value=preset.content.headline;Object.entries(preset.content).forEach(([key,value])=>{const field=document.getElementById(`quote-content-${key}`);if(field)field.value=value||'';});total();});total();})();</script>
+@stop

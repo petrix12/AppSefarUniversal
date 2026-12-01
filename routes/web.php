@@ -249,9 +249,31 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::put('/activities/{activity}', [\App\Http\Controllers\CrmActivityController::class, 'update'])->name('activities.update');
             Route::get('/quotes', [\App\Http\Controllers\CrmQuoteController::class, 'listing'])->name('quotes.index');
             Route::get('/quotes/create', [\App\Http\Controllers\CrmQuoteController::class, 'create'])->name('quotes.create');
+            Route::prefix('quotes/batches')->name('quote-batches.')->group(function () {
+                Route::get('/',[\App\Http\Controllers\CrmQuoteBatchController::class,'listing'])->name('index');
+                Route::get('/create',[\App\Http\Controllers\CrmQuoteBatchController::class,'create'])->name('create');
+                Route::get('/sample',[\App\Http\Controllers\CrmQuoteBatchController::class,'sample'])->name('sample');
+                Route::post('/',[\App\Http\Controllers\CrmQuoteBatchController::class,'store'])->middleware('throttle:10,1')->name('store');
+                Route::get('/{batch}',[\App\Http\Controllers\CrmQuoteBatchController::class,'show'])->whereNumber('batch')->name('show');
+                Route::get('/{batch}/preview',[\App\Http\Controllers\CrmQuoteBatchController::class,'preview'])->whereNumber('batch')->name('preview');
+                Route::post('/{batch}/confirm',[\App\Http\Controllers\CrmQuoteBatchController::class,'confirm'])->whereNumber('batch')->name('confirm');
+                Route::post('/{batch}/cancel',[\App\Http\Controllers\CrmQuoteBatchController::class,'cancel'])->whereNumber('batch')->name('cancel');
+            });
+            Route::get('/quotes/templates', [\App\Http\Controllers\CrmQuoteTemplateController::class, 'listing'])->name('quote-templates.index');
+            Route::get('/quotes/templates/create', [\App\Http\Controllers\CrmQuoteTemplateController::class, 'create'])->name('quote-templates.create');
+            Route::post('/quotes/templates', [\App\Http\Controllers\CrmQuoteTemplateController::class, 'store'])->name('quote-templates.store');
+            Route::get('/quotes/templates/{template}/edit', [\App\Http\Controllers\CrmQuoteTemplateController::class, 'edit'])->whereNumber('template')->name('quote-templates.edit');
+            Route::put('/quotes/templates/{template}', [\App\Http\Controllers\CrmQuoteTemplateController::class, 'update'])->whereNumber('template')->name('quote-templates.update');
             Route::post('/quotes', [\App\Http\Controllers\CrmQuoteController::class, 'store'])->name('quotes.store');
             Route::get('/quotes/{quote}/edit', [\App\Http\Controllers\CrmQuoteController::class, 'edit'])->name('quotes.edit');
             Route::put('/quotes/{quote}', [\App\Http\Controllers\CrmQuoteController::class, 'update'])->name('quotes.update');
+            Route::get('/quotes/{quote}', [\App\Http\Controllers\CrmQuoteController::class, 'show'])->whereNumber('quote')->name('quotes.show');
+            Route::get('/quotes/{quote}/preview', [\App\Http\Controllers\CrmQuoteController::class, 'preview'])->whereNumber('quote')->name('quotes.preview');
+            Route::get('/quotes/{quote}/pdf', [\App\Http\Controllers\CrmQuoteController::class, 'pdf'])->whereNumber('quote')->name('quotes.pdf');
+            Route::get('/quotes/{quote}/receipt', [\App\Http\Controllers\CrmQuoteController::class, 'receipt'])->whereNumber('quote')->name('quotes.receipt');
+            Route::post('/quotes/{quote}/send', [\App\Http\Controllers\CrmQuoteController::class, 'send'])->whereNumber('quote')->middleware('throttle:5,1')->name('quotes.send');
+            Route::post('/quotes/{quote}/response', [\App\Http\Controllers\CrmQuoteController::class, 'response'])->whereNumber('quote')->name('quotes.response');
+            Route::post('/quotes/{quote}/stop', [\App\Http\Controllers\CrmQuoteController::class, 'stop'])->whereNumber('quote')->name('quotes.stop');
         });
 
     Route::middleware(['auth', 'can:superadmin'])

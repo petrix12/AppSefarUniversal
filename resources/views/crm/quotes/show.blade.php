@@ -1,0 +1,56 @@
+@extends('adminlte::page')
+@section('title', $quote->quote_number)
+@section('content_header')
+<div class="d-flex flex-wrap justify-content-between align-items-center"><h1>{{ $quote->quote_number }}</h1><a href="{{ route('crm.quotes.index') }}" class="btn btn-outline-secondary">Volver a presupuestos</a></div>
+@stop
+@section('content')
+@php
+    $profile=$quote->profile;
+    $sentCurrent=$profile && $quote->deliveries->contains(fn ($d)=>$d->status==='sent' && $d->revision===$profile->revision && $d->kind==='initial');
+    $uncertain=$quote->deliveries->contains(fn ($d)=>in_array($d->status,['reserved','uncertain']));
+    $stops=['paid'=>'Pago confirmado','limit_reached'=>'Se enviaron los 3 recordatorios','manual'=>'Detenido por el equipo','interested'=>'Interés confirmado','question'=>'Consulta recibida','accepted'=>'Presupuesto aceptado','rejected'=>'Presupuesto rechazado','responded'=>'Respuesta registrada','unsubscribed'=>'Solicitud de no continuar','delivery_unconfirmed'=>'Envío pendiente de revisión','contact_changed'=>'Cambió el correo del contacto'];
+    $deliveryStates=['reserved'=>'Preparando envío','sent'=>'Enviado','uncertain'=>'Revisar envío','skipped'=>'Envío omitido'];
+    $mailStates=['accepted'=>'Aceptado por el proveedor','delivered'=>'Entregado','bounced'=>'Rebotado','complained'=>'Queja registrada','failed'=>'Fallo de envío'];
+@endphp
+@foreach(['success','error'] as $flash) @if(session($flash))<div class="alert alert-{{ $flash==='success'?'success':'warning' }}">{{ session($flash) }}</div>@endif @endforeach
+@if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
+<div class="row">
+    <div class="col-lg-8"><div class="card card-outline card-primary"><div class="card-body">
+        <h2 class="h4">{{ $quote->title }}</h2><p>{{ $quote->client?->name ?: $quote->lead?->nombre ?: 'Contacto no disponible' }} · {{ $quote->client?->email ?: $quote->lead?->email }}</p>
+        <p><strong>Servicio:</strong> {{ $quote->servicio?->nombre ?: 'Asigne un servicio para habilitar envío y pago' }}<br><strong>Estado:</strong> {{ \App\Models\CrmQuote::STATUSES[$quote->status] ?? $quote->status }} · Versión {{ $profile?->revision ?: 1 }}<br><strong>Vigencia:</strong> {{ $quote->valid_until?->format('d/m/Y') ?: 'Sin fecha límite' }}</p>
+        <p class="h3 mb-3">{{ number_format((float)$quote->total,2,',','.') }} {{ $quote->currency }}</p>
+        <div class="d-flex flex-wrap" style="gap:8px">
+            <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="{{ route('crm.quotes.preview',$quote) }}">Vista previa</a>
+            <a class="btn btn-outline-primary" href="{{ route('crm.quotes.pdf',$quote) }}">Descargar PDF</a>
+            <a class="btn btn-outline-primary" href="{{ route('crm.quote-batches.create',['servicio_id'=>$quote->servicio_id]) }}">Crear lote de este servicio</a>
+            @if(!$quote->paymentOrder && $quote->status!=='paid')<a class="btn btn-outline-secondary" href="{{ route('crm.quotes.edit',$quote) }}">Editar presupuesto</a>@endif
+            @if($quote->status==='paid')<a class="btn btn-success" href="{{ route('crm.quotes.receipt',$quote) }}">Descargar comprobante</a>
+            @elseif(in_array($quote->status,['draft','sent']) && !$quote->isExpired())
+            <form method="POST" action="{{ route('crm.quotes.send',$quote) }}">@csrf<button class="btn btn-primary" @disabled($sentCurrent || $uncertain || !$quote->servicio_id)>Enviar por correo con Pagar ahora</button></form>
+            @endif
+        </div>
+        @if($sentCurrent)<p class="small text-muted mt-3 mb-0">Esta versión ya se envió. Edite el presupuesto para preparar una nueva versión.</p>@endif
+        @if($uncertain)<div class="alert alert-warning mt-3 mb-0">Hay un envío pendiente de revisión. Compruebe su registro con el proveedor antes de repetirlo.</div>@endif
+        @if($quote->paymentOrder && $quote->status!=='paid')<div class="alert alert-info mt-3 mb-0">El representado inició el pago. El importe y las condiciones se conservan mientras se comprueba este mismo intento.</div>@endif
+        @if($quote->status==='paid')<p class="small text-muted mt-3">Comprobante por correo: {{ ['pending'=>'Pendiente de envío','sending'=>'En comprobación','sent'=>'Enviado','blocked'=>'Dirección no disponible para correo','uncertain'=>'Envío pendiente de revisión'][$quote->paymentOrder?->receipt_status]??'En revisión' }}.</p>@endif
+    </div></div></div>
+    <div class="col-lg-4"><div class="card"><div class="card-header"><h3 class="card-title">Seguimiento automático</h3></div><div class="card-body">
+        <p><strong>{{ $profile?->followup_count ?: 0 }} de 3</strong> recordatorios · cada 15 días</p>
+        @if($profile?->stopped_at)<p>{{ $stops[$profile->stop_reason] ?? 'Seguimiento detenido' }}</p>
+        @elseif(!$profile?->followups_enabled)<p>Seguimiento desactivado.</p>
+        @elseif($profile?->next_followup_at && $quote->status==='sent' && !$quote->isExpired())<p>Próximo envío: {{ $profile->next_followup_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</p>
+        @else<p>Sin envío automático programado.</p>@endif
+        @if($profile && !$profile->stopped_at && $quote->status==='sent')<form method="POST" action="{{ route('crm.quotes.stop',$quote) }}">@csrf<button class="btn btn-outline-secondary btn-sm">Detener seguimiento</button></form>@endif
+        @if($profile?->responded_at)<hr><p class="mb-1"><strong>Respuesta recibida</strong> · {{ $profile->responded_at->format('d/m/Y H:i') }}</p><p class="mb-0" style="white-space:pre-line">{{ $profile->response_message }}</p>@endif
+    </div></div></div>
+</div>
+<div class="card"><div class="card-header"><h3 class="card-title">Historial de envío y actividad</h3></div><div class="card-body p-0 table-responsive">
+<table class="table mb-0"><thead><tr><th>Envío</th><th>Destinatario</th><th>Entrega</th><th>Apertura detectada</th><th>Visita al presupuesto</th><th>PDF descargado</th></tr></thead><tbody>
+@forelse($quote->deliveries as $delivery)
+<tr><td>{{ $delivery->kind==='initial'?'Presupuesto':'Recordatorio '.$delivery->sequence }} · v{{ $delivery->revision }}<br><small>{{ $delivery->sent_at?->format('d/m/Y H:i') ?: $delivery->created_at->format('d/m/Y H:i') }}</small></td><td>{{ $delivery->recipient_email }}</td><td>{{ $deliveryStates[$delivery->status] ?? $delivery->status }}@if($delivery->mailLog)<br><small>{{ $mailStates[$delivery->mailLog->status] ?? 'En comprobación' }}</small>@endif</td><td>{{ $delivery->opened_at?->format('d/m/Y H:i') ?: 'Sin señal' }}</td><td>{{ $delivery->viewed_at?->format('d/m/Y H:i') ?: 'Sin visita' }}</td><td>{{ $delivery->pdf_downloaded_at?->format('d/m/Y H:i') ?: 'Sin señal' }}</td></tr>
+@empty<tr><td colspan="6" class="text-muted text-center py-4">Este presupuesto todavía no se ha enviado.</td></tr>@endforelse
+</tbody></table></div><div class="card-footer small text-muted">Las aperturas pueden proceder de filtros o aplicaciones de correo. Una apertura o visita no confirma lectura ni aceptación. Las respuestas por correo o teléfono deben registrarse abajo para detener el seguimiento.</div></div>
+@if($quote->status!=='paid')
+<div class="card"><div class="card-header"><h3 class="card-title">Registrar respuesta recibida por correo o teléfono</h3></div><div class="card-body"><form method="POST" action="{{ route('crm.quotes.response',$quote) }}">@csrf<div class="form-row"><div class="form-group col-md-4"><label>Respuesta</label><select name="kind" class="form-control"><option value="responded">Respondió al presupuesto</option><option value="interested">Desea continuar</option><option value="accepted">Aceptó el presupuesto</option><option value="question">Tiene una consulta</option><option value="rejected">Rechaza el presupuesto</option><option value="unsubscribed">No desea más recordatorios</option></select></div><div class="form-group col-md-8"><label>Detalle</label><textarea name="message" class="form-control" maxlength="3000" rows="2"></textarea></div></div><button class="btn btn-primary">Guardar respuesta y detener seguimiento</button></form></div></div>
+@endif
+@stop
