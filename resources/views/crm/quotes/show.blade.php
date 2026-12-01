@@ -11,6 +11,7 @@
     $stops=['paid'=>'Pago confirmado','limit_reached'=>'Se enviaron los 3 recordatorios','manual'=>'Detenido por el equipo','interested'=>'Interés confirmado','question'=>'Consulta recibida','accepted'=>'Presupuesto aceptado','rejected'=>'Presupuesto rechazado','responded'=>'Respuesta registrada','unsubscribed'=>'Solicitud de no continuar','delivery_unconfirmed'=>'Envío pendiente de revisión','contact_changed'=>'Cambió el correo del contacto'];
     $deliveryStates=['reserved'=>'Preparando envío','sent'=>'Enviado','uncertain'=>'Revisar envío','skipped'=>'Envío omitido'];
     $mailStates=['accepted'=>'Aceptado por el proveedor','delivered'=>'Entregado','bounced'=>'Rebotado','complained'=>'Queja registrada','failed'=>'Fallo de envío'];
+    $stops['partial_payment']='Abono confirmado';
 @endphp
 @foreach(['success','error'] as $flash) @if(session($flash))<div class="alert alert-{{ $flash==='success'?'success':'warning' }}">{{ session($flash) }}</div>@endif @endforeach
 @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
@@ -19,6 +20,7 @@
         <h2 class="h4">{{ $quote->title }}</h2><p>{{ $quote->client?->name ?: $quote->lead?->nombre ?: 'Contacto no disponible' }} · {{ $quote->client?->email ?: $quote->lead?->email }}</p>
         <p><strong>Servicio:</strong> {{ $quote->servicio?->nombre ?: 'Asigne un servicio para habilitar envío y pago' }}<br><strong>Estado:</strong> {{ \App\Models\CrmQuote::STATUSES[$quote->status] ?? $quote->status }} · Versión {{ $profile?->revision ?: 1 }}<br><strong>Vigencia:</strong> {{ $quote->valid_until?->format('d/m/Y') ?: 'Sin fecha límite' }}</p>
         <p class="h3 mb-3">{{ number_format((float)$quote->total,2,',','.') }} {{ $quote->currency }}</p>
+        @if($progress['paid_cents']>0)<p><strong>Pagado:</strong> {{ number_format($progress['paid_cents']/100,2,',','.') }} {{ $quote->currency }} · <strong>Saldo pendiente:</strong> {{ number_format($progress['balance_cents']/100,2,',','.') }} {{ $quote->currency }}</p>@endif
         <div class="d-flex flex-wrap" style="gap:8px">
             <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="{{ route('crm.quotes.preview',$quote) }}">Vista previa</a>
             <a class="btn btn-outline-primary" href="{{ route('crm.quotes.pdf',$quote) }}">Descargar PDF</a>
@@ -50,7 +52,10 @@
 <tr><td>{{ $delivery->kind==='initial'?'Presupuesto':'Recordatorio '.$delivery->sequence }} · v{{ $delivery->revision }}<br><small>{{ $delivery->sent_at?->format('d/m/Y H:i') ?: $delivery->created_at->format('d/m/Y H:i') }}</small></td><td>{{ $delivery->recipient_email }}</td><td>{{ $deliveryStates[$delivery->status] ?? $delivery->status }}@if($delivery->mailLog)<br><small>{{ $mailStates[$delivery->mailLog->status] ?? 'En comprobación' }}</small>@endif</td><td>{{ $delivery->opened_at?->format('d/m/Y H:i') ?: 'Sin señal' }}</td><td>{{ $delivery->viewed_at?->format('d/m/Y H:i') ?: 'Sin visita' }}</td><td>{{ $delivery->pdf_downloaded_at?->format('d/m/Y H:i') ?: 'Sin señal' }}</td></tr>
 @empty<tr><td colspan="6" class="text-muted text-center py-4">Este presupuesto todavía no se ha enviado.</td></tr>@endforelse
 </tbody></table></div><div class="card-footer small text-muted">Las aperturas pueden proceder de filtros o aplicaciones de correo. Una apertura o visita no confirma lectura ni aceptación. Las respuestas por correo o teléfono deben registrarse abajo para detener el seguimiento.</div></div>
-@if($quote->status!=='paid')
+@if($quote->paymentOrders->where('status','paid')->isNotEmpty())
+<div class="card"><div class="card-header"><h3 class="card-title">Abonos y comprobantes</h3></div><div class="card-body table-responsive p-0"><table class="table mb-0"><thead><tr><th>Pago</th><th>Fecha</th><th>Importe</th><th>Saldo tras el pago</th><th>Comprobante</th></tr></thead><tbody>@foreach($quote->paymentOrders->where('status','paid') as $payment)<tr><td>{{ $payment->payment_summary['number']??$loop->iteration }}</td><td>{{ $payment->paid_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</td><td>{{ number_format((float)$payment->amount,2,',','.') }} {{ $payment->currency }}</td><td>{{ number_format(($payment->payment_summary['balance_cents']??0)/100,2,',','.') }} {{ $payment->currency }}</td><td><a href="{{ route('crm.quotes.receipt',['quote'=>$quote,'payment'=>$payment->id]) }}">Descargar comprobante #{{ $payment->factura_id }}</a></td></tr>@endforeach</tbody></table></div></div>
+@endif
+@if(!in_array($quote->status,['paid','partially_paid'],true))
 <div class="card"><div class="card-header"><h3 class="card-title">Registrar respuesta recibida por correo o teléfono</h3></div><div class="card-body"><form method="POST" action="{{ route('crm.quotes.response',$quote) }}">@csrf<div class="form-row"><div class="form-group col-md-4"><label>Respuesta</label><select name="kind" class="form-control"><option value="responded">Respondió al presupuesto</option><option value="interested">Desea continuar</option><option value="accepted">Aceptó el presupuesto</option><option value="question">Tiene una consulta</option><option value="rejected">Rechaza el presupuesto</option><option value="unsubscribed">No desea más recordatorios</option></select></div><div class="form-group col-md-8"><label>Detalle</label><textarea name="message" class="form-control" maxlength="3000" rows="2"></textarea></div></div><button class="btn btn-primary">Guardar respuesta y detener seguimiento</button></form></div></div>
 @endif
 @stop

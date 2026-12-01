@@ -257,6 +257,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
                 Route::get('/{batch}',[\App\Http\Controllers\CrmQuoteBatchController::class,'show'])->whereNumber('batch')->name('show');
                 Route::get('/{batch}/preview',[\App\Http\Controllers\CrmQuoteBatchController::class,'preview'])->whereNumber('batch')->name('preview');
                 Route::post('/{batch}/confirm',[\App\Http\Controllers\CrmQuoteBatchController::class,'confirm'])->whereNumber('batch')->name('confirm');
+                Route::post('/{batch}/selection',[\App\Http\Controllers\CrmQuoteBatchController::class,'selection'])->whereNumber('batch')->name('selection');
                 Route::post('/{batch}/cancel',[\App\Http\Controllers\CrmQuoteBatchController::class,'cancel'])->whereNumber('batch')->name('cancel');
             });
             Route::get('/quotes/templates', [\App\Http\Controllers\CrmQuoteTemplateController::class, 'listing'])->name('quote-templates.index');

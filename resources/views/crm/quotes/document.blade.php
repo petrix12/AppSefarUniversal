@@ -6,4 +6,5 @@
 @if(!empty($pdf))
 .quote-sheet{overflow:visible}.quote-sheet+.quote-sheet{page-break-before:auto}.quote-page-break{page-break-before:always}.quote-intro-page .quote-hero{height:220px}.quote-intro-page .quote-body{font-size:14px;line-height:1.65;padding-top:24px;padding-bottom:30px}.quote-intro-page .quote-body h1{font-size:34px}.quote-intro-page .quote-body h2{font-size:18px}.quote-intro-page .quote-body p{margin-bottom:18px}.quote-body{font-size:12px}.quote-authority p{font-size:14px}.quote-head{page-break-inside:avoid}
 @endif
+@if(!empty($pdf)).quote-hero-secondary.quote-audit-hero{height:155px}@endif
 </style></head><body><main class="quote-shell">@include('crm.quotes.partials.document-pages')</main></body></html>

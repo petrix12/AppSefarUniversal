@@ -1,22 +1,47 @@
 @extends('adminlte::page')
 @section('title','Pagar presupuesto')
 @section('content_header')<h1>{{ $snapshot['number'] }} · {{ $snapshot['service_name'] }}</h1>@stop
-@section('css')<link rel="stylesheet" href="{{ asset('css/crm-quotes.css') }}">@stop
+@section('css')<link rel="stylesheet" href="{{ asset('css/crm-quotes.css') }}"><link rel="stylesheet" href="{{ asset('css/crm-quote-workspace.css') }}">@stop
 @section('content')
+@php
+    $money=fn($cents)=>number_format($cents/100,2,',','.').' '.$quote->currency;
+    $pendingAmount=$pending?\App\Support\QuoteMoney::cents($pending->amount):null;
+    $installment=$pending && $pendingAmount<$progress['balance_cents'];
+@endphp
+<div class="quote-workspace">
 @if(session('error'))<div class="alert alert-warning">{{ session('error') }}</div>@endif
-<div class="card"><div class="card-body"><h2 class="h4">{{ $snapshot['title'] }}</h2><p class="h3">{{ number_format((float)$snapshot['total'],2,',','.') }} {{ $snapshot['currency'] }}</p>
+<div class="qw-panel"><h2 class="h4">{{ $snapshot['title'] }}</h2>
+<div class="qw-stats qw-money-stats"><div class="qw-stat"><span>Presupuesto</span><strong>{{ $money($progress['total_cents']) }}</strong></div><div class="qw-stat"><span>Pagado</span><strong>{{ $money($progress['paid_cents']) }}</strong></div><div class="qw-stat"><span>Saldo pendiente</span><strong>{{ $money($progress['balance_cents']) }}</strong></div></div>
+<div class="qw-payment-progress" role="progressbar" aria-label="Porcentaje pagado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $progress['total_cents']?round($progress['paid_cents']*100/$progress['total_cents']):0 }}"><span style="width:{{ $progress['total_cents']?min(100,$progress['paid_cents']*100/$progress['total_cents']):0 }}%"></span></div>
 @if($quote->status==='paid')
-<div class="alert alert-success">Pago confirmado. Gracias por confiar en Sefar Universal.</div><a class="btn btn-primary" href="{{ route('quotes.client.receipt',$quote) }}">Descargar mi comprobante</a>
+<div class="alert alert-success">Pago confirmado. Gracias por confiar en Sefar Universal.</div>
 @elseif($payable && $configured)
-<p>El pago corresponde al importe y servicio de este presupuesto.</p>
+@if($progress['paid_cents']>0)<p>Su abono está confirmado. Puede pagar el saldo o continuar con otro abono.</p>@endif
+<form id="quote-payment-form" data-intent-url="{{ route('quotes.client.intent',$quote) }}" data-return-url="{{ route('quotes.client.complete',$quote) }}" data-cancel-url="{{ route('quotes.client.cancel-payment',$quote) }}" data-key="{{ config('services.stripe.key') }}" data-reference="{{ $pending?->uuid }}" data-currency="{{ $quote->currency }}">
+@csrf<input type="hidden" name="payment_key" value="{{ $pending?->checkout_key ?: (string)\Illuminate\Support\Str::uuid() }}">
+<div class="row">
+<div class="col-md-6 mb-3"><label class="qw-amount-choice"><input type="radio" name="payment_option" value="full" @checked(!$installment) @disabled($pending)>Pagar {{ $progress['paid_cents']?'el saldo':'el total' }}<small>{{ $money($progress['balance_cents']) }}</small></label></div>
+@if($progress['balance_cents']>$progress['minimum_cents'])
+<div class="col-md-6 mb-3"><label class="qw-amount-choice"><input type="radio" name="payment_option" value="installment" @checked($installment) @disabled($pending)>Realizar un abono<small>Desde {{ $money($progress['minimum_cents']) }} · mínimo 20 % del presupuesto</small></label></div>
+@endif
+</div>
+<div id="quote-installment-fields" class="form-group" @if(!$installment) hidden @endif><label for="quote-installment-amount">¿Cuánto desea abonar? ({{ $quote->currency }})</label><input class="form-control" style="max-width:320px" id="quote-installment-amount" type="number" name="installment_amount" min="{{ \App\Support\QuoteMoney::decimal($progress['minimum_cents']) }}" max="{{ \App\Support\QuoteMoney::decimal($progress['balance_cents']) }}" step="0.01" value="{{ $installment?$pending->amount:\App\Support\QuoteMoney::decimal($progress['minimum_cents']) }}" @readonly($pending)><small class="form-text text-muted">Cada abono debe cubrir al menos el 20 % del total original. El último puede ser el saldo restante. Cada pago genera su comprobante.</small></div>
+<p class="small text-muted">Usted decide cuándo realizar cada pago. Los abonos no generan cargos automáticos en su tarjeta.</p>
 <button type="button" class="btn btn-primary btn-lg" id="quote-pay-now">Pagar ahora</button>
+<button type="button" class="btn btn-outline-secondary" id="quote-change-amount" @if(!$pending) hidden @endif>Cambiar importe</button>
+@if($pending)<p class="small text-muted mt-2">Hay un pago preparado de {{ $money($pendingAmount) }}. Puede reanudarlo o cambiar su importe antes de pagar.</p>@endif
 <div class="modal fade" id="quote-payment-modal" tabindex="-1" role="dialog" aria-labelledby="quote-payment-title" aria-hidden="true"><div class="modal-dialog modal-dialog-centered" role="document"><div class="modal-content">
 <div class="modal-header"><h2 class="modal-title h5" id="quote-payment-title">Pagar {{ $quote->quote_number }}</h2><button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">&times;</button></div><div class="modal-body">
-<form id="quote-payment-form" data-intent-url="{{ route('quotes.client.intent',$quote) }}" data-return-url="{{ route('quotes.client.complete',$quote) }}" data-key="{{ config('services.stripe.key') }}">@csrf
-<div id="quote-payment-element"></div><p id="quote-payment-message" role="status" aria-live="polite" class="mt-3"></p><button class="btn btn-primary btn-block mt-3" id="quote-payment-submit" disabled>Confirmar pago · {{ number_format((float)$quote->total,2,',','.') }} {{ $quote->currency }}</button></form>
-<button type="button" class="btn btn-link mt-2" id="quote-payment-check">Comprobar mi pago</button></div></div></div></div>
+<p id="quote-payment-amount" class="h4"></p><div id="quote-payment-element"></div><p id="quote-payment-message" role="status" aria-live="polite" class="mt-3"></p><button class="btn btn-primary btn-block mt-3" id="quote-payment-submit" disabled>Confirmar pago</button>
+<button type="button" class="btn btn-link mt-2" id="quote-payment-check">Comprobar mi pago</button>
+</div></div></div></div>
+</form>
 @else<div class="alert alert-info">{{ $quote->isExpired()?'El presupuesto venció. Solicite su actualización.':'Contacte con Atención al Representado para continuar con esta propuesta.' }}</div>@endif
-</div></div>
-<details class="card"><summary class="card-header">Ver mi presupuesto</summary><div class="card-body">@include('crm.quotes.partials.document-pages',['payUrl'=>null,'pdf'=>false])</div></details>
+</div>
+@if($payments->isNotEmpty())
+<div class="qw-panel"><h2 class="h5">Mis pagos y comprobantes</h2><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Pago</th><th>Fecha</th><th>Importe</th><th>Saldo después del pago</th><th></th></tr></thead><tbody>@foreach($payments as $payment)<tr><td>{{ $payment->payment_summary['number']??$loop->iteration }}</td><td>{{ $payment->paid_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</td><td>{{ number_format((float)$payment->amount,2,',','.') }} {{ $payment->currency }}</td><td>{{ $money($payment->payment_summary['balance_cents']??0) }}</td><td><a href="{{ route('quotes.client.receipt',['quote'=>$quote,'payment'=>$payment->id]) }}" class="btn btn-sm btn-outline-primary">Descargar mi comprobante</a></td></tr>@endforeach</tbody></table></div></div>
+@endif
+<details class="qw-panel qw-details"><summary>Ver mi presupuesto</summary>@include('crm.quotes.partials.document-pages',['payUrl'=>null,'pdf'=>false])</details>
+</div>
 @stop
-@section('js')@if($payable && $configured && $quote->status!=='paid')<script src="https://js.stripe.com/v3/"></script><script src="{{ asset('js/crm-quote-payment.js') }}"></script>@endif@stop
+@section('js')@if($payable && $configured && $quote->status!=='paid')<script src="https://js.stripe.com/v3/"></script><script src="{{ asset('js/crm-quote-payment.js') }}?v={{ filemtime(public_path('js/crm-quote-payment.js')) }}"></script>@endif@stop

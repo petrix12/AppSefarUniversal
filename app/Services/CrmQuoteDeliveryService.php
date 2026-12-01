@@ -15,7 +15,11 @@ class CrmQuoteDeliveryService
         $delivery = DB::transaction(function () use ($quote, $followup) {
             $row = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
             $profile = $row->profile()->lockForUpdate()->firstOrFail();
-            if (in_array($row->status, ['paid','rejected','accepted','expired'], true) || $row->isExpired()) return null;
+            if (in_array($row->status, ['paid','partially_paid','rejected','accepted','expired'], true)) return null;
+            if (!$followup && !empty($profile->content['validity_from_send']) && !$row->deliveries()->where('revision',$profile->revision)->where('kind','initial')->where('status','sent')->exists()) {
+                $row->update(['valid_until'=>now('America/Caracas')->addDays((int)$profile->content['validity_days'])->toDateString()]);
+            }
+            if ($row->isExpired()) return null;
             if (!$row->servicio_id) throw ValidationException::withMessages(['send' => 'Selecciona el servicio antes de enviar.']);
             if ($profile->delivery_provider === 'ses' && !app(AppMailSettings::class)->sesReady()) {
                 throw ValidationException::withMessages(['send'=>'Configure Amazon SES de correo de la app antes de enviar este presupuesto.']);
@@ -98,7 +102,7 @@ class CrmQuoteDeliveryService
             $row = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
             $profile = app(CrmQuoteTemplates::class)->profile($row);
             abort_if($revision !== null && $revision !== $profile->revision,409,'Solicite la versión vigente del presupuesto.');
-            if ($row->status === 'paid') return;
+            if (in_array($row->status,['paid','partially_paid'],true)) return;
             $profile->update(['response_kind'=>$kind,'response_message'=>$message,'responded_at'=>now()]);
             $this->stop($profile,$kind);
             if (in_array($kind,['accepted','rejected'],true)) $row->update(['status'=>$kind]);

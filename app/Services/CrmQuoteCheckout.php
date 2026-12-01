@@ -1,8 +1,10 @@
 <?php
+
 namespace App\Services;
 
 use App\Models\{Compras, CrmQuote, CrmQuotePaymentOrder, User};
 use App\Services\Payments\ConfirmedPaymentInvoiceService;
+use App\Support\QuoteMoney;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -10,15 +12,18 @@ use Illuminate\Validation\ValidationException;
 class CrmQuoteCheckout
 {
     public function __construct(private CrmQuoteStripeGateway $stripe) {}
+
     public function mode(): string
     {
-        return preg_match('/^(?:sk|rk)_(live|test)_/',(string)config('services.stripe.secret'),$m)?$m[1]:'unknown';
+        return preg_match('/^(?:sk|rk)_(live|test)_/',(string)config('services.stripe.secret'),$match)?$match[1]:'unknown';
     }
+
     public function configured(): bool
     {
         return in_array($this->mode(),['live','test'],true)
             && str_starts_with((string)config('services.stripe.key'),'pk_'.$this->mode().'_');
     }
+
     public function assertOwner(CrmQuote $quote, User $user): void
     {
         abort_unless($user->hasRole('Cliente'),403,'El pago debe realizarlo el representado desde su cuenta.');
@@ -30,38 +35,105 @@ class CrmQuoteCheckout
                 'Accede con la cuenta verificada del correo al que enviamos este presupuesto.');
         }
     }
+
+    public function progress(CrmQuote $quote): array
+    {
+        $total=QuoteMoney::cents($quote->total);
+        $paid=$quote->paidCents();
+        $balance=max(0,$total-$paid);
+        // All supported quotes use two decimals. Keep each charge and remaining balance at least 1 unit.
+        $minimum=min($balance,max(100,intdiv($total+4,5)));
+        return ['total_cents'=>$total,'paid_cents'=>$paid,'balance_cents'=>$balance,'minimum_cents'=>$minimum];
+    }
+
     public function assertPayable(CrmQuote $quote): void
     {
-        abort_if(in_array($quote->status,['rejected','expired'],true) || $quote->isExpired(),422,'El presupuesto no está vigente. Solicita una actualización.');
-        abort_unless($quote->servicio_id && (float)$quote->total > 0 && in_array($quote->currency,['EUR','USD','GBP'],true),422,'Este presupuesto necesita revisar su servicio, importe o moneda antes del pago.');
-        abort_unless($quote->profile && $quote->deliveries()->where('status','sent')->where('revision',$quote->profile->revision)->exists(),422,'Esta versión todavía no ha sido enviada al representado.');
+        $paid=$quote->paidCents();
+        abort_if(in_array($quote->status,['rejected','expired'],true) || (!$paid && $quote->isExpired()),422,
+            'El presupuesto no está vigente. Solicita una actualización.');
+        abort_unless(($quote->servicio_id || $paid) && QuoteMoney::cents($quote->total)>0 && in_array($quote->currency,['EUR','USD','GBP'],true),422,
+            'Este presupuesto necesita revisar su servicio, importe o moneda antes del pago.');
+        abort_unless($quote->profile && $quote->deliveries()->where('status','sent')->where('revision',$quote->profile->revision)->exists(),422,
+            'Esta versión todavía no ha sido enviada al representado.');
     }
-    public function begin(CrmQuote $quote, User $user): array
+
+    private function chosenAmount(CrmQuote $quote,array $selection): int
+    {
+        $p=$this->progress($quote);
+        if (($selection['payment_option']??'full')==='full') return $p['balance_cents'];
+        if (($selection['payment_option']??null)!=='installment' || !Str::isUuid($selection['payment_key']??'')) {
+            throw ValidationException::withMessages(['payment'=>'La solicitud de abono necesita una referencia válida.']);
+        }
+        $amount=QuoteMoney::cents($selection['installment_amount']??'0');
+        if ($amount<$p['minimum_cents'] || $amount>$p['balance_cents']) {
+            throw ValidationException::withMessages(['installment_amount'=>'El abono debe estar entre '.QuoteMoney::decimal($p['minimum_cents']).' y '.QuoteMoney::decimal($p['balance_cents']).' '.$quote->currency.'.']);
+        }
+        $remaining=$p['balance_cents']-$amount;
+        if ($remaining>0 && $remaining<100) {
+            throw ValidationException::withMessages(['installment_amount'=>'Ajuste el abono para dejar al menos 1 '.$quote->currency.' pendiente, o pague el saldo completo.']);
+        }
+        return $amount;
+    }
+
+    public function result(CrmQuote $quote,?CrmQuotePaymentOrder $order=null): array
+    {
+        $p=$this->progress($quote);
+        return ['paid'=>$p['balance_cents']===0,'payment_confirmed'=>$order?->status==='paid',
+            'payment_reference'=>$order?->uuid,'payment_status'=>$order?->status,
+            'amount'=>$order?->amount,'currency'=>$quote->currency,
+            'paid_amount'=>QuoteMoney::decimal($p['paid_cents']),'balance'=>QuoteMoney::decimal($p['balance_cents']),
+            'minimum_installment'=>QuoteMoney::decimal($p['minimum_cents'])];
+    }
+
+    public function begin(CrmQuote $quote,User $user,array $selection=[]): array
     {
         $this->assertOwner($quote,$user);
-        if ($quote->status === 'paid') return ['paid'=>true];
-        $this->assertPayable($quote);
+        if ($quote->status==='paid') return $this->result($quote);
         if (!$this->configured()) throw ValidationException::withMessages(['payment'=>'La pasarela de la app todavía no está configurada.']);
-        $order=DB::transaction(function () use ($quote,$user) {
+        $order=DB::transaction(function () use ($quote,$user,$selection) {
             $quote=CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
-            $this->assertOwner($quote,$user); $this->assertPayable($quote);
-            $order=$quote->paymentOrder()->lockForUpdate()->first();
-            if (!$order) $order=$quote->paymentOrder()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$user->id,
-                'revision'=>$quote->profile->revision,'amount'=>$quote->total,'currency'=>$quote->currency,'stripe_mode'=>$this->mode(),
-                'snapshot'=>$quote->deliveries()->where('status','sent')->where('revision',$quote->profile->revision)->firstOrFail()->snapshot]);
+            $this->assertOwner($quote,$user);
+            $key=$selection['payment_key']??null;
+            $previous=$key?CrmQuotePaymentOrder::where('checkout_key',$key)->first():null;
+            if ($key && !$previous) {
+                $previousId=DB::table('crm_quote_payment_requests')->where('request_key',$key)->value('order_id');
+                $previous=$previousId?CrmQuotePaymentOrder::find($previousId):null;
+            }
+            if ($previous) {
+                abort_unless((int)$previous->crm_quote_id===(int)$quote->id && (int)$previous->user_id===(int)$user->id,409);
+                if (in_array($previous->status,['paid','canceled'],true)) return $previous;
+            }
+            $this->assertPayable($quote);
+            if (!$quote->balanceCents()) return null;
+            $order=$quote->activePaymentOrder()->lockForUpdate()->first();
+            if (!$order) {
+                $amount=$this->chosenAmount($quote,$selection);
+                $order=$quote->paymentOrders()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$user->id,
+                    'active_quote_id'=>$quote->id,'checkout_key'=>$key,'sequence'=>(int)$quote->paymentOrders()->max('sequence')+1,
+                    'revision'=>$quote->profile->revision,'amount'=>QuoteMoney::decimal($amount),'currency'=>$quote->currency,
+                    'stripe_mode'=>$this->mode(),'snapshot'=>$quote->latestSentDelivery->snapshot]);
+            } elseif (isset($selection['payment_option']) && $this->chosenAmount($quote,$selection)!==QuoteMoney::cents($order->amount)) {
+                throw ValidationException::withMessages(['payment'=>'Ya hay un pago preparado de '.$order->amount.' '.$order->currency.'. Reanúdelo o use Cambiar importe.']);
+            }
             abort_unless((int)$order->user_id===(int)$user->id && $order->stripe_mode===$this->mode(),409,'Este intento de pago requiere revisión.');
+            if ($key) {
+                DB::table('crm_quote_payment_requests')->insertOrIgnore(['request_key'=>$key,'order_id'=>$order->id]);
+                abort_unless((int)DB::table('crm_quote_payment_requests')->where('request_key',$key)->value('order_id')===(int)$order->id,409);
+            }
+            if ($order->status==='canceling') throw ValidationException::withMessages(['payment'=>'Estamos comprobando el cambio de importe. Espere unos segundos.']);
             if ($order->payment_intent_id || $order->status==='paid') return $order;
-            if ($order->leased_until?->isFuture()) throw ValidationException::withMessages(['payment'=>'Estamos preparando el mismo pago. Espera unos segundos.']);
+            if ($order->leased_until?->isFuture()) throw ValidationException::withMessages(['payment'=>'Estamos preparando el mismo pago. Espere unos segundos.']);
             if ($order->payment_started_at?->lt(now()->subHours(23))) throw ValidationException::withMessages(['payment'=>'El intento anterior necesita revisión antes de volver a cobrar.']);
             $order->update(['status'=>'creating','lease'=>(string)Str::uuid(),'leased_until'=>now()->addMinute(),'payment_started_at'=>$order->payment_started_at ?: now()]);
             return $order;
         });
-        if ($order->status==='paid') return ['paid'=>true];
+        if (!$order) return $this->result($quote->fresh());
+        if (in_array($order->status,['paid','canceled'],true)) return $this->result($quote->fresh(),$order);
         try {
             if ($order->payment_intent_id) $intent=$this->stripe->retrieve($order->payment_intent_id);
             else {
-                $intent=$this->stripe->create(['amount'=>(int)round((float)$order->amount*100),'currency'=>strtolower($order->currency),
-                    'automatic_payment_methods'=>['enabled'=>true], 'description'=>'Presupuesto Sefar '.$quote->quote_number,
+                $intent=$this->stripe->create(['amount'=>QuoteMoney::cents($order->amount),'currency'=>strtolower($order->currency),
+                    'automatic_payment_methods'=>['enabled'=>true],'description'=>'Presupuesto Sefar '.$quote->quote_number,
                     'metadata'=>['sefar_flow'=>'crm_quote','quote_order'=>$order->uuid,'quote_id'=>(string)$quote->id,'user_id'=>(string)$user->id]],
                     'sefar-quote-'.$order->stripe_mode.'-'.$order->uuid);
                 if (!preg_match('/^pi_[A-Za-z0-9]+$/D',(string)($intent['id']??''))) throw new \RuntimeException();
@@ -69,48 +141,107 @@ class CrmQuoteCheckout
                     'payment_intent_id'=>$intent['id'],'status'=>'pending','lease'=>null,'leased_until'=>null]);
             }
             $this->confirm($order->fresh(),$intent);
-            return ['paid'=>$order->fresh()->status==='paid','client_secret'=>$intent['client_secret']??null];
+            $fresh=$order->fresh();
+            return $this->result($quote->fresh(),$fresh)+['client_secret'=>in_array($fresh->status,['paid','canceled'],true)?null:($intent['client_secret']??null)];
         } catch (\Throwable) {
-            if ($order->fresh()->status==='paid') return ['paid'=>true];
-            CrmQuotePaymentOrder::whereKey($order->id)->where('lease',$order->lease)->update(['status'=>'uncertain','lease'=>null,'leased_until'=>null]);
-            throw ValidationException::withMessages(['payment'=>'No se confirmó la pasarela. Comprueba este mismo pago antes de reintentarlo.']);
+            if ($order->fresh()->status==='paid') return $this->result($quote->fresh(),$order->fresh());
+            CrmQuotePaymentOrder::whereKey($order->id)->where('lease',$order->lease)->whereNull('paid_at')
+                ->update(['status'=>'uncertain','lease'=>null,'leased_until'=>null]);
+            throw ValidationException::withMessages(['payment'=>'No se confirmó la pasarela. Compruebe este mismo pago antes de reintentarlo.']);
         }
     }
-    public function verify(CrmQuote $quote): void
+
+    public function verify(CrmQuote $quote,?string $reference=null): ?CrmQuotePaymentOrder
     {
-        $order=$quote->paymentOrder;
-        if ($order && $order->status!=='paid' && $order->payment_intent_id) $this->confirm($order,$this->stripe->retrieve($order->payment_intent_id));
+        $order=$reference?$quote->paymentOrders()->where('uuid',$reference)->firstOrFail():$quote->activePaymentOrder;
+        if ($order && $order->status!=='paid' && $order->payment_intent_id) {
+            $this->confirm($order,$this->stripe->retrieve($order->payment_intent_id));
+            if ($order->fresh()->status==='canceling' && $order->leased_until?->isPast()) {
+                $order->update(['status'=>'pending','lease'=>null,'leased_until'=>null]);
+            }
+        }
+        return $order?->fresh();
     }
-    public function confirm(CrmQuotePaymentOrder $order, array $intent): void
+
+    public function confirm(CrmQuotePaymentOrder $order,array $intent): void
     {
-        $amount=(int)round((float)$order->amount*100);
+        $amount=QuoteMoney::cents($order->amount);
         if (!preg_match('/^pi_[A-Za-z0-9]+$/D',(string)($intent['id']??'')) || !$order->payment_started_at
             || ($order->payment_intent_id && $order->payment_intent_id!==$intent['id']) || $order->stripe_mode!==$this->mode()
-            || (array_key_exists('livemode',$intent) && $intent['livemode'] !== ($order->stripe_mode === 'live'))
+            || (array_key_exists('livemode',$intent) && $intent['livemode']!==($order->stripe_mode==='live'))
             || (int)($intent['amount']??-1)!==$amount || ($intent['currency']??null)!==strtolower($order->currency)
             || data_get($intent,'metadata.sefar_flow')!=='crm_quote' || data_get($intent,'metadata.quote_order')!==$order->uuid
-            || (string)data_get($intent,'metadata.quote_id')!==(string)$order->crm_quote_id || (string)data_get($intent,'metadata.user_id')!==(string)$order->user_id)
+            || (string)data_get($intent,'metadata.quote_id')!==(string)$order->crm_quote_id
+            || (string)data_get($intent,'metadata.user_id')!==(string)$order->user_id) {
             throw ValidationException::withMessages(['payment'=>'La referencia o el importe del pago no coincide con el presupuesto.']);
+        }
+        if (($intent['status']??null)==='canceled') {
+            CrmQuotePaymentOrder::whereKey($order->id)->whereNull('paid_at')->update([
+                'status'=>'canceled','active_quote_id'=>null,'lease'=>null,'leased_until'=>null]);
+            return;
+        }
         if (($intent['status']??null)!=='succeeded') return;
         if ((int)($intent['amount_received']??-1)!==$amount) throw ValidationException::withMessages(['payment'=>'El importe recibido requiere revisión.']);
-        DB::transaction(function () use ($order,$intent) {
+        DB::transaction(function () use ($order,$intent,$amount) {
             $quote=CrmQuote::whereKey($order->crm_quote_id)->lockForUpdate()->firstOrFail();
             $row=CrmQuotePaymentOrder::whereKey($order->id)->lockForUpdate()->firstOrFail();
             if ($row->status==='paid') return;
+            abort_if($row->status==='canceled',409,'Este intento fue cancelado y requiere revisión.');
             if ($row->payment_intent_id && $row->payment_intent_id!==$intent['id']) abort(409);
+            $total=QuoteMoney::cents($quote->total);
+            $previous=$quote->paidCents();
+            if ($previous+$amount>$total) throw ValidationException::withMessages(['payment'=>'El pago supera el saldo del presupuesto y requiere revisión.']);
+            $summary=['number'=>$quote->paymentOrders()->where('status','paid')->count()+1,
+                'quote_total_cents'=>$total,'paid_total_cents'=>$previous+$amount,'balance_cents'=>$total-$previous-$amount];
             $invoice=app(ConfirmedPaymentInvoiceService::class)->getOrCreate($row->user_id,'stripe',$intent['id'],'quote-'.$row->uuid);
-            $purchase=Compras::create(['id_user'=>$row->user_id,'servicio_id'=>$quote->servicio_id,'servicio_hs_id'=>$quote->servicio?->id_hubspot ?: $row->snapshot['service_name'],
-                'source'=>'crm_quote','descripcion'=>$row->snapshot['title'],'pagado'=>1,'monto'=>$row->amount,'hash_factura'=>$invoice->hash_factura,'paid_at'=>now(),
-                'metadata'=>['portal_record_kind'=>'quote_payment','display_currency'=>$row->currency,'gateway_reference'=>$intent['id'],
-                    'crm_quote_id'=>$quote->id,'quote_number'=>$quote->quote_number,'quote_revision'=>$row->revision]]);
-            $row->update(['payment_intent_id'=>$intent['id'],'status'=>'paid','paid_at'=>now(),'compra_id'=>$purchase->id,'factura_id'=>$invoice->id,'lease'=>null,'leased_until'=>null]);
-            $quote->update(['status'=>'paid']);
-            app(CrmQuoteDeliveryService::class)->stop($quote->profile,'paid');
+            $purchase=Compras::create(['id_user'=>$row->user_id,'servicio_id'=>$quote->servicio_id,
+                'servicio_hs_id'=>$quote->servicio?->id_hubspot ?: $row->snapshot['service_name'],
+                'source'=>'crm_quote','descripcion'=>$row->snapshot['title'],'pagado'=>1,'monto'=>$row->amount,
+                'hash_factura'=>$invoice->hash_factura,'paid_at'=>now(),'metadata'=>[
+                    'portal_record_kind'=>'quote_payment','display_currency'=>$row->currency,'gateway_reference'=>$intent['id'],
+                    'crm_quote_id'=>$quote->id,'quote_number'=>$quote->quote_number,'quote_revision'=>$row->revision,
+                    'quote_payment_number'=>$summary['number'],'quote_total'=>QuoteMoney::decimal($total),
+                    'quote_paid_total'=>QuoteMoney::decimal($summary['paid_total_cents']),'quote_balance'=>QuoteMoney::decimal($summary['balance_cents'])]]);
+            $row->update(['payment_intent_id'=>$intent['id'],'status'=>'paid','paid_at'=>now(),'payment_summary'=>$summary,
+                'compra_id'=>$purchase->id,'factura_id'=>$invoice->id,'active_quote_id'=>null,'lease'=>null,'leased_until'=>null]);
+            $quote->update(['status'=>$summary['balance_cents']===0?'paid':'partially_paid']);
+            app(CrmQuoteDeliveryService::class)->stop($quote->profile,$summary['balance_cents']===0?'paid':'partial_payment');
             DB::afterCommit(function () use ($row): void {
-                try { \App\Jobs\SendCrmQuoteReceipt::dispatch($row->id); } catch (\Throwable) {
-                    // Reconciliation will dispatch a pending receipt; payment is already committed.
-                }
+                try { \App\Jobs\SendCrmQuoteReceipt::dispatch($row->id); } catch (\Throwable) {}
             });
         });
+    }
+
+    public function cancel(CrmQuote $quote,User $user): array
+    {
+        $this->assertOwner($quote,$user);
+        $order=DB::transaction(function () use ($quote) {
+            CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
+            $order=$quote->activePaymentOrder()->lockForUpdate()->first();
+            if (!$order) return null;
+            if ($order->leased_until?->isFuture() || !$order->payment_intent_id) {
+                throw ValidationException::withMessages(['payment'=>'Primero compruebe el pago pendiente. Su importe todavía no puede cambiarse.']);
+            }
+            $order->update(['status'=>'canceling','lease'=>(string)Str::uuid(),'leased_until'=>now()->addMinute()]);
+            return $order;
+        });
+        if (!$order) return $this->result($quote->fresh());
+        try {
+            $intent=$this->stripe->retrieve($order->payment_intent_id);
+            $this->confirm($order,$intent);
+            if (in_array($order->fresh()->status,['paid','canceled'],true)) return $this->result($quote->fresh(),$order->fresh());
+            if (!in_array($intent['status']??null,['requires_payment_method','requires_confirmation','requires_action'],true)) {
+                throw ValidationException::withMessages(['payment'=>'El pago está en proceso. Compruebe su resultado antes de cambiar el importe.']);
+            }
+            $canceled=$this->stripe->cancel($order->payment_intent_id,'sefar-quote-cancel-'.$order->stripe_mode.'-'.$order->uuid);
+            $this->confirm($order->fresh(),$canceled);
+            if ($order->fresh()->status!=='canceled') throw new \RuntimeException();
+            return $this->result($quote->fresh(),$order->fresh());
+        } catch (\Throwable) {
+            if ($order->fresh()->status==='paid') return $this->result($quote->fresh(),$order->fresh());
+            CrmQuotePaymentOrder::whereKey($order->id)->where('status','canceling')
+                ->update(['status'=>'uncertain','lease'=>null,'leased_until'=>null]);
+            throw ValidationException::withMessages(['payment'=>'Compruebe el pago pendiente antes de cambiar su importe.']);
+        }
     }
 }

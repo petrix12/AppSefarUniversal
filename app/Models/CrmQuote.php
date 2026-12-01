@@ -15,6 +15,7 @@ class CrmQuote extends Model
         'rejected' => 'Rechazado',
         'expired' => 'Vencido',
         'paid' => 'Pagado',
+        'partially_paid' => 'Abonado parcialmente',
     ];
 
     protected $fillable = [
@@ -54,7 +55,17 @@ class CrmQuote extends Model
     {
         return $this->hasOne(CrmQuoteDelivery::class)->ofMany(['id'=>'max'],fn ($query)=>$query->where('status','sent'));
     }
-    public function paymentOrder() { return $this->hasOne(CrmQuotePaymentOrder::class); }
+    public function paymentOrders() { return $this->hasMany(CrmQuotePaymentOrder::class); }
+    public function paymentOrder() { return $this->hasOne(CrmQuotePaymentOrder::class)->latestOfMany(); }
+    public function activePaymentOrder() { return $this->hasOne(CrmQuotePaymentOrder::class,'active_quote_id'); }
+    public function paidCents(): int
+    {
+        return \App\Support\QuoteMoney::cents($this->paymentOrders()->where('status','paid')->sum('amount'));
+    }
+    public function balanceCents(): int
+    {
+        return max(0,\App\Support\QuoteMoney::cents($this->total)-$this->paidCents());
+    }
     public function isExpired(): bool
     {
         return $this->valid_until && $this->valid_until->format('Y-m-d') < now('America/Caracas')->format('Y-m-d');

@@ -89,23 +89,36 @@ class CrmQuoteController extends Controller
 
     private function validated(Request $request): array
     {
-        return $request->validate([
-            'title' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:10000'],
-            'currency' => ['required', Rule::in(['EUR','USD','GBP'])],
+        $data=$request->validate([
+            'title' => ['nullable', 'string', 'max:255'],
+            'currency' => ['nullable', Rule::in(['EUR','USD','GBP'])],
             'tax_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'status' => ['required', Rule::in(['draft','rejected','expired'])],
+            'status' => ['nullable', Rule::in(['draft','rejected','expired'])],
             'servicio_id' => ['required','integer','exists:servicios,id'],
             'template_id' => ['nullable','integer','exists:crm_quote_templates,id'],
-            'content' => ['required','array'], 'followups_enabled' => ['sometimes','boolean'],
+            'content' => ['nullable','array'], 'followups_enabled' => ['sometimes','boolean'],
             'valid_until' => ['nullable', 'date'],
-            'items' => ['required', 'array', 'min:1', 'max:100'],
-            'items.*.description' => ['required', 'string', 'max:255'],
+            'items' => ['nullable', 'array', 'min:1', 'max:100'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.01', 'max:1000000'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0', 'max:999999.99'],
             'lead_id' => ['nullable', 'integer', 'exists:leads,id'],
             'client_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);
+        $service=Servicio::findOrFail($data['servicio_id']);
+        $preset=app(CrmQuoteTemplates::class)->forService($service);
+        $provided=$data['content']??[];
+        if (empty($provided['headline']) && empty($provided['introduction']) && empty($provided['email_body'])) $provided=[];
+        $data['content']=array_replace($preset['content'],$provided);
+        $data['template_id']=$data['template_id']??$preset['template_id'];
+        $data['title']=($data['title']??null) ?: $data['content']['headline'];
+        $data['currency']=$data['currency']??($service->moneda ?: 'EUR');
+        if (!in_array($data['currency'],['EUR','USD','GBP'],true)) throw ValidationException::withMessages(['currency'=>'Seleccione EUR, USD o GBP para el pago desde la app.']);
+        $data['status']=$data['status']??'draft';
+        $data['description']=null;
+        $data['items']=$data['items']??[['quantity'=>1,'unit_price'=>$data['content']['unit_price']]];
+        foreach ($data['items'] as &$item) $item['description']=mb_substr($data['content']['item_description'] ?: $service->nombre,0,255);
+        unset($item);
+        return $data;
     }
 
     private function contactIds(Request $request): array
@@ -197,7 +210,9 @@ class CrmQuoteController extends Controller
             if ($template->servicio_id && (int)$template->servicio_id !== (int)$data['servicio_id'])
                 throw ValidationException::withMessages(['template_id'=>'La plantilla debe corresponder al servicio seleccionado.']);
         }
-        return ['template_id'=>$data['template_id']??null, 'content'=>app(CrmQuoteTemplates::class)->validate($data['content']),
+        $content=app(CrmQuoteTemplates::class)->validate($data['content']);
+        $content['validity_from_send']=empty($data['valid_until']) && (int)($content['validity_days']??0)>0;
+        return ['template_id'=>$data['template_id']??null, 'content'=>$content,
             'followups_enabled'=>(bool)($data['followups_enabled']??false)];
     }
 
@@ -207,6 +222,7 @@ class CrmQuoteController extends Controller
         $templates = CrmQuoteTemplate::whereNotNull('servicio_id')->get()->keyBy('servicio_id');
         return ['services'=>$services, 'serviceTemplates'=>$services->mapWithKeys(fn ($s)=>[$s->id=>[
             'template_id'=>$templates->get($s->id)?->id,
+            'name'=>$templates->get($s->id)?->content['service_name']??$s->nombre,'currency'=>$s->moneda ?: 'EUR',
             'content'=>$templates->get($s->id)?->content ?: app(CrmQuoteTemplates::class)->defaults($s),
         ]]),
             'contentFields'=>CrmQuoteTemplates::FIELDS];
@@ -214,15 +230,16 @@ class CrmQuoteController extends Controller
 
     public function show(CrmQuote $quote)
     {
-        $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder');
-        return view('crm.quotes.show',compact('quote'));
+        $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder','paymentOrders');
+        return view('crm.quotes.show',['quote'=>$quote,'progress'=>app(\App\Services\CrmQuoteCheckout::class)->progress($quote)]);
     }
 
-    public function receipt(CrmQuote $quote)
+    public function receipt(Request $request,CrmQuote $quote)
     {
-        abort_unless($quote->paymentOrder?->status === 'paid', 404);
-        return response(app(\App\Services\CrmQuotePdf::class)->receipt($quote->paymentOrder))
-            ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="Comprobante-'.$quote->quote_number.'.pdf"')
+        $id=$request->validate(['payment'=>['nullable','integer','min:1']])['payment']??null;
+        $order=$quote->paymentOrders()->where('status','paid')->when($id,fn ($q)=>$q->whereKey($id))->latest('id')->firstOrFail();
+        return response(app(\App\Services\CrmQuotePdf::class)->receipt($order))
+            ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="Comprobante-'.$quote->quote_number.'-'.$order->id.'.pdf"')
             ->header('Cache-Control','private, no-store');
     }
 

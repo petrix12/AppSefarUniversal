@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Validator;
 
 class CrmQuoteTemplates
 {
-    public const FIELDS = ['headline' => 'Título principal', 'subtitle' => 'Fase o subtítulo', 'intro_title' => 'Encabezado de introducción',
+    public const FIELDS = ['service_name'=>'Nombre del servicio en el presupuesto','layout'=>'Diseño del presupuesto','validity_days'=>'Vigencia desde el envío (días)', 'headline' => 'Título principal', 'subtitle' => 'Fase o subtítulo', 'intro_title' => 'Encabezado de introducción',
         'introduction' => 'Introducción y explicación del servicio', 'benefits_title' => 'Título de beneficios', 'benefits' => 'Beneficios (uno por línea)',
         'scope' => 'Alcance de los honorarios', 'conditions' => 'Condiciones y exclusiones', 'authority' => 'Autoridad profesional (una idea por línea)',
         'closing' => 'Cierre y firma', 'email_subject' => 'Asunto del correo', 'email_body' => 'Mensaje del correo',
@@ -14,7 +14,7 @@ class CrmQuoteTemplates
 
     public function defaults(Servicio $service): array
     {
-        return ['headline' => $service->nombre, 'subtitle' => 'Propuesta de servicios · Sefar Universal',
+        return ['service_name'=>$service->nombre,'layout'=>'strategy_spain','validity_days'=>'','headline' => $service->nombre, 'subtitle' => 'Propuesta de servicios · Sefar Universal',
             'intro_title' => 'Su siguiente paso con Sefar Universal',
             'introduction' => strip_tags($service->descripcion_publica ?: 'Le presentamos nuestra propuesta para '.$service->nombre.'. Nuestro equipo le acompañará con una atención especializada y cercana.'),
             'benefits_title' => 'Servicio presupuestado', 'benefits' => 'Atención especializada para '.$service->nombre.'.',
@@ -35,7 +35,9 @@ class CrmQuoteTemplates
     public function validate(array $content): array
     {
         $rules = [];
-        foreach (self::FIELDS as $key => $label) $rules[$key] = ['nullable', 'string', 'max:'.(in_array($key, ['introduction','benefits','conditions','authority','closing']) ? 6000 : 1200)];
+        foreach (self::FIELDS as $key => $label) $rules[$key] = ['nullable', 'string', 'max:'.(in_array($key, ['introduction','benefits','conditions','authority','closing','email_body']) ? 12000 : 1200)];
+        $rules['layout']=['nullable',\Illuminate\Validation\Rule::in(['strategy_spain','audit_portugal'])];
+        $rules['validity_days']=['nullable','integer','min:1','max:3650'];
         foreach (['headline','introduction','email_subject','email_body','item_description'] as $key) $rules[$key][0] = 'required';
         $rules['unit_price'] = ['required', 'numeric', 'min:0', 'max:9999999'];
         $validated = Validator::make($content, $rules, [], self::FIELDS)->validate();
@@ -57,7 +59,7 @@ class CrmQuoteTemplates
         $quote->loadMissing('items', 'servicio', 'client', 'lead', 'profile');
         $profile = $this->profile($quote);
         return ['number' => $quote->quote_number, 'title' => $quote->title, 'service_id' => $quote->servicio_id,
-            'service_name' => $quote->servicio?->nombre ?: $quote->title, 'recipient' => $quote->client?->name ?: $quote->lead?->nombre ?: 'Representado',
+            'service_name' => $profile->content['service_name']??$quote->servicio?->nombre ?: $quote->title, 'recipient' => $quote->client?->name ?: $quote->lead?->nombre ?: 'Representado',
             'recipient_email' => mb_strtolower(trim($quote->client?->email ?: $quote->lead?->email ?: '')),
             'valid_until' => $quote->valid_until?->format('Y-m-d'), 'issued_on' => now('America/Caracas')->format('d/m/Y'),
             'description' => $quote->description, 'items' => $quote->items->map->only(['description','quantity','unit_price','amount'])->all(),

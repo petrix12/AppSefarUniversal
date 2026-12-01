@@ -3,10 +3,11 @@
     $lines=fn($value)=>array_values(array_filter(array_map('trim',preg_split('/\r?\n/',(string)$value))));
     $image=fn($path)=>!empty($pdf)?'data:'.(str_ends_with($path,'.jpeg')?'image/jpeg':'image/png').';base64,'.base64_encode(file_get_contents(public_path($path))):asset($path);
     $money=fn($amount)=>number_format((float)$amount,2,',','.').' '.$snapshot['currency'];
+    $audit=($c['layout']??'')==='audit_portugal';
 @endphp
 <article class="quote-sheet quote-intro-page">
     @include('crm.quotes.partials.document-header')
-    <div class="quote-hero"><img src="{{ $image('img/quotes/derecho-genealogista.png') }}" alt="Derecho Genealogista · Sefar Universal"></div>
+    <div class="quote-hero"><img src="{{ $image($audit?'img/quotes/auditoria-portugal.png':'img/quotes/derecho-genealogista.png') }}" alt="Derecho Genealogista · Sefar Universal"></div>
     <div class="quote-body">
         <div class="quote-recipient">Respetado/a {{ $snapshot['recipient'] }} · Fecha: {{ $snapshot['issued_on'] }}<br>{{ $snapshot['number'] }} · Versión {{ $snapshot['revision'] }}</div>
         <h1>{{ $c['headline'] }}</h1>
@@ -21,7 +22,7 @@
 <div class="quote-page-break"></div>
 <article class="quote-sheet">
     @include('crm.quotes.partials.document-header')
-    <div class="quote-hero quote-hero-secondary"><img src="{{ $image('img/quotes/estrategia-juridica.jpeg') }}" alt="Su historia familiar y nuestro acompañamiento jurídico"></div>
+    <div class="quote-hero quote-hero-secondary {{ $audit?'quote-audit-hero':'' }}"><img src="{{ $image($audit?'img/quotes/archivo-portugal.png':'img/quotes/estrategia-juridica.jpeg') }}" alt="Su historia familiar y nuestro acompañamiento jurídico"></div>
     <div class="quote-body">
         <div class="quote-ribbon">Solución · {{ $snapshot['service_name'] }}</div>
         <h2>{{ $c['scope']??'Honorarios profesionales' }}</h2>

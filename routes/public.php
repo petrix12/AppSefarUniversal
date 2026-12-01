@@ -22,6 +22,7 @@ Route::middleware('auth')->prefix('mis-presupuestos')->name('quotes.client.')->g
     Route::get('/',[$controller,'listing'])->name('index');
     Route::get('/{quote}',[$controller,'client'])->whereNumber('quote')->name('show');
     Route::post('/{quote}/pago',[$controller,'intent'])->whereNumber('quote')->middleware('throttle:6,1')->name('intent');
+    Route::post('/{quote}/cambiar-importe',[$controller,'cancelPayment'])->whereNumber('quote')->middleware('throttle:6,1')->name('cancel-payment');
     Route::get('/{quote}/confirmar',[$controller,'complete'])->whereNumber('quote')->middleware('throttle:20,1')->name('complete');
     Route::get('/{quote}/comprobante',[$controller,'receipt'])->whereNumber('quote')->name('receipt');
 });

@@ -12,8 +12,8 @@ class CrmQuoteReceiptMail extends Mailable
 
     public function build(): self
     {
-        return $this->subject('Comprobante de pago · '.$this->order->quote->quote_number)
+        return $this->subject('Comprobante de pago · '.$this->order->quote->quote_number.' · Pago '.($this->order->payment_summary['number']??1))
             ->view('mail.crm-quote-receipt')
-            ->attachData(app(CrmQuotePdf::class)->receipt($this->order), 'Comprobante-'.$this->order->quote->quote_number.'.pdf', ['mime'=>'application/pdf']);
+            ->attachData(app(CrmQuotePdf::class)->receipt($this->order), 'Comprobante-'.$this->order->quote->quote_number.'-'.$this->order->id.'.pdf', ['mime'=>'application/pdf']);
     }
 }

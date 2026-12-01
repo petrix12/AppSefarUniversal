@@ -52,17 +52,43 @@ class CrmQuoteBatchService
         foreach (array_chunk($rows,100) as $chunk) $batch->recipients()->createMany($chunk);
     }
 
-    public function confirm(CrmQuoteBatch $batch): void
+    public function select(CrmQuoteBatch $batch,array $selection): int
+    {
+        return DB::transaction(function () use ($batch,$selection) {
+            $batch=CrmQuoteBatch::whereKey($batch->id)->lockForUpdate()->firstOrFail();
+            abort_unless($batch->status==='draft',409,'La lista ya está confirmada.');
+            $this->applySelection($batch,$selection);
+            return $batch->recipients()->where('status','eligible')->where('selected',true)->count();
+        });
+    }
+
+    private function applySelection(CrmQuoteBatch $batch,array $selection): void
+    {
+        $mode=$selection['mode']??'page';
+        $query=$batch->recipients()->where('status','eligible');
+        if (in_array($mode,['all','none'],true)) { $query->update(['selected'=>$mode==='all']); return; }
+        $page=array_map('intval',$selection['page_ids']??[]);
+        $chosen=array_map('intval',$selection['recipient_ids']??[]);
+        if (array_diff($chosen,$page) || $batch->recipients()->where('status','eligible')->whereIn('id',$page)->count()!==count($page)) {
+            throw ValidationException::withMessages(['selection'=>'La selección no corresponde a los destinatarios aptos de este lote.']);
+        }
+        $batch->recipients()->where('status','eligible')->whereIn('id',$page)->update(['selected'=>false]);
+        $batch->recipients()->where('status','eligible')->whereIn('id',$chosen)->update(['selected'=>true]);
+    }
+
+    public function confirm(CrmQuoteBatch $batch,?array $selection=null): void
     {
         if (!app(AppMailSettings::class)->sesReady()) throw ValidationException::withMessages(['batch'=>'Configure Amazon SES de correo de la app antes de enviar el lote.']);
-        DB::transaction(function () use ($batch) {
+        DB::transaction(function () use ($batch,$selection) {
             $batch=CrmQuoteBatch::whereKey($batch->id)->lockForUpdate()->firstOrFail();
             if ($batch->status==='sending' || str_starts_with($batch->status,'completed')) return;
             abort_unless($batch->status==='draft',409);
+            if ($selection!==null) $this->applySelection($batch,$selection);
             if (!$batch->servicio_id || (!empty($batch->prototype['valid_until']) && $batch->prototype['valid_until']<now('America/Caracas')->format('Y-m-d')))
                 throw ValidationException::withMessages(['batch'=>'Revise el servicio y la vigencia antes de enviar.']);
-            if (!$batch->recipients()->where('status','eligible')->exists()) throw ValidationException::withMessages(['batch'=>'La lista no tiene destinatarios aptos para enviar.']);
-            $batch->recipients()->where('status','eligible')->update(['status'=>'pending']);
+            if (!$batch->recipients()->where('status','eligible')->where('selected',true)->exists()) throw ValidationException::withMessages(['batch'=>'Seleccione al menos un destinatario apto para enviar.']);
+            $batch->recipients()->where('status','eligible')->where('selected',true)->update(['status'=>'pending']);
+            $batch->recipients()->where('status','eligible')->where('selected',false)->update(['status'=>'not_selected','reason'=>'No seleccionado para este envío.']);
             $batch->update(['status'=>'sending','confirmed_at'=>now()]);
         });
     }

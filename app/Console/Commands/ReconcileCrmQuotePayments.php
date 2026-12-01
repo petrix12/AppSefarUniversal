@@ -15,10 +15,10 @@ class ReconcileCrmQuotePayments extends Command
     public function handle(CrmQuoteCheckout $checkout): int
     {
         $checked = 0; $failed = 0;
-        CrmQuotePaymentOrder::whereIn('status',['pending','uncertain'])->whereNotNull('payment_intent_id')
+        CrmQuotePaymentOrder::whereIn('status',['pending','uncertain','canceling'])->whereNotNull('payment_intent_id')
             ->where('payment_started_at','>=',now()->subDays(7))->orderBy('id')->chunkById(100, function ($orders) use ($checkout,&$checked,&$failed) {
                 foreach ($orders as $order) {
-                    try { $checkout->verify($order->quote); $checked++; } catch (\Throwable) { $failed++; }
+                    try { $checkout->verify($order->quote,$order->uuid); $checked++; } catch (\Throwable) { $failed++; }
                 }
             });
         CrmQuotePaymentOrder::where('status','paid')->where('receipt_status','pending')->chunkById(100, function ($orders) use (&$failed) {

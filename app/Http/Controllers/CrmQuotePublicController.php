@@ -63,29 +63,43 @@ class CrmQuotePublicController extends Controller
         $delivery=$quote->deliveries()->where('status','sent')->firstOrFail();
         $current=$delivery->revision===$quote->profile->revision;
         $snapshot=$quote->status==='paid'?$quote->paymentOrder->snapshot:$delivery->snapshot;
+        $progress=$checkout->progress($quote);
         return $this->privateResponse(response()->view('crm.quotes.checkout',['quote'=>$quote,'snapshot'=>$snapshot,
-            'configured'=>$checkout->configured(),'payable'=>$current && $quote->servicio_id && in_array($quote->status,['sent','accepted'],true) && !$quote->isExpired()]));
+            'progress'=>$progress,'payments'=>$quote->paymentOrders()->where('status','paid')->orderBy('id')->get(),
+            'pending'=>$quote->activePaymentOrder,'configured'=>$checkout->configured(),
+            'payable'=>$current && ($quote->servicio_id || $progress['paid_cents']>0) && in_array($quote->status,['sent','accepted','partially_paid'],true)
+                && (!$quote->isExpired() || $progress['paid_cents']>0)]));
     }
     public function intent(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
     {
-        return $this->privateResponse(response()->json($checkout->begin($quote,$request->user())));
+        $selection=$request->validate(['payment_option'=>['sometimes',Rule::in(['full','installment'])],
+            'installment_amount'=>['nullable','required_if:payment_option,installment','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
+            'payment_key'=>['nullable','required_if:payment_option,installment','uuid']]);
+        return $this->privateResponse(response()->json($checkout->begin($quote,$request->user(),$selection)));
     }
     public function complete(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
     {
         $checkout->assertOwner($quote,$request->user());
-        try { $checkout->verify($quote); } catch (\Throwable) {
+        $reference=$request->validate(['payment_reference'=>['nullable','uuid']])['payment_reference']??null;
+        if ($reference) abort_unless($quote->paymentOrders()->where('uuid',$reference)->exists(),404);
+        try { $order=$checkout->verify($quote,$reference); } catch (\Throwable) {
             if (!$request->expectsJson()) return redirect()->route('quotes.client.show',$quote)->with('error','Estamos comprobando el mismo pago. No vuelva a pagarlo.');
             return $this->privateResponse(response()->json(['paid'=>false,'message'=>'Estamos comprobando el mismo pago. No vuelva a pagarlo.'],503));
         }
         if (!$request->expectsJson()) return redirect()->route('quotes.client.show',$quote);
-        return $this->privateResponse(response()->json(['paid'=>$quote->fresh()->status==='paid']));
+        return $this->privateResponse(response()->json($checkout->result($quote->fresh(),$order)));
+    }
+    public function cancelPayment(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
+    {
+        return $this->privateResponse(response()->json($checkout->cancel($quote,$request->user())));
     }
     public function receipt(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
     {
         $checkout->assertOwner($quote,$request->user());
-        abort_unless($quote->paymentOrder?->status==='paid',404);
-        return $this->privateResponse(response(app(\App\Services\CrmQuotePdf::class)->receipt($quote->paymentOrder)))
-            ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="Comprobante-'.$quote->quote_number.'.pdf"');
+        $id=$request->validate(['payment'=>['nullable','integer','min:1']])['payment']??null;
+        $order=$quote->paymentOrders()->where('status','paid')->when($id,fn ($q)=>$q->whereKey($id))->latest('id')->firstOrFail();
+        return $this->privateResponse(response(app(\App\Services\CrmQuotePdf::class)->receipt($order)))
+            ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="Comprobante-'.$quote->quote_number.'-'.$order->id.'.pdf"');
     }
     public function listing(Request $request)
     {
