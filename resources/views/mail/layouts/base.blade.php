@@ -3,6 +3,7 @@
     $baseTitle = $title ?? 'App Sefar Universal';
     $baseUrl = rtrim((string) config('app.url', 'https://app.sefaruniversal.com'), '/');
     $brandLogo = $logoUrl ?? $baseUrl.'/img/logo2.png';
+    $brandLogoWidth = $logoWidth ?? 154;
     $supportEmail = config('app.client_access_support_email', 'info@sefaruniversal.com');
 @endphp
 <!doctype html>
@@ -28,7 +29,7 @@
             <table class="sefar-email-card" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:640px;margin:0 auto;background:{{ $theme['surface'] }};border:1px solid {{ $theme['primary-soft'] }};border-top:4px solid {{ $theme['accent'] }};border-radius:{{ $theme['radius'] }};overflow:hidden;">
                 <tr><td class="sefar-email-header" style="padding:26px 28px;background:{{ $theme['primary'] }};">
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
-                        <td align="left"><a href="{{ $baseUrl }}"><img src="{{ $brandLogo }}" alt="Sefar Universal" width="154" style="display:block;width:154px;max-width:100%;height:auto;border:0;"></a></td>
+                        <td align="left"><a href="{{ $baseUrl }}"><img src="{{ $brandLogo }}" alt="Sefar Universal" width="{{ $brandLogoWidth }}" style="display:block;width:{{ $brandLogoWidth }}px;max-width:100%;height:auto;border:0;"></a></td>
                         <td align="right" style="font-family:{{ $theme['font-family'] }};font-size:11px;letter-spacing:1px;color:{{ $theme['accent-light'] }};font-weight:700;">@isset($badge){{ $badge }}@else APP SEFAR<br>UNIVERSAL @endisset</td>
                     </tr></table>
                 </td></tr>

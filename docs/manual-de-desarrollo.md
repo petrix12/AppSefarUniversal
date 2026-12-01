@@ -31,7 +31,7 @@ El generador está en **Marketing → Plantillas**, `/admin/marketing/templates`
 
 En **Integraciones → Correo de la app**, `/admin/integrations/app-mail`, el administrador puede probar SES sin cambiar el proveedor activo y luego seleccionarlo tras comprobar la recepción. Las campañas conservan su configuración. Se reutilizan `MARKETING_SES_*` si no se define una pareja de credenciales `APP_MAIL_SES_*`; no se usan las credenciales generales de S3. El historial registra destinatarios, asunto y estados, sin almacenar cuerpos ni adjuntos. Una aceptación del proveedor o entrega al servidor no confirma la carpeta de destino.
 
-Para publicar estos cambios, ejecuta `php artisan migrate --force`, `php artisan optimize:clear` y `php artisan queue:restart` después de actualizar el código. Si el despliegue utiliza caché de configuración, vuelve a ejecutar `php artisan config:cache`. No cambies `MAIL_MAILER`: el selector conserva el proveedor habitual hasta la activación administrativa.
+Para publicar estos cambios, ejecuta `php artisan optimize:clear`, `php artisan migrate --force`, `php artisan config:clear` y `php artisan queue:restart` después de actualizar el código. Mantén producción sin caché de configuración conforme a la incidencia documentada del 16 de noviembre. No cambies `MAIL_MAILER`: el selector conserva el proveedor habitual hasta la activación administrativa.
 
 Para recibir entregas, rebotes y quejas, configura el conjunto de configuración SES indicado en `APP_MAIL_SES_CONFIGURATION_SET` (o su equivalente de marketing) para publicar esos eventos en SNS y suscribe `https://app.sefaruniversal.com/api/marketing/ses-events`. Autoriza el ARN en `APP_MAIL_SES_SNS_TOPIC_ARNS` o en la configuración compartida de marketing. `php artisan app-mail:confirm-sns --topic=ARN` verifica una confirmación pendiente sin enviarla; añadir `--write` la confirma. La firma SNS y el tema permitido se comprueban antes de procesar eventos.
 
@@ -41,7 +41,7 @@ Los recordatorios de pago de registro conservan la cadencia de quince días y se
 
 ## Antes de entregar un cambio
 
-El módulo de presupuestos permite seleccionar el servicio mediante tarjetas, arrastrar listas CSV/Excel, seleccionar destinatarios y enviar por SES. Incluye los formatos y correos aprobados de España y Portugal, tres recordatorios de quince días y pago total o abonos desde el 20 %, con saldo y comprobante por pago. Uso, migraciones y despliegue: [Presupuestos: envío, seguimiento y pago](presupuestos-envio-seguimiento-y-pago.md).
+El módulo de presupuestos permite seleccionar el servicio mediante tarjetas, arrastrar listas CSV/Excel, seleccionar destinatarios y enviar por SES. Incluye los formatos y correos aprobados de España y Portugal, correos con imágenes y formato editable, tres recordatorios de quince días y pago sin sesión, total o en abonos desde el 20 %, con saldo y comprobante por pago. El dashboard de seguimiento muestra actividad, importes por moneda, próximas acciones e incidencias. Uso, migraciones y despliegue: [Presupuestos: envío, seguimiento y pago](presupuestos-envio-seguimiento-y-pago.md).
 
 - Comprueba que la pantalla respeta el diseño de Sefar en modo claro y oscuro.
 - Revisa el texto visible y confirma que la persona del expediente se llama **representado** en todos los módulos.

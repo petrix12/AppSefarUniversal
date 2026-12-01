@@ -52,41 +52,72 @@ class CrmQuotePublicController extends Controller
     public function pay(Request $request,string $token,CrmQuoteCheckout $checkout)
     {
         $delivery=$this->delivery($token);
-        if (!$request->user()) return $this->privateResponse(redirect()->guest(route('login')));
-        $checkout->assertOwner($delivery->quote,$request->user());
-        abort_unless($delivery->revision===$delivery->quote->profile->revision,409,'Solicite la versión vigente del presupuesto antes de pagar.');
-        return $this->privateResponse(redirect()->route('quotes.client.show',$delivery->quote));
+        $checkout->assertDelivery($delivery->quote,$delivery);
+        return $this->checkoutResponse($delivery->quote,$checkout,$delivery,$token);
+    }
+    public function publicIntent(Request $request,string $token,CrmQuoteCheckout $checkout)
+    {
+        $delivery=$this->delivery($token);
+        return $this->privateResponse(response()->json($checkout->begin($delivery->quote,null,$this->paymentSelection($request),$delivery)));
+    }
+    public function publicCancelPayment(Request $request,string $token,CrmQuoteCheckout $checkout)
+    {
+        $delivery=$this->delivery($token);
+        return $this->privateResponse(response()->json($checkout->cancel($delivery->quote,null,$delivery)));
+    }
+    public function publicComplete(Request $request,string $token,CrmQuoteCheckout $checkout)
+    {
+        $delivery=$this->delivery($token);
+        $checkout->assertDelivery($delivery->quote,$delivery);
+        return $this->completeResponse($request,$delivery->quote,$checkout,route('quotes.public.pay',$token));
+    }
+    public function publicReceipt(Request $request,string $token,CrmQuoteCheckout $checkout)
+    {
+        $delivery=$this->delivery($token);
+        $checkout->assertDelivery($delivery->quote,$delivery);
+        return $this->receiptResponse($request,$delivery->quote);
     }
     public function client(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
     {
         $checkout->assertOwner($quote,$request->user());
         $delivery=$quote->deliveries()->where('status','sent')->firstOrFail();
+        return $this->checkoutResponse($quote,$checkout,$delivery);
+    }
+    private function checkoutResponse(CrmQuote $quote,CrmQuoteCheckout $checkout,CrmQuoteDelivery $delivery,?string $publicToken=null)
+    {
         $current=$delivery->revision===$quote->profile->revision;
         $snapshot=$quote->status==='paid'?$quote->paymentOrder->snapshot:$delivery->snapshot;
         $progress=$checkout->progress($quote);
         return $this->privateResponse(response()->view('crm.quotes.checkout',['quote'=>$quote,'snapshot'=>$snapshot,
-            'progress'=>$progress,'payments'=>$quote->paymentOrders()->where('status','paid')->orderBy('id')->get(),
+            'progress'=>$progress,'payments'=>$quote->paymentOrders()->where('status','paid')->orderBy('id')->get(),'publicToken'=>$publicToken,
             'pending'=>$quote->activePaymentOrder,'configured'=>$checkout->configured(),
             'payable'=>$current && ($quote->servicio_id || $progress['paid_cents']>0) && in_array($quote->status,['sent','accepted','partially_paid'],true)
                 && (!$quote->isExpired() || $progress['paid_cents']>0)]));
     }
     public function intent(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
     {
-        $selection=$request->validate(['payment_option'=>['sometimes',Rule::in(['full','installment'])],
+        return $this->privateResponse(response()->json($checkout->begin($quote,$request->user(),$this->paymentSelection($request))));
+    }
+    private function paymentSelection(Request $request): array
+    {
+        return $request->validate(['payment_option'=>['sometimes',Rule::in(['full','installment'])],
             'installment_amount'=>['nullable','required_if:payment_option,installment','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'payment_key'=>['nullable','required_if:payment_option,installment','uuid']]);
-        return $this->privateResponse(response()->json($checkout->begin($quote,$request->user(),$selection)));
     }
     public function complete(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
     {
         $checkout->assertOwner($quote,$request->user());
+        return $this->completeResponse($request,$quote,$checkout,route('quotes.client.show',$quote));
+    }
+    private function completeResponse(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout,string $returnUrl)
+    {
         $reference=$request->validate(['payment_reference'=>['nullable','uuid']])['payment_reference']??null;
         if ($reference) abort_unless($quote->paymentOrders()->where('uuid',$reference)->exists(),404);
         try { $order=$checkout->verify($quote,$reference); } catch (\Throwable) {
-            if (!$request->expectsJson()) return redirect()->route('quotes.client.show',$quote)->with('error','Estamos comprobando el mismo pago. No vuelva a pagarlo.');
+            if (!$request->expectsJson()) return $this->privateResponse(redirect()->to($returnUrl)->with('error','Estamos comprobando el mismo pago. No vuelva a pagarlo.'));
             return $this->privateResponse(response()->json(['paid'=>false,'message'=>'Estamos comprobando el mismo pago. No vuelva a pagarlo.'],503));
         }
-        if (!$request->expectsJson()) return redirect()->route('quotes.client.show',$quote);
+        if (!$request->expectsJson()) return $this->privateResponse(redirect()->to($returnUrl));
         return $this->privateResponse(response()->json($checkout->result($quote->fresh(),$order)));
     }
     public function cancelPayment(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
@@ -96,6 +127,10 @@ class CrmQuotePublicController extends Controller
     public function receipt(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)
     {
         $checkout->assertOwner($quote,$request->user());
+        return $this->receiptResponse($request,$quote);
+    }
+    private function receiptResponse(Request $request,CrmQuote $quote)
+    {
         $id=$request->validate(['payment'=>['nullable','integer','min:1']])['payment']??null;
         $order=$quote->paymentOrders()->where('status','paid')->when($id,fn ($q)=>$q->whereKey($id))->latest('id')->firstOrFail();
         return $this->privateResponse(response(app(\App\Services\CrmQuotePdf::class)->receipt($order)))

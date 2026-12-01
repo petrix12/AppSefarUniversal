@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{Compras, CrmQuote, CrmQuotePaymentOrder, User};
+use App\Models\{Compras, CrmQuote, CrmQuoteDelivery, CrmQuotePaymentOrder, User};
 use App\Services\Payments\ConfirmedPaymentInvoiceService;
 use App\Support\QuoteMoney;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +33,24 @@ class CrmQuoteCheckout
             abort_unless($user->email_verified_at && filled($quote->lead?->email)
                 && hash_equals(mb_strtolower(trim($quote->lead->email)),mb_strtolower(trim($user->email))),403,
                 'Accede con la cuenta verificada del correo al que enviamos este presupuesto.');
+        }
+    }
+
+    public function assertDelivery(CrmQuote $quote,CrmQuoteDelivery $delivery): void
+    {
+        abort_unless($delivery->exists && $delivery->status==='sent' && (int)$delivery->crm_quote_id===(int)$quote->id,404);
+        abort_unless($quote->profile && $delivery->revision===$quote->profile->revision,409,
+            'Solicite la versión vigente del presupuesto antes de pagar.');
+        if ($quote->client) app(ClientRestrictionService::class)->assertDeliverable($quote->client);
+        app(ClientRestrictionService::class)->assertEmailDeliverable($delivery->recipient_email);
+    }
+
+    private function assertAccess(CrmQuote $quote,?User $user,?CrmQuoteDelivery $delivery): void
+    {
+        if ($delivery) $this->assertDelivery($quote,$delivery);
+        else {
+            abort_unless($user,401);
+            $this->assertOwner($quote,$user);
         }
     }
 
@@ -85,14 +103,14 @@ class CrmQuoteCheckout
             'minimum_installment'=>QuoteMoney::decimal($p['minimum_cents'])];
     }
 
-    public function begin(CrmQuote $quote,User $user,array $selection=[]): array
+    public function begin(CrmQuote $quote,?User $user,array $selection=[],?CrmQuoteDelivery $delivery=null): array
     {
-        $this->assertOwner($quote,$user);
+        $this->assertAccess($quote,$user,$delivery);
         if ($quote->status==='paid') return $this->result($quote);
         if (!$this->configured()) throw ValidationException::withMessages(['payment'=>'La pasarela de la app todavía no está configurada.']);
-        $order=DB::transaction(function () use ($quote,$user,$selection) {
+        $order=DB::transaction(function () use ($quote,$user,$selection,$delivery) {
             $quote=CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
-            $this->assertOwner($quote,$user);
+            $this->assertAccess($quote,$user,$delivery);
             $key=$selection['payment_key']??null;
             $previous=$key?CrmQuotePaymentOrder::where('checkout_key',$key)->first():null;
             if ($key && !$previous) {
@@ -100,7 +118,7 @@ class CrmQuoteCheckout
                 $previous=$previousId?CrmQuotePaymentOrder::find($previousId):null;
             }
             if ($previous) {
-                abort_unless((int)$previous->crm_quote_id===(int)$quote->id && (int)$previous->user_id===(int)$user->id,409);
+                abort_unless((int)$previous->crm_quote_id===(int)$quote->id,409);
                 if (in_array($previous->status,['paid','canceled'],true)) return $previous;
             }
             $this->assertPayable($quote);
@@ -108,14 +126,14 @@ class CrmQuoteCheckout
             $order=$quote->activePaymentOrder()->lockForUpdate()->first();
             if (!$order) {
                 $amount=$this->chosenAmount($quote,$selection);
-                $order=$quote->paymentOrders()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$user->id,
+                $order=$quote->paymentOrders()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$quote->client_id ?: $user?->id,
                     'active_quote_id'=>$quote->id,'checkout_key'=>$key,'sequence'=>(int)$quote->paymentOrders()->max('sequence')+1,
                     'revision'=>$quote->profile->revision,'amount'=>QuoteMoney::decimal($amount),'currency'=>$quote->currency,
                     'stripe_mode'=>$this->mode(),'snapshot'=>$quote->latestSentDelivery->snapshot]);
             } elseif (isset($selection['payment_option']) && $this->chosenAmount($quote,$selection)!==QuoteMoney::cents($order->amount)) {
                 throw ValidationException::withMessages(['payment'=>'Ya hay un pago preparado de '.$order->amount.' '.$order->currency.'. Reanúdelo o use Cambiar importe.']);
             }
-            abort_unless((int)$order->user_id===(int)$user->id && $order->stripe_mode===$this->mode(),409,'Este intento de pago requiere revisión.');
+            abort_unless($order->stripe_mode===$this->mode(),409,'Este intento de pago requiere revisión.');
             if ($key) {
                 DB::table('crm_quote_payment_requests')->insertOrIgnore(['request_key'=>$key,'order_id'=>$order->id]);
                 abort_unless((int)DB::table('crm_quote_payment_requests')->where('request_key',$key)->value('order_id')===(int)$order->id,409);
@@ -134,7 +152,7 @@ class CrmQuoteCheckout
             else {
                 $intent=$this->stripe->create(['amount'=>QuoteMoney::cents($order->amount),'currency'=>strtolower($order->currency),
                     'automatic_payment_methods'=>['enabled'=>true],'description'=>'Presupuesto Sefar '.$quote->quote_number,
-                    'metadata'=>['sefar_flow'=>'crm_quote','quote_order'=>$order->uuid,'quote_id'=>(string)$quote->id,'user_id'=>(string)$user->id]],
+                    'metadata'=>['sefar_flow'=>'crm_quote','quote_order'=>$order->uuid,'quote_id'=>(string)$quote->id,'user_id'=>(string)$order->user_id]],
                     'sefar-quote-'.$order->stripe_mode.'-'.$order->uuid);
                 if (!preg_match('/^pi_[A-Za-z0-9]+$/D',(string)($intent['id']??''))) throw new \RuntimeException();
                 CrmQuotePaymentOrder::whereKey($order->id)->where('lease',$order->lease)->whereNull('paid_at')->update([
@@ -212,9 +230,9 @@ class CrmQuoteCheckout
         });
     }
 
-    public function cancel(CrmQuote $quote,User $user): array
+    public function cancel(CrmQuote $quote,?User $user,?CrmQuoteDelivery $delivery=null): array
     {
-        $this->assertOwner($quote,$user);
+        $this->assertAccess($quote,$user,$delivery);
         $order=DB::transaction(function () use ($quote) {
             CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
             $order=$quote->activePaymentOrder()->lockForUpdate()->first();

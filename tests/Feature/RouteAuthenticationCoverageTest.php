@@ -49,9 +49,11 @@ class RouteAuthenticationCoverageTest extends TestCase
             'banca-online-2026/pago/{token}/stripe', 'banca-online-2026/gracias/{token}',
             'banca-online-2026/{country}', 'banca-online-2026/{country}/{plan}', 'banca-online-2026/{plan}',
             'email/t/{recipient}/open', 'email/t/{recipient}/click/{url}', 'email/unsubscribe/{recipient}',
-            // Random, 256-bit delivery capabilities. Payments additionally require the recipient's login.
+            // Random, 256-bit delivery capabilities authorize only their quote and its payments.
             'presupuesto/{token}', 'presupuesto/{token}/apertura.gif', 'presupuesto/{token}/pdf',
             'presupuesto/{token}/respuesta', 'presupuesto/{token}/pagar',
+            'presupuesto/{token}/pago', 'presupuesto/{token}/confirmar',
+            'presupuesto/{token}/cambiar-importe', 'presupuesto/{token}/comprobante',
             'livewire/livewire.js', 'livewire/livewire.min.js.map',
         ];
         // These handlers verify provider signatures or existing integration tokens.

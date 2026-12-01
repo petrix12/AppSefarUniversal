@@ -165,14 +165,21 @@ class AppMailSwitchTest extends TestCase
             'credentials' => ['key' => 'key', 'secret' => 'secret'], 'handler' => $handler]), 'app-test');
         $this->mock(AppMailSesFactory::class)->shouldReceive('make')->once()->andReturn($transport);
         Setting::set('app_mail.provider', 'ses');
-        Mail::html('<p>Receipt</p>', fn ($message) => $message->to('client@example.test')->bcc('audit@example.test')
-            ->replyTo('specific@example.test')->subject('Receipt')->attachData('%PDF synthetic fixture', 'receipt.pdf', ['mime' => 'application/pdf']));
+        Mail::html('<p>Receipt</p>', function ($message) {
+            $cid=$message->embedData('synthetic-photo','service-photo.png','image/png');
+            $message->getSymfonyMessage()->html('<p>Receipt</p><img src="'.$cid.'" alt="Servicio">');
+            $message->to('client@example.test')->bcc('audit@example.test')->replyTo('specific@example.test')
+                ->subject('Receipt')->attachData('%PDF synthetic fixture','receipt.pdf',['mime'=>'application/pdf']);
+        });
         $payload = $handler->getLastCommand()->toArray();
         $this->assertSame('SendEmail', $handler->getLastCommand()->getName());
         $this->assertStringContainsString('app@ses.test', $payload['FromEmailAddress']);
         $this->assertSame(['client@example.test', 'audit@example.test'], $payload['Destination']['ToAddresses']);
         $this->assertSame('app-test', $payload['ConfigurationSetName']);
         $this->assertStringContainsString('receipt.pdf', $payload['Content']['Raw']['Data']);
+        $this->assertStringContainsString('service-photo.png', $payload['Content']['Raw']['Data']);
+        $this->assertStringContainsString('multipart/related', $payload['Content']['Raw']['Data']);
+        $this->assertStringContainsString('Content-ID:', $payload['Content']['Raw']['Data']);
         $this->assertStringContainsString('specific@example.test', $payload['Content']['Raw']['Data']);
         $this->assertStringNotContainsString('Bcc:', $payload['Content']['Raw']['Data']);
         $this->assertSame([['Name' => 'app_mail_log_id', 'Value' => (string) AppMailLog::sole()->id]], $payload['EmailTags']);

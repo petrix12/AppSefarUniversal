@@ -8,7 +8,7 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;color:#093143;font-size:12px;margin:35px}h1{border-bottom:3px solid #a17f48;padding-bottom:18px}table{width:100%;border-collapse:collapse}td{padding:12px;border-bottom:1px solid #dde5e8}.total{font-size:23px;color:#093143}small{color:#607783}.status{background:#e8f2f5;padding:15px;line-height:1.6;margin-top:20px}</style></head><body>
 <h1>Sefar Universal · Comprobante de pago</h1>
 <p>Presupuesto: <strong>{{ $order->snapshot['number']??$quote->quote_number }}</strong></p>
-<p>Representado: {{ $order->snapshot['recipient']??$order->user->name }}</p>
+<p>Representado: {{ $order->snapshot['recipient']??$order->user?->name }}</p>
 <p>Servicio: {{ $order->snapshot['service_name']??$quote->servicio?->nombre }}</p>
 <table>
 <tr><td>Pago</td><td>{{ $s['number']??1 }} · {{ \App\Support\QuoteMoney::cents($order->amount)<$total?'Abono al presupuesto':'Pago del presupuesto' }}</td></tr>

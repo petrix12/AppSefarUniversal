@@ -82,6 +82,10 @@ class RouteServiceProvider extends ServiceProvider
      */
     protected function configureRateLimiting()
     {
+        RateLimiter::for('quote-public-payments',fn (Request $request)=>Limit::perMinute(6)
+            ->by(hash('sha256',(string)$request->route('token').'|'.$request->ip())));
+        RateLimiter::for('quote-public-confirmations',fn (Request $request)=>Limit::perMinute(20)
+            ->by(hash('sha256',(string)$request->route('token').'|'.$request->ip())));
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by(optional($request->user())->id ?: $request->ip());
         });

@@ -7,7 +7,8 @@
         @elseif(in_array($key,['service_name','validity_days','headline','subtitle','email_subject','scope','unit_price','item_description','intro_title','benefits_title']))
             <input id="quote-content-{{ $key }}" name="content[{{ $key }}]" class="form-control" value="{{ old('content.'.$key,$content[$key]??'') }}" {{ $key==='unit_price'?'type=number min=0 step=0.01':'' }}>
         @else
-            <textarea id="quote-content-{{ $key }}" name="content[{{ $key }}]" class="form-control" rows="{{ in_array($key,['benefits','introduction','conditions'])?5:3 }}">{{ old('content.'.$key,$content[$key]??'') }}</textarea>
+            <textarea id="quote-content-{{ $key }}" name="content[{{ $key }}]" class="form-control" rows="{{ $key==='email_body'?12:(in_array($key,['benefits','introduction','conditions'])?5:3) }}">{{ old('content.'.$key,$content[$key]??'') }}</textarea>
+            @if($key==='email_body')<small class="form-text text-muted">Puede usar **negrita**, *cursiva*, títulos con ## y listas con «- ». Las fases y las preguntas se destacan automáticamente. La fotografía y el diseño se aplican según el servicio.</small>@endif
         @endif
         @error('content.'.$key)<small class="text-danger">{{ $message }}</small>@enderror
     </div>

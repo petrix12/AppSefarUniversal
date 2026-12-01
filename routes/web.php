@@ -248,6 +248,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/activities/{activity}/edit', [\App\Http\Controllers\CrmActivityController::class, 'edit'])->name('activities.edit');
             Route::put('/activities/{activity}', [\App\Http\Controllers\CrmActivityController::class, 'update'])->name('activities.update');
             Route::get('/quotes', [\App\Http\Controllers\CrmQuoteController::class, 'listing'])->name('quotes.index');
+            Route::get('/quotes/dashboard', [\App\Http\Controllers\CrmQuoteController::class, 'dashboard'])->name('quotes.dashboard');
             Route::get('/quotes/create', [\App\Http\Controllers\CrmQuoteController::class, 'create'])->name('quotes.create');
             Route::prefix('quotes/batches')->name('quote-batches.')->group(function () {
                 Route::get('/',[\App\Http\Controllers\CrmQuoteBatchController::class,'listing'])->name('index');
@@ -270,6 +271,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::put('/quotes/{quote}', [\App\Http\Controllers\CrmQuoteController::class, 'update'])->name('quotes.update');
             Route::get('/quotes/{quote}', [\App\Http\Controllers\CrmQuoteController::class, 'show'])->whereNumber('quote')->name('quotes.show');
             Route::get('/quotes/{quote}/preview', [\App\Http\Controllers\CrmQuoteController::class, 'preview'])->whereNumber('quote')->name('quotes.preview');
+            Route::get('/quotes/{quote}/email-preview', [\App\Http\Controllers\CrmQuoteController::class, 'emailPreview'])->whereNumber('quote')->name('quotes.email-preview');
             Route::get('/quotes/{quote}/pdf', [\App\Http\Controllers\CrmQuoteController::class, 'pdf'])->whereNumber('quote')->name('quotes.pdf');
             Route::get('/quotes/{quote}/receipt', [\App\Http\Controllers\CrmQuoteController::class, 'receipt'])->whereNumber('quote')->name('quotes.receipt');
             Route::post('/quotes/{quote}/send', [\App\Http\Controllers\CrmQuoteController::class, 'send'])->whereNumber('quote')->middleware('throttle:5,1')->name('quotes.send');

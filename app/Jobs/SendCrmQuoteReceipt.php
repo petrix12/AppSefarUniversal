@@ -36,7 +36,7 @@ class SendCrmQuoteReceipt implements ShouldQueue
                 $ses=app(\App\Services\AppMailSettings::class)->ses();
                 $mailer->alwaysFrom($ses['from_email'],$ses['from_name']??'Sefar Universal');
             }
-            $sent = $mailer->to($order->user->email)->send(new CrmQuoteReceiptMail($order));
+            $sent = $mailer->to($order->snapshot['recipient_email'] ?? $order->user?->email)->send(new CrmQuoteReceiptMail($order));
             $order->update(['receipt_status'=>$sent ? 'sent' : 'blocked', 'receipt_sent_at'=>$sent ? now() : null]);
         } catch (\Throwable) {
             // An ambiguous provider result must never resend the same receipt automatically.

@@ -264,6 +264,7 @@ return [
                 ['text' => 'Ventas pendientes', 'icon' => 'fa-fw fas fa-list', 'icon_color' => 'white', 'url' => 'crud/lists', 'can' => 'notCliente'],
                 ['text' => 'Leads CRM', 'icon' => 'fa-fw fas fa-user-plus', 'icon_color' => 'white', 'route' => 'crm.leads.index', 'can' => 'administrador', 'data' => ['search' => 'crm leads prospectos contactos']],
                 ['text' => 'Actividades CRM', 'icon' => 'fa-fw fas fa-history', 'icon_color' => 'white', 'route' => 'crm.activities.index', 'can' => 'administrador', 'data' => ['search' => 'crm actividades llamadas correos whatsapp reuniones']],
+                ['text' => 'Seguimiento de presupuestos', 'icon' => 'fa-fw fas fa-chart-line', 'icon_color' => 'white', 'route' => 'crm.quotes.dashboard', 'can' => 'administrador', 'data' => ['search' => 'crm presupuestos seguimiento dashboard pagos recordatorios']],
                 ['text' => 'Presupuestos CRM', 'icon' => 'fa-fw fas fa-file-invoice-dollar', 'icon_color' => 'white', 'route' => 'crm.quotes.index', 'can' => 'administrador', 'data' => ['search' => 'crm presupuestos cotizaciones propuestas']],
                 ['text' => 'Envíos de presupuestos', 'icon' => 'fa-fw fas fa-mail-bulk', 'route' => 'crm.quote-batches.index', 'can' => 'administrador'],
                 [

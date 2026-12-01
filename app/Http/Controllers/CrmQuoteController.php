@@ -16,6 +16,15 @@ use Illuminate\Validation\ValidationException;
 
 class CrmQuoteController extends Controller
 {
+    public function dashboard(Request $request,\App\Services\CrmQuoteDashboard $dashboard)
+    {
+        $filters=$request->validate(['from'=>['nullable','date'],'to'=>['nullable','date',...($request->filled('from')?['after_or_equal:from']:[])],
+            'currency'=>['nullable',Rule::in(['EUR','USD','GBP'])],'servicio_id'=>['nullable','integer','exists:servicios,id'],
+            'q'=>['nullable','string','max:255'],'focus'=>['nullable',Rule::in(array_keys($dashboard::FOCUSES))]]);
+        return response()->view('crm.quotes.dashboard',['dashboard'=>$dashboard->build($filters),'filters'=>$filters,
+            'services'=>Servicio::orderBy('nombre')->get(['id','nombre']),'focuses'=>$dashboard::FOCUSES,'statuses'=>CrmQuote::STATUSES])
+            ->header('Cache-Control','private, no-store');
+    }
     public function listing(Request $request)
     {
         $status = (string) $request->query('status', '');
@@ -249,9 +258,26 @@ class CrmQuoteController extends Controller
             'payUrl'=>null,'pdf'=>false])->header('Cache-Control','private, no-store');
     }
 
+    public function emailPreview(CrmQuote $quote)
+    {
+        $snapshot=app(CrmQuoteTemplates::class)->snapshot($quote);
+        $sent=$quote->latestSentDelivery;
+        $current=$sent && $sent->revision===$quote->profile->revision;
+        $data=app(\App\Services\CrmQuoteEmail::class)->data($snapshot)+[
+            'url'=>$current?route('quotes.public.show',$sent->token):route('crm.quotes.preview',$quote),
+            'payUrl'=>$current?route('quotes.public.pay',$sent->token):'#pagar','trackingUrl'=>null];
+        $html=view('mail.crm-quote',$data)->render();
+        $html=(new \TijsVerkoyen\CssToInlineStyles\CssToInlineStyles)->convert($html,app(\App\Services\AppEmailTheme::class)->css());
+        return response($html)->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')
+            ->header('X-Robots-Tag','noindex, nofollow');
+    }
+
     public function pdf(CrmQuote $quote)
     {
-        return response(app(\App\Services\CrmQuotePdf::class)->render(app(CrmQuoteTemplates::class)->snapshot($quote),route('quotes.client.show',$quote)))
+        $snapshot=app(CrmQuoteTemplates::class)->snapshot($quote);
+        $delivery=$quote->latestSentDelivery;
+        $payUrl=$delivery && $delivery->revision===$quote->profile->revision?route('quotes.public.pay',$delivery->token):'';
+        return response(app(\App\Services\CrmQuotePdf::class)->render($snapshot,$payUrl))
             ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="'.$quote->quote_number.'.pdf"')->header('Cache-Control','private, no-store');
     }
 

@@ -8,7 +8,7 @@ use App\Http\Controllers\RegisterV2Controller;
 use Illuminate\Support\Facades\Route;
 
 // Explicit public entry points. Internal application routes belong in web.php.
-// Personal proposal links are 256-bit capabilities; payments additionally require the recipient's account.
+// Personal proposal links authorize only their quote, including payment and receipts, without an account.
 Route::prefix('presupuesto/{token}')->where(['token'=>'[a-f0-9]{64}'])->middleware('throttle:60,1')->name('quotes.public.')->group(function () {
     $controller=\App\Http\Controllers\CrmQuotePublicController::class;
     Route::get('/',[$controller,'show'])->name('show');
@@ -16,6 +16,10 @@ Route::prefix('presupuesto/{token}')->where(['token'=>'[a-f0-9]{64}'])->middlewa
     Route::get('/pdf',[$controller,'pdf'])->name('pdf');
     Route::post('/respuesta',[$controller,'response'])->middleware('throttle:10,1')->name('response');
     Route::get('/pagar',[$controller,'pay'])->name('pay');
+    Route::post('/pago',[$controller,'publicIntent'])->middleware('throttle:quote-public-payments')->name('intent');
+    Route::post('/cambiar-importe',[$controller,'publicCancelPayment'])->middleware('throttle:quote-public-payments')->name('cancel-payment');
+    Route::get('/confirmar',[$controller,'publicComplete'])->middleware('throttle:quote-public-confirmations')->name('complete');
+    Route::get('/comprobante',[$controller,'publicReceipt'])->name('receipt');
 });
 Route::middleware('auth')->prefix('mis-presupuestos')->name('quotes.client.')->group(function () {
     $controller=\App\Http\Controllers\CrmQuotePublicController::class;

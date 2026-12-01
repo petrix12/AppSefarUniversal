@@ -8,7 +8,7 @@
 
 @section('content')
     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
-    <p>Presupuestos por servicio, envío con PDF, seguimiento cada 15 días y pago desde la app. <a href="{{ route('crm.quote-templates.index') }}">Editar plantillas por servicio</a> · <a href="{{ route('crm.quote-batches.index') }}">Importar listas y enviar por Amazon SES</a></p>
+    <p><a class="btn btn-outline-primary mr-2 mb-2" href="{{ route('crm.quotes.dashboard') }}"><i class="fas fa-chart-line mr-1" aria-hidden="true"></i>Dashboard de seguimiento</a> <a href="{{ route('crm.quote-templates.index') }}">Editar plantillas por servicio</a> · <a href="{{ route('crm.quote-batches.index') }}">Importar listas y enviar por Amazon SES</a></p>
     <div class="card card-outline card-primary">
         <div class="card-header"><form class="form-row align-items-end" method="GET"><div class="col-md-5 mb-2"><label>Buscar</label><input name="q" value="{{ request('q') }}" class="form-control" placeholder="Número o concepto"></div><div class="col-md-3 mb-2"><label>Estado</label><select name="status" class="form-control"><option value="">Todos</option>@foreach($statuses as $key => $label)<option value="{{ $key }}" @selected($status === $key)>{{ $label }}</option>@endforeach</select></div><div class="col-md-4 mb-2"><button class="btn btn-outline-primary mr-1">Filtrar</button><a href="{{ route('crm.quotes.index') }}" class="btn btn-outline-secondary">Limpiar</a></div></form></div>
         <div class="card-body p-0 table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Número</th><th>Contacto</th><th>Presupuesto</th><th>Estado</th><th>Vigencia</th><th class="text-right">Total</th><th></th></tr></thead><tbody>

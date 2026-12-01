@@ -23,6 +23,7 @@
         @if($progress['paid_cents']>0)<p><strong>Pagado:</strong> {{ number_format($progress['paid_cents']/100,2,',','.') }} {{ $quote->currency }} · <strong>Saldo pendiente:</strong> {{ number_format($progress['balance_cents']/100,2,',','.') }} {{ $quote->currency }}</p>@endif
         <div class="d-flex flex-wrap" style="gap:8px">
             <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="{{ route('crm.quotes.preview',$quote) }}">Vista previa</a>
+            <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="{{ route('crm.quotes.email-preview',$quote) }}">Vista previa del correo</a>
             <a class="btn btn-outline-primary" href="{{ route('crm.quotes.pdf',$quote) }}">Descargar PDF</a>
             <a class="btn btn-outline-primary" href="{{ route('crm.quote-batches.create',['servicio_id'=>$quote->servicio_id]) }}">Crear lote de este servicio</a>
             @if(!$quote->paymentOrder && $quote->status!=='paid')<a class="btn btn-outline-secondary" href="{{ route('crm.quotes.edit',$quote) }}">Editar presupuesto</a>@endif

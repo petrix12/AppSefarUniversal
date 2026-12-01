@@ -27,7 +27,7 @@ En **Importar listas y enviar por Amazon SES** (`/admin/crm/quotes/batches`):
 4. Marca las casillas de quienes deben recibirlo. **Seleccionar todos los aptos** abarca toda la lista, también otras páginas; la casilla del encabezado selecciona únicamente la página visible. **Quitar selección** desmarca toda la lista. Los cambios individuales se guardan automáticamente; **Guardar selección** también permite hacerlo sin JavaScript.
 5. **Enviar N presupuestos por Amazon SES** confirma únicamente los destinatarios seleccionados. El proceso planificado crea una propuesta independiente para cada uno y envía sus documentos individualmente. Los no seleccionados quedan identificados y no cuentan como fallos. Se puede cancelar lo pendiente y revisar el progreso y cualquier incidencia.
 
-Los correos de representados existentes se vinculan a su cuenta. Los demás se guardan como leads al procesar el envío, sin añadir campos ni crear registros en `users`. El enlace de pago de un lead requiere acceder con una cuenta cuyo correo coincida y esté verificado. Aparecerá en «Mis presupuestos» una vez verificado ese correo. Las restricciones se comprueban nuevamente antes de cada envío.
+Los correos de representados existentes se vinculan a su cuenta. Los demás se guardan como leads al procesar el envío, sin añadir campos ni crear registros en `users`. El enlace personal permite pagar sin cuenta. Si después la persona accede a una cuenta con ese mismo correo verificado, también verá la propuesta en «Mis presupuestos». Las restricciones se comprueban nuevamente antes de cada envío.
 
 El lote conserva los textos y el precio confirmados, aunque después cambie el catálogo o la plantilla. El doble clic al importar o confirmar y una ejecución repetida del proceso no duplican los presupuestos. Los presupuestos del lote, sus recordatorios y sus comprobantes enviados usan **Amazon SES de Correo de la app**, aunque el selector general esté en el proveedor habitual. No se redirige un fallo de SES a SMTP. Los presupuestos individuales siguen el proveedor seleccionado en Correo de la app.
 
@@ -41,7 +41,13 @@ Un resultado incierto del proveedor o una interrupción del proceso se marca par
 
 ## Pago y comprobante
 
-Cada presupuesto enviado incluye **Pagar ahora** en el correo, PDF y página privada. El representado accede a su cuenta y paga en un modal de la app con la cuenta principal de la pasarela Stripe existente; no se utiliza `history_es` ni una pantalla externa de Stripe Checkout. Las monedas admitidas son EUR, USD y GBP. El importe procede del presupuesto guardado y se comprueba de nuevo al confirmar el pago; no se toma del navegador ni del precio actual del catálogo.
+Cada presupuesto enviado incluye **Pagar ahora** en el correo, PDF y página personal. El enlace permite pagar directamente en un modal de la app **sin iniciar sesión ni registrarse**, también para contactos importados que aún no tienen cuenta. Se utiliza la cuenta principal de la pasarela Stripe existente; no se utiliza `history_es` ni una pantalla externa de Stripe Checkout. Las monedas admitidas son EUR, USD y GBP. El importe y el destinatario proceden del presupuesto guardado y se comprueban de nuevo al confirmar el pago; no se toman del navegador ni del precio actual del catálogo.
+
+El correo incluye el logotipo y la fotografía del formato del servicio como imágenes inline dentro del mensaje, con estilos inline derivados de `sefar.css`, fases destacadas, beneficios en lista y un bloque de pago. Conserva el texto aprobado y una alternativa de texto plano. **Vista previa del correo** permite revisar el resultado desde el detalle administrativo sin enviar mensajes ni registrar aperturas. En el texto editable se admite `**negrita**`, `*cursiva*`, títulos con `##` y listas con `- `; las fases, preguntas y la presentación profesional también reciben formato automáticamente.
+
+El enlace aleatorio de 256 bits autoriza únicamente su presupuesto, pagos, confirmación y comprobantes. Las peticiones conservan CSRF, límites por enlace/IP y respuestas sin caché ni referentes. No se exponen operaciones por un ID de presupuesto público. Las versiones anteriores no pueden iniciar cobros de una nueva versión. El pago puede completarse aunque el navegador tenga abierta otra cuenta; el destinatario financiero sigue siendo el del presupuesto. El acceso habitual desde «Mis presupuestos» conserva su autenticación y comprobación de titularidad.
+
+Si el presupuesto corresponde a una cuenta existente, el pago conserva ese usuario. Para contactos sin cuenta no se crean usuarios: la orden, compra y comprobante permiten un identificador de usuario nulo, y conservan la identidad en la propuesta enviada y su vínculo al presupuesto. El comprobante se envía al correo guardado en esa propuesta y puede descargarse desde el mismo enlace personal.
 
 El representado elige **Pagar el total/saldo** o **Realizar un abono**. Cada abono debe ser al menos el **20 % del total original**, redondeado hacia arriba al céntimo; el último puede ser el saldo restante aunque resulte menor. Se admite un importe superior al mínimo hasta completar el saldo. Para evitar saldos que no puedan cobrarse, cada pago tiene un mínimo operativo de una unidad monetaria y un abono no puede dejar un saldo de entre 0,01 y 0,99. El servidor valida esos límites y calcula lo pagado únicamente a partir de pagos confirmados, usando céntimos enteros.
 
@@ -58,11 +64,11 @@ Aplicar las migraciones nuevas, limpiar cachés y reiniciar los workers tras act
 ```sh
 php artisan optimize:clear
 php artisan migrate --force
-php artisan config:cache
+php artisan config:clear
 php artisan queue:restart
 ```
 
-No se añaden columnas a `users`. Las tablas nuevas son plantillas, perfiles de presupuesto, entregas, órdenes de pago, lotes y destinatarios. Si se usa caché de configuración, reconstruirla después de definir las variables.
+No se añaden columnas a `users`. Las tablas nuevas son plantillas, perfiles de presupuesto, entregas, órdenes de pago, lotes y destinatarios. Mantener producción sin caché de configuración conforme a la incidencia documentada del 16 de noviembre; aplicar los cambios de variables con `config:clear`.
 
 Para instalaciones que ya publicaron el módulo hay tres migraciones adicionales:
 
@@ -72,6 +78,8 @@ Para instalaciones que ya publicaron el módulo hay tres migraciones adicionales
 
 El webhook de presupuestos ya configurado y su evento `payment_intent.succeeded` sirven también para los abonos; no hay que crear otro destino ni cambiar el secreto.
 
+La migración `2026_12_01_180000_allow_guest_crm_quote_payments` permite identificadores de usuario nulos en órdenes de presupuesto, compras y facturas, conservando el tipo original de cada columna y los registros anteriores. No añade campos a `users` y rechaza la reversión mientras existan pagos o comprobantes sin cuenta.
+
 El scheduler habitual de Laravel (`schedule:run` cada minuto) ejecuta:
 
 - `quotes:send-batches` cada minuto: hasta 20 destinatarios por ejecución, controlado por `crm_quotes.batch_per_run`; permite `--limit=N` para procesar una cantidad concreta.
@@ -80,6 +88,12 @@ El scheduler habitual de Laravel (`schedule:run` cada minuto) ejecuta:
 
 Los lotes usan las credenciales y remitente `APP_MAIL_SES_*` de Correo de la app, con el respaldo ya existente de `MARKETING_SES_*`. Preparar listas funciona sin credenciales; confirmar o enviar por SES requiere configuración válida. Se mantienen la firma SNS, lista de temas permitidos y supresiones existentes.
 
-Para confirmar pagos inmediatamente sin depender del retorno del navegador, suscribir `payment_intent.succeeded` en la cuenta principal de la pasarela a `https://app.sefaruniversal.com/api/stripe/quotes/webhook` y definir su secreto en `STRIPE_QUOTE_WEBHOOK_SECRET`. La firma y el modo son obligatorios; no se aceptan eventos de cuentas conectadas. También funcionan el retorno autenticado y la conciliación del scheduler. No deben enviarse importes ni estados de pago desde formularios administrativos como confirmación de un cobro.
+Para confirmar pagos inmediatamente sin depender del retorno del navegador, suscribir `payment_intent.succeeded` en la cuenta principal de la pasarela a `https://app.sefaruniversal.com/api/stripe/quotes/webhook` y definir su secreto en `STRIPE_QUOTE_WEBHOOK_SECRET`. La firma y el modo son obligatorios; no se aceptan eventos de cuentas conectadas. También funcionan el retorno desde el enlace personal y la conciliación del scheduler. No deben enviarse importes ni estados de pago desde formularios administrativos como confirmación de un cobro.
 
-Los enlaces de documento usan tokens aleatorios de 256 bits con búsqueda por hash y copia cifrada para construir el correo. Las páginas privadas no se almacenan en caché ni envían el token en el referente; la auditoría de peticiones omite esas URL. El pago y comprobante exigen, además, autenticación y coincidencia del destinatario.
+Los enlaces de documento usan tokens aleatorios de 256 bits con búsqueda por hash y copia cifrada para construir el correo. Las páginas personales no se almacenan en caché ni envían el token en el referente; la auditoría de peticiones omite esas URL. Pago y comprobante se limitan al presupuesto autorizado por el enlace, sin pedir sesión.
+
+## Dashboard de seguimiento
+
+En **Seguimiento de presupuestos**, `/admin/crm/quotes/dashboard`, el administrador puede filtrar por fechas de creación, servicio, moneda y contacto. El panel muestra propuestas, actividad de la versión actual, respuestas, pagos confirmados, importes separados por moneda, saldos de propuestas vigentes y próximos recordatorios en horario de Caracas.
+
+Las vistas de atención permiten localizar recordatorios vencidos, propuestas visitadas sin respuesta, abonos pendientes, incidencias de correo y pagos por comprobar. Una propuesta se cuenta una vez aunque tenga varios recordatorios; una apertura de imágenes no confirma lectura. Los cobros suman únicamente pagos confirmados y el filtro de fechas se refiere a la creación del presupuesto, con cobro acumulado de esas propuestas. El dashboard es de solo lectura: no envía mensajes ni inicia pagos.

@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\HtmlString;
+
+class CrmQuoteEmail
+{
+    public function data(array $snapshot, bool $followup = false): array
+    {
+        $portugal = ($snapshot['content']['layout'] ?? '') === 'audit_portugal';
+        $body = $followup
+            ? 'Respetado/a {{nombre}},'."\n\n".'Hace unos días le enviamos su presupuesto de **{{servicio}}**. ¿Ha podido revisarlo? Queremos saber si desea continuar o necesita aclarar alguna duda.'
+            : $snapshot['content']['email_body'];
+
+        return [
+            'snapshot' => $snapshot,
+            'followup' => $followup,
+            'blocks' => $this->blocks($body, $snapshot),
+            'hero' => [
+                'path' => public_path('img/quotes/'.($portugal ? 'auditoria-portugal.png' : 'estrategia-juridica.jpeg')),
+                'alt' => $portugal ? 'Revisión jurídica y documental de expedientes de nacionalidad' : 'Derecho Genealogista y defensa de la nacionalidad española',
+            ],
+            'logoPath' => public_path('img/logo2.png'),
+            'theme' => app(AppEmailTheme::class)->colors(),
+        ];
+    }
+
+    public function blocks(string $body, array $snapshot): array
+    {
+        $blocks = [];
+        foreach (preg_split('/\R\s*\R/u', trim($body)) as $paragraph) {
+            $paragraph = trim($paragraph);
+            if ($paragraph === '') continue;
+            $lines = preg_split('/\R/u', $paragraph);
+            $list = count(array_filter($lines, fn ($line) => preg_match('/^\s*[-*•]\s+/u', $line))) === count($lines);
+            $type = match (true) {
+                $list => 'list',
+                (bool) preg_match('/^Fase\s+(?:[IVXLCDM]+|\d+)[.\s:·-]/ui', $paragraph) => 'phase',
+                (bool) preg_match('/^#{1,3}\s+/u', $paragraph) => 'heading',
+                (bool) preg_match('/^Respetad/ui', $paragraph) => 'greeting',
+                str_starts_with($paragraph, '¿') && str_ends_with($paragraph, '?') => 'question',
+                str_starts_with($paragraph, 'Con más de ') => 'authority',
+                (bool) preg_match('/^(?:Atentamente|Equipo de Sefar Universal)/u', $paragraph) => 'signature',
+                default => 'paragraph',
+            };
+            $text = preg_replace('/^#{1,3}\s+/u', '', $paragraph);
+            $blocks[] = ['type' => $type, 'html' => $this->inline($text, $snapshot),
+                'items' => $list ? array_map(fn ($line) => $this->inline(preg_replace('/^\s*[-*•]\s+/u', '', $line), $snapshot), $lines) : []];
+        }
+
+        return $blocks;
+    }
+
+    private function inline(string $text, array $snapshot): HtmlString
+    {
+        // Format editable text before inserting escaped personal data. Names cannot inject markup.
+        $html = e($text);
+        $html = preg_replace('/\*\*([^\r\n]+?)\*\*/u', '<strong>$1</strong>', $html);
+        $html = preg_replace('/(?<!\*)\*([^*\r\n]+?)\*(?!\*)/u', '<em>$1</em>', $html);
+        $html = str_replace('Dictamen de Evaluación Crítica Estratégica', '<strong>Dictamen de Evaluación Crítica Estratégica</strong>', $html);
+        $html = strtr($html, [
+            '{{nombre}}' => e($snapshot['recipient']), '{{servicio}}' => e($snapshot['service_name']),
+            '{{numero}}' => e($snapshot['number']),
+            '{{total}}' => e(number_format((float) $snapshot['total'], 2, ',', '.').' '.$snapshot['currency']),
+        ]);
+
+        return new HtmlString(nl2br($html));
+    }
+}

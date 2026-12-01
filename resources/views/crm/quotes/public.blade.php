@@ -1,7 +1,7 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{{ $snapshot['number'] }} · Sefar Universal</title><link rel="stylesheet" href="{{ asset('css/sefar.css') }}"><link rel="stylesheet" href="{{ asset('css/crm-quotes.css') }}"></head>
 <body><main class="quote-shell">
 <section class="quote-actions">
-@if($quote->status==='paid')<strong>Este presupuesto ya está pagado.</strong><a href="{{ route('quotes.client.show',$quote) }}">Ver comprobante en la app</a>
+@if($quote->status==='paid')<strong>Este presupuesto ya está pagado.</strong><a href="{{ $payUrl }}">Ver mis pagos y comprobantes</a>
 @elseif($delivery->revision!==$quote->profile->revision)<strong>Existe una versión más reciente. Solicítela a Atención al Representado.</strong>
 @elseif(($quote->isExpired() && $quote->status!=='partially_paid') || in_array($quote->status,['rejected','expired']))<strong>Solicite actualizar esta propuesta antes de pagar.</strong>
 @else<a href="{{ $payUrl }}" class="quote-cta">Pagar ahora</a>@endif

@@ -51,6 +51,7 @@ class CrmQuotesTest extends TestCase
             'database/migrations/2026_12_01_140000_allow_installments_for_crm_quotes.php',
             'database/migrations/2026_12_01_150000_add_selection_to_crm_quote_batch_recipients.php',
             'database/migrations/2026_12_01_160000_update_approved_crm_quote_templates.php',
+            'database/migrations/2026_12_01_180000_allow_guest_crm_quote_payments.php',
         ]])->assertExitCode(0);
         $this->assertSame($userColumns,Schema::getColumnListing('users'));
         Role::findOrCreate('Administrador');
@@ -128,6 +129,73 @@ class CrmQuotesTest extends TestCase
         $this->assertSame('750.00',$default['content']['unit_price']);
     }
 
+    public function test_dashboard_counts_quotes_once_and_separates_confirmed_money_by_currency(): void
+    {
+        $person=$this->person(); $waiting=$this->quote($person); $link=$this->send($waiting);
+        $link->update(['opened_at'=>now(),'viewed_at'=>now(),'pdf_downloaded_at'=>now()]);
+        $token=bin2hex(random_bytes(32));
+        $copy=$link->fresh()->replicate();
+        $copy->forceFill(['kind'=>'followup','sequence'=>1,'reservation_key'=>(string)Str::uuid(),'token'=>$token,'token_hash'=>hash('sha256',$token)])->save();
+        $waiting->profile()->update(['next_followup_at'=>now()->subHour()]);
+        $partial=$this->quote($person); $this->send($partial); $this->abono($partial,'441.00'); $this->abono($partial,'441.00');
+        $paid=$this->quote($person); $this->send($paid); $this->abono($paid,'2205.00');
+        $dollars=$this->quote($person); $dollars->update(['currency'=>'USD','total'=>1000,'subtotal'=>1000]);
+        $before=CrmQuoteDelivery::count();
+        $this->actingAs($this->admin());
+        $response=$this->get(route('crm.quotes.dashboard'))->assertOk()->assertSee('Seguimiento de presupuestos');
+        $dashboard=$response->viewData('dashboard');
+        foreach (['total'=>4,'sent'=>3,'viewed'=>1,'opened'=>1,'downloaded'=>1,'with_payments'=>2,'due'=>1,'attention'=>1] as $key=>$value) {
+            $this->assertSame($value,$dashboard['stats'][$key],$key);
+        }
+        $eur=$dashboard['money']->firstWhere('currency','EUR'); $usd=$dashboard['money']->firstWhere('currency','USD');
+        $this->assertSame(6615.0,(float)$eur->quoted); $this->assertSame(3087.0,(float)$eur->collected); $this->assertSame(3528.0,(float)$eur->balance);
+        $this->assertSame(1000.0,(float)$usd->quoted); $this->assertSame(0.0,(float)$usd->collected); $this->assertSame(0.0,(float)$usd->balance);
+        $this->assertSame([$waiting->id],$dashboard['upcoming']->modelKeys());
+        $this->assertNotNull($dashboard['quotes']->getCollection()->firstWhere('id',$waiting->id)->last_viewed_at);
+        $focused=$this->get(route('crm.quotes.dashboard',['focus'=>'attention']))->assertOk()->viewData('dashboard');
+        $this->assertSame([$waiting->id],$focused['quotes']->getCollection()->modelKeys());
+        $filtered=$this->get(route('crm.quotes.dashboard',['currency'=>'USD']))->assertOk()->viewData('dashboard');
+        $this->assertSame(1,$filtered['stats']['total']); $this->assertSame(['USD'],$filtered['money']->pluck('currency')->all());
+        $this->assertSame($before,CrmQuoteDelivery::count()); $this->assertDatabaseCount('compras',3);
+    }
+
+    public function test_dashboard_uses_current_revision_and_displays_mail_and_payment_incidents(): void
+    {
+        $quote=$this->quote(); $link=$this->send($quote); $link->update(['opened_at'=>now(),'viewed_at'=>now(),'status'=>'uncertain']);
+        $quote->profile()->update(['revision'=>2]);
+        $token=bin2hex(random_bytes(32)); $new=$link->fresh()->replicate();
+        $new->forceFill(['revision'=>2,'reservation_key'=>(string)Str::uuid(),'token'=>$token,'token_hash'=>hash('sha256',$token),
+            'status'=>'sent','opened_at'=>null,'viewed_at'=>null,'app_mail_log_id'=>null])->save();
+        $this->actingAs($this->admin());
+        $dashboard=$this->get(route('crm.quotes.dashboard'))->assertOk()->viewData('dashboard');
+        $this->assertSame(1,$dashboard['stats']['sent']); $this->assertSame(0,$dashboard['stats']['viewed']);
+        $this->assertSame(0,$dashboard['stats']['mail_issues']);
+        $new->update(['status'=>'uncertain']);
+        $dashboard=$this->get(route('crm.quotes.dashboard',['focus'=>'mail_issue']))->assertOk()->assertSee('Envío por revisar')->viewData('dashboard');
+        $this->assertSame(1,$dashboard['stats']['mail_issues']); $this->assertSame(1,$dashboard['quotes']->total());
+        $quote->paymentOrders()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$quote->client_id,'revision'=>2,'sequence'=>1,
+            'amount'=>441,'currency'=>'EUR','status'=>'uncertain','stripe_mode'=>'test','snapshot'=>$link->snapshot]);
+        $dashboard=$this->get(route('crm.quotes.dashboard',['focus'=>'payment_issue']))->assertOk()->assertSee('Pago por comprobar')->viewData('dashboard');
+        $this->assertSame(1,$dashboard['stats']['payment_issues']);
+        $this->assertSame(0.0,(float)$dashboard['money']->first()->collected);
+    }
+
+    public function test_dashboard_date_filters_use_caracas_and_internal_access_remains_restricted(): void
+    {
+        $person=$this->person(); $inside=$this->quote($person); $outside=$this->quote($person);
+        $inside->forceFill(['created_at'=>Carbon::parse('2026-12-01T00:30:00-04:00')->timezone(config('app.timezone'))])->save();
+        $outside->forceFill(['created_at'=>Carbon::parse('2026-11-30T23:30:00-04:00')->timezone(config('app.timezone'))])->save();
+        $this->get(route('crm.quotes.dashboard'))->assertRedirect(route('login'));
+        $this->actingAs($person)->get(route('crm.quotes.dashboard'))->assertForbidden();
+        $this->actingAs($this->admin());
+        $dashboard=$this->get(route('crm.quotes.dashboard',['from'=>'2026-12-01','to'=>'2026-12-01']))->assertOk()->viewData('dashboard');
+        $this->assertSame(1,$dashboard['stats']['total']);
+        $this->assertSame([$inside->id],$dashboard['quotes']->getCollection()->modelKeys());
+        $this->get(route('crm.quotes.dashboard',['from'=>'2026-12-02','to'=>'2026-12-01']))->assertSessionHasErrors('to');
+        $empty=$this->get(route('crm.quotes.dashboard',['from'=>'2027-01-01']))->assertOk()->viewData('dashboard');
+        $this->assertSame(0,$empty['stats']['total']); $this->assertCount(0,$empty['money']);
+    }
+
     public function test_admin_can_create_review_edit_templates_and_send_a_quote(): void
     {
         $person=$this->person(); $this->actingAs($this->admin());
@@ -157,7 +225,15 @@ class CrmQuotesTest extends TestCase
         $html=$message->getHtmlBody();
         $this->assertStringContainsString('data-sefar-email-template="base-v1"',$html);
         $this->assertStringContainsString('Pagar ahora',$html); $this->assertStringContainsString(route('quotes.public.pay',$delivery->token),$html);
-        $this->assertCount(1,$message->getAttachments());
+        $this->assertCount(1,array_filter($message->getAttachments(),fn ($part)=>$part->getDisposition()==='attachment'));
+        $this->assertCount(2,array_filter($message->getAttachments(),fn ($part)=>$part->getDisposition()==='inline'));
+        $this->assertStringContainsString('cid:',$html);
+        $this->assertStringContainsString('Fase I. Defensa administrativa',$html);
+        $this->assertStringContainsString('Fase II. Defensa contencioso-administrativa',$html);
+        $this->assertStringContainsString('Transcurrido el plazo legal',$message->getTextBody());
+        foreach ($message->getAttachments() as $part) {
+            if ($part->getDisposition()==='inline') $this->assertStringContainsString('cid:'.$part->getContentId(),$html);
+        }
         $this->assertNotSame($delivery->token,DB::table('crm_quote_deliveries')->value('token'));
         $this->assertArrayNotHasKey('token',$delivery->toArray());
         $this->assertNotNull($quote->fresh()->profile->next_followup_at);
@@ -262,13 +338,148 @@ class CrmQuotesTest extends TestCase
         $this->assertSame([],$this->stripe->creates);
     }
 
-    public function test_anonymous_payment_requires_login_and_private_api_is_protected(): void
+    public function test_personal_payment_link_needs_no_login_and_private_api_remains_protected(): void
     {
         $quote=$this->quote(); $delivery=$this->send($quote);
-        $this->get(route('quotes.public.pay',$delivery->token))->assertRedirect(route('login'));
-        $this->assertSame(route('quotes.public.pay',$delivery->token),session('url.intended'));
+        $this->get(route('quotes.public.pay',$delivery->token))->assertOk()->assertSee('Pagar ahora')
+            ->assertSee(route('quotes.public.intent',$delivery->token),false)->assertDontSee(route('login'),false)
+            ->assertHeader('Referrer-Policy','no-referrer');
+        $this->assertGuest();
         $this->postJson(route('quotes.client.intent',$quote))->assertUnauthorized();
         $this->getJson(route('quotes.client.receipt',$quote))->assertUnauthorized();
+    }
+
+    public function test_personal_link_pays_its_registered_recipient_without_login_or_browser_identity(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote); $count=User::count();
+        $this->postJson(route('quotes.public.intent',$delivery->token),['amount'=>1,'currency'=>'USD','user_id'=>999,'quote_id'=>999,'email'=>'other@example.test'])->assertOk();
+        $order=$quote->fresh()->activePaymentOrder;
+        $this->assertSame((int)$quote->client_id,(int)$order->user_id);
+        $this->assertSame(220500,$this->stripe->creates[0]['payload']['amount']);
+        $this->assertSame((string)$quote->client_id,$this->stripe->creates[0]['payload']['metadata']['user_id']);
+        $this->stripe->intents[$order->payment_intent_id]['status']='succeeded';
+        $this->stripe->intents[$order->payment_intent_id]['amount_received']=220500;
+        $this->getJson(route('quotes.public.complete',['token'=>$delivery->token,'payment_reference'=>$order->uuid]))->assertOk()->assertJsonPath('paid',true);
+        $this->get(route('quotes.public.receipt',$delivery->token))->assertOk()->assertHeader('Content-Type','application/pdf');
+        $this->get(route('quotes.public.pay',$delivery->token))->assertOk()->assertSee('Pago confirmado');
+        $this->assertDatabaseCount('facturas',1); $this->assertDatabaseCount('compras',1);
+        $this->assertDatabaseCount('users',$count); $this->assertGuest();
+    }
+
+    public function test_a_lead_can_pay_abonos_and_receive_receipts_without_creating_an_account(): void
+    {
+        $quote=$this->quote(); $lead=Lead::create(['nombre'=>'Ana Sin Cuenta','email'=>'lead@example.test']);
+        $quote->update(['client_id'=>null,'lead_id'=>$lead->id]); $delivery=$this->send($quote); $count=User::count();
+        $key=(string)Str::uuid();
+        $selection=['payment_option'=>'installment','installment_amount'=>'600.00','payment_key'=>$key];
+        $this->postJson(route('quotes.public.intent',$delivery->token),$selection)->assertOk();
+        $first=$quote->fresh()->activePaymentOrder; $this->assertNull($first->user_id);
+        $intent=$this->stripe->intents[$first->payment_intent_id]; $intent['status']='succeeded'; $intent['amount_received']=60000;
+        unset($intent['metadata']['user_id']);
+        $this->stripe->intents[$first->payment_intent_id]=$intent;
+        $this->webhook($intent)->assertOk(); $this->webhook($intent)->assertOk();
+        $this->getJson(route('quotes.public.complete',['token'=>$delivery->token,'payment_reference'=>$first->uuid]))->assertOk()
+            ->assertJsonPath('payment_confirmed',true)->assertJsonPath('balance','1605.00');
+        $this->postJson(route('quotes.public.intent',$delivery->token),$selection)->assertOk()->assertJsonPath('payment_confirmed',true);
+        $this->assertCount(1,$this->stripe->creates); $this->assertNull(DB::table('facturas')->value('id_cliente'));
+        $this->get(route('quotes.public.receipt',['token'=>$delivery->token,'payment'=>$first->id]))->assertOk();
+        (new SendCrmQuoteReceipt($first->id))->handle();
+        $email=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+        $this->assertSame('lead@example.test',$email->getTo()[0]->getAddress());
+        $this->assertStringContainsString('Ana Sin Cuenta',$email->getHtmlBody());
+        $this->assertStringContainsString(route('quotes.public.pay',$delivery->token),$email->getHtmlBody());
+        $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'full','payment_key'=>(string)Str::uuid()])->assertOk();
+        $last=$quote->fresh()->activePaymentOrder; $this->assertSame('1605.00',$last->amount);
+        $this->stripe->intents[$last->payment_intent_id]['status']='succeeded'; $this->stripe->intents[$last->payment_intent_id]['amount_received']=160500;
+        $this->getJson(route('quotes.public.complete',['token'=>$delivery->token,'payment_reference'=>$last->uuid]))->assertOk()->assertJsonPath('paid',true);
+        $this->assertSame('paid',$quote->fresh()->status); $this->assertDatabaseCount('facturas',2); $this->assertDatabaseCount('compras',2);
+        $this->assertDatabaseCount('users',$count); $this->assertGuest();
+    }
+
+    public function test_guest_payment_and_receipt_references_cannot_cross_quotes_or_reuse_old_versions(): void
+    {
+        $person=$this->person(); $one=$this->quote($person); $two=$this->quote($person);
+        $link=$this->send($one); $other=$this->send($two); $payment=$this->abono($one,'441.00');
+        $this->getJson(route('quotes.public.complete',['token'=>$other->token,'payment_reference'=>$payment->uuid]))->assertNotFound();
+        $this->get(route('quotes.public.receipt',['token'=>$other->token,'payment'=>$payment->id]))->assertNotFound();
+        foreach (['intent'=>'postJson','cancel-payment'=>'postJson','complete'=>'getJson','receipt'=>'get'] as $route=>$method) {
+            $this->$method(route('quotes.public.'.$route,str_repeat('0',64)))->assertNotFound();
+        }
+        $two->profile()->increment('revision');
+        $this->postJson(route('quotes.public.intent',$other->token))->assertConflict();
+        $this->get(route('quotes.public.pay',$other->token))->assertConflict();
+        $this->assertCount(1,$this->stripe->creates);
+    }
+
+    public function test_guest_payment_can_change_an_unpaid_amount_and_also_work_in_another_logged_in_session(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote);
+        $this->actingAs($this->person(['email'=>'other-session@example.test']));
+        $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'installment','installment_amount'=>'441.00','payment_key'=>(string)Str::uuid()])->assertOk();
+        $order=$quote->fresh()->activePaymentOrder;
+        $this->postJson(route('quotes.public.cancel-payment',$delivery->token))->assertOk()->assertJsonPath('payment_status','canceled');
+        $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'installment','installment_amount'=>'882.00','payment_key'=>(string)Str::uuid()])->assertOk();
+        $this->assertSame('canceled',$order->fresh()->status); $this->assertSame('882.00',$quote->fresh()->activePaymentOrder->amount);
+        $this->assertSame((int)$quote->client_id,(int)$quote->fresh()->activePaymentOrder->user_id);
+        $this->assertDatabaseCount('compras',0);
+    }
+
+    public function test_quote_email_preview_does_not_send_or_track_and_custom_formatting_escapes_personal_data(): void
+    {
+        $quote=$this->quote(); $quote->client->update(['name'=>'Ana <img src=x onerror=alert(1)> **nombre**']);
+        $content=$quote->profile->content;
+        $content['email_body']="Respetado/a {{nombre}},\n\n## Su propuesta\n\n**Importante:** *texto editable*.\n\n- Primer beneficio\n- Segundo beneficio";
+        $quote->profile->update(['content'=>$content]);
+        $this->actingAs($this->admin());
+        $response=$this->get(route('crm.quotes.email-preview',$quote))->assertOk();
+        $html=$response->getContent();
+        $document=new \DOMDocument; @$document->loadHTML('<?xml encoding="UTF-8">'.$html); $xpath=new \DOMXPath($document);
+        $this->assertSame(1,$xpath->query('//strong[text()="Importante:"]')->length);
+        $this->assertSame(1,$xpath->query('//em[text()="texto editable"]')->length);
+        $this->assertSame(0,$xpath->query('//img[@onerror]')->length);
+        $this->assertTrue(str_contains($html,'data:image/'));
+        $this->assertFalse(str_contains($html,'/apertura.gif'));
+        $this->assertTrue(str_contains($html,'&lt;img src=x'));
+        $this->assertTrue(str_contains($html,'**nombre**'));
+        $this->assertDatabaseCount('crm_quote_deliveries',0); $this->assertDatabaseCount('app_mail_logs',0);
+        $this->assertSame([],$this->stripe->creates);
+        $this->actingAs($quote->client)->get(route('crm.quotes.email-preview',$quote))->assertForbidden();
+    }
+
+    public function test_reading_a_quote_does_not_consume_its_payment_limit_and_retries_do_not_create_more_charges(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote);
+        for ($i=0;$i<3;$i++) $this->get(route('quotes.public.pay',$delivery->token))->assertOk();
+        for ($i=0;$i<6;$i++) $this->postJson(route('quotes.public.intent',$delivery->token))->assertOk();
+        $this->postJson(route('quotes.public.intent',$delivery->token))->assertStatus(429);
+        $this->assertCount(1,$this->stripe->creates); $this->assertDatabaseCount('crm_quote_payment_orders',1);
+    }
+
+    public function test_a_personal_link_cannot_charge_a_rejected_or_expired_quote(): void
+    {
+        $person=$this->person();
+        foreach (['rejected','expired','date'] as $reason) {
+            $quote=$this->quote($person); $delivery=$this->send($quote);
+            $quote->update($reason==='date'?['valid_until'=>now()->subDay()]:['status'=>$reason]);
+            $this->postJson(route('quotes.public.intent',$delivery->token))->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('crm_quote_payment_orders',0); $this->assertSame([],$this->stripe->creates);
+    }
+
+    public function test_guest_payment_migration_cannot_roll_back_when_an_accountless_payment_exists(): void
+    {
+        $quote=$this->quote(); $lead=Lead::create(['nombre'=>'Persona sin cuenta','email'=>'rollback@example.test']);
+        $quote->update(['client_id'=>null,'lead_id'=>$lead->id]); $delivery=$this->send($quote);
+        $this->postJson(route('quotes.public.intent',$delivery->token))->assertOk();
+        try {
+            (require database_path('migrations/2026_12_01_180000_allow_guest_crm_quote_payments.php'))->down();
+            $this->fail('A guest payment must preserve support for accountless documents.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('sin cuenta',$exception->getMessage());
+        }
+        foreach (['crm_quote_payment_orders'=>'user_id','facturas'=>'id_cliente','compras'=>'id_user'] as $table=>$column) {
+            $this->assertTrue((bool)collect(Schema::getColumns($table))->firstWhere('name',$column)['nullable']);
+        }
     }
 
     public function test_a_lead_quote_requires_the_same_verified_email_and_is_listed_in_that_account(): void
