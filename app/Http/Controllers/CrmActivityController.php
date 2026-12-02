@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\CrmActivity;
 use App\Models\Lead;
 use App\Models\User;
+use App\Services\KalendiaTimezone;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -18,9 +21,10 @@ class CrmActivityController extends Controller
         $query->when(isset(CrmActivity::TYPES[$type]), fn ($q) => $q->where('type', $type));
 
         return view('crm.activities.index', [
-            'activities' => $query->latest('occurred_at')->paginate(25)->withQueryString(),
+            'activities' => $query->latest('occurred_at')->latest('id')->paginate(25)->withQueryString(),
             'type' => $type,
             'types' => CrmActivity::TYPES,
+            'timezone' => KalendiaTimezone::preferred(),
         ]);
     }
 
@@ -33,6 +37,7 @@ class CrmActivityController extends Controller
             'activity' => new CrmActivity(['type' => 'note', 'occurred_at' => now(), 'lead_id' => $lead?->id, 'client_id' => $client?->id]),
             'contactLabel' => $lead ? trim($lead->nombre . ' · ' . ($lead->email ?: '')) . ' (Lead)' : ($client ? trim($client->name . ' · ' . ($client->email ?: '')) . ' (Representado)' : ''),
             'action' => route('crm.activities.store'), 'method' => 'POST',
+            'timezone' => KalendiaTimezone::preferred(),
         ]);
     }
 
@@ -45,6 +50,7 @@ class CrmActivityController extends Controller
                 ? trim($activity->lead->nombre . ' · ' . ($activity->lead->email ?: '')) . ' (Lead)'
                 : ($activity->client ? trim($activity->client->name . ' · ' . ($activity->client->email ?: '')) . ' (Representado)' : ''),
             'action' => route('crm.activities.update', $activity), 'method' => 'PUT',
+            'timezone' => KalendiaTimezone::preferred(),
         ]);
     }
 
@@ -55,21 +61,53 @@ class CrmActivityController extends Controller
         $data['created_by_user_id'] = $request->user()->id;
         CrmActivity::create($data);
 
-        return redirect()->route('crm.activities.index')->with('success', 'Actividad registrada.');
+        return redirect()->to($this->activityUrl($data['lead_id']))->with('success', 'Actividad registrada.');
     }
 
     public function update(Request $request, CrmActivity $activity)
     {
         $data = $this->validated($request);
         [$data['lead_id'], $data['client_id']] = $this->contactIds($request);
-        $activity->update($data);
+        DB::transaction(function () use ($activity, $data): void {
+            $current = CrmActivity::query()->lockForUpdate()->findOrFail($activity->id);
+            $previousFollowUp = $current->follow_up_at?->format('Y-m-d H:i');
+            $newFollowUp = filled($data['follow_up_at'] ?? null)
+                ? Carbon::parse($data['follow_up_at'])->format('Y-m-d H:i')
+                : null;
 
-        return redirect()->route('crm.activities.index')->with('success', 'Actividad actualizada.');
+            $current->fill($data);
+            if (array_key_exists('follow_up_at', $data) && $previousFollowUp !== $newFollowUp) {
+                $current->follow_up_completed_at = null;
+            }
+            $current->save();
+        });
+
+        return redirect()->to($this->activityUrl($data['lead_id']))->with('success', 'Actividad actualizada.');
+    }
+
+    public function completeFollowUp(Request $request, CrmActivity $activity)
+    {
+        $data = $request->validate(['follow_up_at' => ['required', 'date']]);
+        $expected = Carbon::parse($data['follow_up_at'])->timezone(config('app.timezone'));
+        $now = now();
+        CrmActivity::query()->whereKey($activity->id)
+            ->where('follow_up_at', $expected)
+            ->whereNull('follow_up_completed_at')
+            ->update(['follow_up_completed_at' => $now, 'updated_at' => $now]);
+        abort_unless($activity->fresh()?->follow_up_at?->equalTo($expected), 409,
+            'La fecha de seguimiento cambió. Actualiza la ficha antes de completarlo.');
+
+        return redirect()->to($this->activityUrl($activity->lead_id))->with('success', 'Seguimiento marcado como completado.');
+    }
+
+    private function activityUrl(?int $leadId): string
+    {
+        return $leadId ? route('crm.leads.show', $leadId) : route('crm.activities.index');
     }
 
     private function validated(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'type' => ['required', Rule::in(array_keys(CrmActivity::TYPES))],
             'subject' => ['required', 'string', 'max:255'],
             'details' => ['nullable', 'string', 'max:10000'],
@@ -77,7 +115,18 @@ class CrmActivityController extends Controller
             'follow_up_at' => ['nullable', 'date', 'after_or_equal:occurred_at'],
             'lead_id' => ['nullable', 'integer', 'exists:leads,id'],
             'client_id' => ['nullable', 'integer', 'exists:users,id'],
+            'timezone' => ['nullable', 'timezone'],
         ]);
+
+        $timezone = $data['timezone'] ?? config('app.timezone');
+        foreach (['occurred_at', 'follow_up_at'] as $field) {
+            if (filled($data[$field] ?? null)) {
+                $data[$field] = Carbon::parse($data[$field], $timezone)->timezone(config('app.timezone'))->format('Y-m-d H:i:s');
+            }
+        }
+        unset($data['timezone']);
+
+        return $data;
     }
 
     private function contactIds(Request $request): array

@@ -56,6 +56,20 @@ class SuperadminNotesTest extends TestCase
         $this->assertNotSoftDeleted('client_notes', ['id' => $note->id]);
     }
 
+    public function test_notes_can_be_deleted_in_the_cos_with_the_same_superadmin_audit(): void
+    {
+        $client = User::factory()->create();
+        $note = $client->notes()->create(['note' => 'Nota integrada']);
+        $url = route('crud.users.notes.destroy', [$client, $note]);
+        $this->actingAs($this->admin())->deleteJson($url)->assertForbidden();
+        $super = $this->admin(true);
+        $this->actingAs($super)->get(route('crud.users.notes.index', ['user' => $client, 'embedded' => 1]))
+            ->assertOk()->assertSee('data-note-delete', false);
+        $this->deleteJson($url)->assertOk()->assertJsonPath('message', 'Nota eliminada correctamente.');
+        $this->assertSoftDeleted('client_notes', ['id' => $note->id, 'deleted_by' => $super->id]);
+        $this->deleteJson($url)->assertNotFound();
+    }
+
     public function test_an_admin_cannot_grant_the_flag_or_update_a_superadmin_account(): void
     {
         $admin = $this->admin();

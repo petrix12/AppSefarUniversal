@@ -54,10 +54,10 @@ class AdminNavigationTest extends TestCase
         return array_map(fn($item)=>$item['route']??$item['url'],$this->leaves($menu));
     }
 
-    public function test_the_internal_navigation_has_eight_sections_and_no_duplicate_or_placeholder_destinations(): void
+    public function test_the_internal_navigation_has_nine_sections_and_no_duplicate_or_placeholder_destinations(): void
     {
         $menu=config('adminlte.menu');
-        $this->assertSame(['Contactos y representados','Trabajo y ventas','Agenda y consultas','Finanzas','Servicios y difusión',
+        $this->assertSame(['Contactos y representados','CRM','Trabajo interno','Agenda y consultas','Finanzas','Servicios y difusión',
             'Genealogía y documentos','Integraciones','Configuración'],
             array_values(array_map(fn($i)=>$i['text'],array_filter($menu,fn($i)=>isset($i['key'])))));
         $destinations=$this->destinations($menu);
@@ -150,5 +150,25 @@ class AdminNavigationTest extends TestCase
             $this->assertContains('strategic-suggestions',$destinations);
             $this->assertSame(1,count(array_filter($destinations,fn($d)=>$d==='strategic-suggestions')));
         }
+    }
+
+    public function test_crm_entries_are_grouped_without_changing_their_permission_gates(): void
+    {
+        $crm=collect(config('adminlte.menu'))->firstWhere('key','crm');
+        $crmDestinations=$this->destinations([$crm]);
+        $this->assertContains('crm.leads.index',$crmDestinations);
+        $this->assertContains('crm.activities.index',$crmDestinations);
+        $this->assertContains('crud/lists',$crmDestinations);
+        $this->assertContains('crm.quotes.dashboard',$crmDestinations);
+        $this->assertContains('crm.quotes.index',$crmDestinations);
+        $this->assertContains('crm.quote-batches.index',$crmDestinations);
+        $this->assertContains('strategic-suggestions',$crmDestinations);
+        $this->assertContains('admin/referral-codes',$crmDestinations);
+        $this->assertNotContains('crm.leads.index',$this->destinations($this->menu($this->actor([]))));
+        $this->assertContains('crm.leads.index',$this->destinations($this->menu($this->actor(['administrador'],'Administrador'))));
+        $this->assertContains('crud/lists',$this->destinations($this->menu($this->actor([]))));
+        $work=collect(config('adminlte.menu'))->firstWhere('key','work');
+        $this->assertSame(['tableros','tasks','tasks/admin','automations.index','unification-map.index',
+            'tasks/admin/summary','tasks/admin/reports'],$this->destinations([$work]));
     }
 }

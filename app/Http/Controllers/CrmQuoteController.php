@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CrmQuote;
+use App\Models\CrmQuoteBatchRecipient;
 use App\Models\CrmQuoteItem;
 use App\Models\Lead;
 use App\Models\User;
@@ -241,6 +242,46 @@ class CrmQuoteController extends Controller
     {
         $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder','paymentOrders');
         return view('crm.quotes.show',['quote'=>$quote,'progress'=>app(\App\Services\CrmQuoteCheckout::class)->progress($quote)]);
+    }
+
+    public function destroy(Request $request, CrmQuote $quote)
+    {
+        abort_unless($request->user()?->isSuperadmin(), 403);
+
+        DB::transaction(function () use ($request, $quote): void {
+            $locked = CrmQuote::query()->whereKey($quote->id)->lockForUpdate()->firstOrFail();
+
+            abort_if($locked->paymentOrders()->exists(), 409,
+                'No se puede borrar un presupuesto con intentos de pago o pagos registrados; sus comprobantes e historial financiero deben seguir disponibles.');
+            abort_if(in_array($locked->status, ['paid', 'partially_paid'], true), 409,
+                'No se puede borrar un presupuesto cobrado o abonado; conserve su historial financiero y comprobantes.');
+            abort_if($locked->deliveries()->whereIn('status', ['reserved', 'uncertain'])->exists(), 409,
+                'El envío está en curso o pendiente de revisión. Resuelva ese estado antes de borrar el presupuesto.');
+
+            $batchCanRetryQuote = CrmQuoteBatchRecipient::query()
+                ->where('crm_quote_id', $locked->id)
+                ->whereIn('status', ['pending', 'processing', 'uncertain'])
+                ->whereHas('batch', fn ($batch) => $batch->where('status', 'sending'))
+                ->exists();
+            abort_if($batchCanRetryQuote, 409,
+                'Un lote de presupuestos todavía puede enviar o reintentar esta fila. Espere a que finalice.');
+
+            $profile = $locked->profile()->lockForUpdate()->first();
+            if ($profile) {
+                $profile->forceFill(['followups_enabled' => false, 'next_followup_at' => null]);
+                if (! $profile->stopped_at) {
+                    $profile->stopped_at = now();
+                    $profile->stop_reason = 'manual';
+                }
+                $profile->save();
+            }
+
+            $locked->deleted_by = $request->user()->id;
+            $locked->save();
+            $locked->delete();
+        });
+
+        return redirect()->route('crm.quotes.index')->with('success', 'Presupuesto archivado. Su historial y sus relaciones se conservaron.');
     }
 
     public function receipt(Request $request,CrmQuote $quote)

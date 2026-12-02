@@ -205,6 +205,41 @@ class ClientNotesTest extends TestCase
             ->assertSee(route('crud.users.notes.store', $client), false);
     }
 
+    public function test_embedded_notes_load_as_a_fragment_and_save_without_leaving_the_cos(): void
+    {
+        $client = User::factory()->create();
+        $editor = $this->editor();
+        $this->actingAs($editor);
+        $this->postJson($this->webUrl($client), ['note' => 'Nota guardada en el COS.'])
+            ->assertCreated()->assertJsonPath('message', 'Nota creada correctamente.');
+        $this->get($this->webUrl($client).'?embedded=1')->assertOk()
+            ->assertViewIs('crud.users.notes.panel')->assertSee('Nota guardada en el COS.')
+            ->assertSee('data-note-form', false)->assertDontSee('<!DOCTYPE html>', false)
+            ->assertDontSee('Volver a la ficha del representado');
+        $this->postJson($this->webUrl($client), ['note' => ' '])->assertUnprocessable()->assertJsonValidationErrors('note');
+        $this->assertDatabaseCount('client_notes', 1);
+        Http::assertNothingSent();
+    }
+
+    public function test_embedded_pagination_and_permissions_match_the_notes_page(): void
+    {
+        $client = User::factory()->create();
+        $editor = $this->editor();
+        for ($index = 1; $index <= 21; $index++) {
+            $client->notes()->create(['user_id' => $editor->id, 'note' => 'NOTA-'.$index]);
+        }
+        $url = $this->webUrl($client).'?embedded=1';
+        $this->get($url)->assertRedirect(route('login'));
+        $client->givePermissionTo('crud.users.index');
+        $this->actingAs($client)->get($url)->assertForbidden();
+        $this->actingAs($this->editor(false))->get($url)->assertForbidden();
+        $this->actingAs($editor)->get($url)->assertOk()
+            ->assertSee('embedded=1', false)
+            ->assertViewHas('notes', fn ($notes) => $notes->total() === 21 && $notes->count() === 20);
+        $this->get($url.'&page=2')->assertOk()
+            ->assertViewHas('notes', fn ($notes) => $notes->count() === 1 && $notes->first()->note === 'NOTA-1');
+    }
+
     public function test_web_module_paginates_notes_with_newest_first_and_keeps_notes_when_the_author_is_deleted(): void
     {
         $client = User::factory()->create();

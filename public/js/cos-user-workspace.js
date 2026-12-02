@@ -41,7 +41,7 @@
       case: ['familiars-tab','documents-tab','client-req-tab','admin-req-tab','etiquetado-tab'],
       finance: ['payments-tab','paymentspen-tab','negocios-tab'],
       meetings: ['meetings-tab'],
-      internal: ['teamleader-migration-tab','client-tasks-tab','client-chat-tab','client-notes-link']
+      internal: ['teamleader-migration-tab','client-tasks-tab','client-chat-tab','client-notes-tab']
     };
     const labels = {profile: 'Información personal y cuenta', case: 'Documentos y familia', finance: 'Pagos y negocios', internal: 'Trabajo del equipo'};
     const buttons = [...tabs.querySelectorAll('.nav-link')];

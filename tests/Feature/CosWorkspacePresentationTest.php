@@ -38,7 +38,9 @@ class CosWorkspacePresentationTest extends TestCase
             'paymentspen','admin-req','documents','etiquetado','negocios','teamleader-migration','client-tasks','client-chat'] as $target) {
             $this->assertCount(1,$xpath->query('//*[@data-bs-target="#'.$target.'"]'),$target);
         }
-        $this->assertStringContainsString('client-notes-link',$html); Http::assertNothingSent();
+        $this->assertCount(1, $xpath->query('//button[@id="client-notes-tab" and @data-bs-target="#client-notes"]'));
+        $this->assertCount(0, $xpath->query('//a[@id="client-notes-link"]'));
+        Http::assertNothingSent();
     }
     public function test_clients_only_receive_their_original_options_without_internal_controls(): void
     {
@@ -46,7 +48,7 @@ class CosWorkspacePresentationTest extends TestCase
         foreach (['mystatus','meetings','personal_data','mypassword','familiars','payments','paymentspen','client-req','documents'] as $target) {
             $this->assertCount(1,$xpath->query('//*[@data-bs-target="#'.$target.'"]'));
         }
-        foreach (['teamleader-migration-tab','client-tasks-tab','client-chat-tab','change-history-tab','formulario-001-tab','admin-req-tab','basic-edit-tab'] as $id) {
+        foreach (['teamleader-migration-tab','client-tasks-tab','client-chat-tab','client-notes-tab','change-history-tab','formulario-001-tab','admin-req-tab','basic-edit-tab'] as $id) {
             $this->assertCount(0,$xpath->query('//*[@id="'.$id.'"]'));
         }
     }

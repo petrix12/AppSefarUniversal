@@ -1,0 +1,85 @@
+.crm-lead-workspace {
+    color: var(--sefar-text);
+}
+
+.crm-lead-workspace .lead-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.crm-lead-workspace .lead-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.25rem;
+}
+
+.crm-lead-workspace .lead-facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+    margin-bottom: 0;
+}
+
+.crm-lead-workspace .lead-facts dt {
+    color: var(--sefar-muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+    margin-bottom: 0.25rem;
+}
+
+.crm-lead-workspace .lead-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.crm-lead-workspace .lead-activity-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.crm-lead-workspace .lead-activity-list > li {
+    border-bottom: 1px solid var(--sefar-border);
+    padding: 1.25rem 0;
+}
+
+.crm-lead-workspace .lead-activity-list > li:first-child {
+    padding-top: 0;
+}
+
+.crm-lead-workspace .lead-activity-list > li:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.crm-lead-workspace .lead-activity-details {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0.75rem 0;
+}
+
+.crm-lead-workspace .lead-follow-up {
+    background: var(--sefar-primary-soft);
+    border-left: 3px solid var(--sefar-accent);
+    border-radius: var(--sefar-radius);
+    padding: 1rem;
+}
+
+.crm-lead-workspace .table td {
+    vertical-align: middle;
+}
+
+@media (max-width: 767.98px) {
+    .crm-lead-workspace .lead-overview {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+}
+
+@media (max-width: 399.98px) {
+    .crm-lead-workspace .lead-facts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

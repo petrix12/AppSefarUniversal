@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Builder;
 
 class CrmActivity extends Model
 {
@@ -22,7 +23,16 @@ class CrmActivity extends Model
 
     protected function casts(): array
     {
-        return ['occurred_at' => 'datetime', 'follow_up_at' => 'datetime'];
+        return [
+            'occurred_at' => 'datetime',
+            'follow_up_at' => 'datetime',
+            'follow_up_completed_at' => 'datetime',
+        ];
+    }
+
+    public function scopePendingFollowUp(Builder $query): Builder
+    {
+        return $query->whereNotNull('follow_up_at')->whereNull('follow_up_completed_at');
     }
 
     public function lead(): BelongsTo

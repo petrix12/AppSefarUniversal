@@ -234,6 +234,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/create', [\App\Http\Controllers\CrmLeadController::class, 'create'])->name('create');
             Route::post('/', [\App\Http\Controllers\CrmLeadController::class, 'store'])->name('store');
             Route::get('/{lead}/edit', [\App\Http\Controllers\CrmLeadController::class, 'edit'])->name('edit');
+            Route::get('/{lead}', [\App\Http\Controllers\CrmLeadController::class, 'show'])->whereNumber('lead')->name('show');
             Route::put('/{lead}', [\App\Http\Controllers\CrmLeadController::class, 'update'])->name('update');
         });
 
@@ -247,6 +248,8 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::post('/activities', [\App\Http\Controllers\CrmActivityController::class, 'store'])->name('activities.store');
             Route::get('/activities/{activity}/edit', [\App\Http\Controllers\CrmActivityController::class, 'edit'])->name('activities.edit');
             Route::put('/activities/{activity}', [\App\Http\Controllers\CrmActivityController::class, 'update'])->name('activities.update');
+            Route::patch('/activities/{activity}/follow-up', [\App\Http\Controllers\CrmActivityController::class, 'completeFollowUp'])
+                ->whereNumber('activity')->name('activities.follow-up.complete');
             Route::get('/quotes', [\App\Http\Controllers\CrmQuoteController::class, 'listing'])->name('quotes.index');
             Route::get('/quotes/dashboard', [\App\Http\Controllers\CrmQuoteController::class, 'dashboard'])->name('quotes.dashboard');
             Route::get('/quotes/create', [\App\Http\Controllers\CrmQuoteController::class, 'create'])->name('quotes.create');
@@ -269,6 +272,8 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::post('/quotes', [\App\Http\Controllers\CrmQuoteController::class, 'store'])->name('quotes.store');
             Route::get('/quotes/{quote}/edit', [\App\Http\Controllers\CrmQuoteController::class, 'edit'])->name('quotes.edit');
             Route::put('/quotes/{quote}', [\App\Http\Controllers\CrmQuoteController::class, 'update'])->name('quotes.update');
+            Route::delete('/quotes/{quote}', [\App\Http\Controllers\CrmQuoteController::class, 'destroy'])
+                ->whereNumber('quote')->middleware('can:superadmin')->name('quotes.destroy');
             Route::get('/quotes/{quote}', [\App\Http\Controllers\CrmQuoteController::class, 'show'])->whereNumber('quote')->name('quotes.show');
             Route::get('/quotes/{quote}/preview', [\App\Http\Controllers\CrmQuoteController::class, 'preview'])->whereNumber('quote')->name('quotes.preview');
             Route::get('/quotes/{quote}/email-preview', [\App\Http\Controllers\CrmQuoteController::class, 'emailPreview'])->whereNumber('quote')->name('quotes.email-preview');

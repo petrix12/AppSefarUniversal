@@ -11,7 +11,8 @@ class CrmQuotePublicController extends Controller
     private function delivery(string $token): CrmQuoteDelivery
     {
         abort_unless(preg_match('/^[a-f0-9]{64}$/D',$token),404);
-        $delivery=CrmQuoteDelivery::with('quote.profile','quote.client','quote.lead','quote.servicio')->where('token_hash',hash('sha256',$token))
+        $delivery=CrmQuoteDelivery::with('quote.profile','quote.client','quote.lead','quote.servicio')
+            ->whereHas('quote')->where('token_hash',hash('sha256',$token))
             ->where('status','sent')->firstOrFail();
         if ($delivery->quote->client) app(\App\Services\ClientRestrictionService::class)->assertDeliverable($delivery->quote->client);
         app(\App\Services\ClientRestrictionService::class)->assertEmailDeliverable($delivery->recipient_email);

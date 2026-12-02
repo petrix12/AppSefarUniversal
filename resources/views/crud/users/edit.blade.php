@@ -1508,6 +1508,15 @@
 
                 @include('crud.users.partials.profile-details')
 
+                @if($canEditCos && !auth()->user()->hasRole('Cliente') && $user->hasRole('Cliente'))
+                    <div class="tab-pane fade cos-workspace-panel" id="client-notes" role="tabpanel" aria-labelledby="client-notes-tab"
+                         data-cos-notes data-notes-url="{{ route('crud.users.notes.index', ['user' => $user, 'embedded' => 1]) }}">
+                        <h3 class="h5 mb-3">Notas del representado</h3>
+                        <div class="alert d-none" role="status" data-notes-feedback></div>
+                        <div data-notes-content><button type="button" class="btn btn-outline-primary" data-notes-retry>Cargar notas</button></div>
+                    </div>
+                @endif
+
                 @if($canEditCos && !empty($basicCosEditor))
                     <div class="tab-pane fade cos-workspace-panel" id="basic-edit" role="tabpanel" aria-labelledby="basic-edit-tab">
                         @include('crud.users.partials.basic-editor', $basicCosEditor + ['embeddedInCos' => true])
@@ -3116,6 +3125,7 @@
 @endunless
 <script src="{{ asset('js/cos-user-profile.js') }}?v={{ filemtime(public_path('js/cos-user-profile.js')) }}" defer></script>
 <script src="{{ asset('js/cos-user-workspace.js') }}?v={{ filemtime(public_path('js/cos-user-workspace.js')) }}" defer></script>
+<script src="{{ asset('js/cos-notes.js') }}?v={{ filemtime(public_path('js/cos-notes.js')) }}" defer></script>
     @if($cosClientPreview)
         <script>
             // Preview keeps the authenticated staff identity; customer actions are read-only.

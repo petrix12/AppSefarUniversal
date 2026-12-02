@@ -26,6 +26,11 @@
             <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="{{ route('crm.quotes.email-preview',$quote) }}">Vista previa del correo</a>
             <a class="btn btn-outline-primary" href="{{ route('crm.quotes.pdf',$quote) }}">Descargar PDF</a>
             <a class="btn btn-outline-primary" href="{{ route('crm.quote-batches.create',['servicio_id'=>$quote->servicio_id]) }}">Crear lote de este servicio</a>
+            @can('superadmin')
+            @can('administrador')
+            <form method="POST" action="{{ route('crm.quotes.destroy',$quote) }}" onsubmit="return confirm('¿Eliminar este presupuesto del listado activo? Se conservará su historial.');">@csrf @method('DELETE')<button class="btn btn-outline-danger" @disabled($quote->paymentOrders->isNotEmpty() || in_array($quote->status,['paid','partially_paid'],true) || $uncertain) @if($quote->paymentOrders->isNotEmpty() || in_array($quote->status,['paid','partially_paid'],true)) title="El historial financiero y sus comprobantes deben conservarse." @elseif($uncertain) title="Resuelva primero el envío pendiente de revisión." @endif>Eliminar presupuesto</button></form>
+            @endcan
+            @endcan
             @if(!$quote->paymentOrder && $quote->status!=='paid')<a class="btn btn-outline-secondary" href="{{ route('crm.quotes.edit',$quote) }}">Editar presupuesto</a>@endif
             @if($quote->status==='paid')<a class="btn btn-success" href="{{ route('crm.quotes.receipt',$quote) }}">Descargar comprobante</a>
             @elseif(in_array($quote->status,['draft','sent']) && !$quote->isExpired())

@@ -36,6 +36,9 @@ class CrmQuotesTest extends TestCase
         $this->withoutMiddleware(AuditRequests::class);
         Http::preventStrayRequests(); Queue::fake();
         $this->createRegistrationSchema();
+        if (! Schema::hasColumn('users', 'is_superadmin')) {
+            Schema::table('users', fn ($table) => $table->boolean('is_superadmin')->default(false));
+        }
         Schema::table('servicios',function ($t) { $t->text('descripcion_publica')->nullable(); });
         Schema::table('facturas',function ($t) { $t->string('idcharge')->nullable(); $t->string('idcus')->nullable(); });
         $this->service=Servicio::create(['nombre'=>'Recurso de Alzada','id_hubspot'=>'alzada','precio'=>1200]);
@@ -52,6 +55,7 @@ class CrmQuotesTest extends TestCase
             'database/migrations/2026_12_01_150000_add_selection_to_crm_quote_batch_recipients.php',
             'database/migrations/2026_12_01_160000_update_approved_crm_quote_templates.php',
             'database/migrations/2026_12_01_180000_allow_guest_crm_quote_payments.php',
+            'database/migrations/2026_12_02_130000_add_soft_deletes_to_crm_quotes.php',
         ]])->assertExitCode(0);
         $this->assertSame($userColumns,Schema::getColumnListing('users'));
         Role::findOrCreate('Administrador');
@@ -78,6 +82,13 @@ class CrmQuotesTest extends TestCase
     private function admin(): User
     {
         return $this->person(['email'=>'admin@example.test'])->syncRoles('Administrador');
+    }
+
+    private function superadmin(): User
+    {
+        $user = User::factory()->create(['email' => 'superadmin@example.test'])->syncRoles('Administrador');
+        $user->forceFill(['is_superadmin' => true])->save();
+        return $user;
     }
 
     private function quote(?User $person=null): CrmQuote
@@ -239,6 +250,68 @@ class CrmQuotesTest extends TestCase
         $this->assertNotNull($quote->fresh()->profile->next_followup_at);
         $this->post(route('quotes.public.response',$delivery->token),['kind'=>'interested'])->assertRedirect(route('quotes.public.show',$delivery->token));
         $this->assertSame('interested',$quote->fresh()->profile->stop_reason);
+    }
+
+    public function test_only_superadmins_can_soft_delete_quotes_and_public_links_stop_working(): void
+    {
+        $quote = $this->quote();
+        $delivery = $this->send($quote);
+
+        $this->actingAs($this->admin())->get(route('crm.quotes.show', $quote))
+            ->assertOk()->assertDontSee('Eliminar presupuesto');
+        $this->delete(route('crm.quotes.destroy', $quote))->assertForbidden();
+        $this->assertNull($quote->fresh()->deleted_at);
+
+        $superadmin = $this->superadmin();
+        $this->actingAs($superadmin)->get(route('crm.quotes.show', $quote))
+            ->assertOk()->assertSee('Eliminar presupuesto');
+        $this->delete(route('crm.quotes.destroy', $quote))->assertRedirect(route('crm.quotes.index'));
+
+        $deleted = CrmQuote::withTrashed()->findOrFail($quote->id);
+        $this->assertNotNull($deleted->deleted_at);
+        $this->assertSame($superadmin->id, $deleted->deleted_by);
+        $this->assertDatabaseHas('crm_quote_items', ['crm_quote_id' => $quote->id]);
+        $this->assertDatabaseHas('crm_quote_deliveries', ['id' => $delivery->id, 'crm_quote_id' => $quote->id]);
+        $this->assertDatabaseHas('crm_quote_profiles', ['crm_quote_id' => $quote->id, 'followups_enabled' => 0]);
+        $this->get(route('quotes.public.show', $delivery->token))->assertNotFound();
+        Http::assertNothingSent();
+    }
+
+    public function test_quotes_with_payment_history_or_active_delivery_cannot_be_deleted(): void
+    {
+        $superadmin = $this->superadmin();
+        $quote = $this->quote();
+        $quote->paymentOrders()->create([
+            'uuid' => (string) Str::uuid(), 'user_id' => $quote->client_id, 'revision' => 1,
+            'amount' => 2205, 'currency' => 'EUR', 'status' => 'failed',
+            'snapshot' => ['title' => $quote->title], 'stripe_mode' => 'test',
+        ]);
+
+        $this->actingAs($superadmin)->delete(route('crm.quotes.destroy', $quote))->assertConflict();
+        $this->assertNull($quote->fresh()->deleted_at);
+
+        $other = $this->quote($this->person(['email' => 'other-represented@example.test']));
+        $delivery = $this->send($other);
+        $delivery->update(['status' => 'reserved']);
+        $this->delete(route('crm.quotes.destroy', $other))->assertConflict();
+        $this->assertNull($other->fresh()->deleted_at);
+    }
+
+    public function test_quote_with_retryable_active_batch_row_cannot_be_deleted(): void
+    {
+        $superadmin = $this->superadmin();
+        $quote = $this->quote();
+        $batch = CrmQuoteBatch::create([
+            'uuid' => (string) Str::uuid(), 'name' => 'Lote en curso', 'created_by' => $superadmin->id,
+            'servicio_id' => $quote->servicio_id, 'prototype' => ['title' => 'Prueba'], 'status' => 'sending',
+        ]);
+        CrmQuoteBatchRecipient::create([
+            'batch_id' => $batch->id, 'row_number' => 1, 'email' => $quote->client->email,
+            'status' => 'processing', 'crm_quote_id' => $quote->id,
+        ]);
+
+        $this->actingAs($superadmin)->delete(route('crm.quotes.destroy', $quote))->assertConflict();
+        $this->assertNull($quote->fresh()->deleted_at);
     }
 
     public function test_no_duplicate_initial_send_and_a_revision_keeps_the_old_snapshot(): void

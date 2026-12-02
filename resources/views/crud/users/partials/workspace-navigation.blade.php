@@ -135,10 +135,11 @@
                     </button>
                 </li>
                 @if(!auth()->user()->hasRole('Cliente') && $user->hasRole('Cliente'))
-                <li class="nav-item">
-                    <a class="nav-link" id="client-notes-link" href="{{ route('crud.users.notes.index', $user) }}">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="client-notes-tab" data-bs-toggle="tab" data-bs-target="#client-notes"
+                            type="button" role="tab" aria-controls="client-notes" aria-selected="false">
                         Notas
-                    </a>
+                    </button>
                 </li>
                 @endif
                 @endif
