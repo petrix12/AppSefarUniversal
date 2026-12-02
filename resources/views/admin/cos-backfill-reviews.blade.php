@@ -32,6 +32,11 @@
                 <div class="col-auto mb-2">
                     <button type="submit" class="btn sefar-button cfrSefar">Filtrar</button>
                 </div>
+                <div class="col-auto mb-2">
+                    <button type="submit" name="export" value="csv" class="btn btn-outline-primary">
+                        <i class="fas fa-download mr-1" aria-hidden="true"></i> Descargar CSV
+                    </button>
+                </div>
                 @if(!empty($filters['motivo']) || !empty($filters['representado']))
                     <div class="col-auto mb-2">
                         <a href="{{ route('admin.integrations.crm-sync.cos-reviews') }}" class="btn btn-outline-secondary">Limpiar</a>

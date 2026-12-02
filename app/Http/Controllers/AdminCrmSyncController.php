@@ -7,6 +7,7 @@ use App\Models\CrmWebhookEvent;
 use App\Models\User;
 use App\Services\CosBackfillReviews;
 use App\Services\CosPortfolioBackfill;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Schema;
@@ -54,6 +55,7 @@ class AdminCrmSyncController extends Controller
         $filters = $request->validate([
             'motivo' => ['nullable', Rule::in(array_keys($reasons))],
             'representado' => ['nullable', 'integer', 'min:1'],
+            'export' => ['nullable', Rule::in(['csv'])],
         ]);
         $state = CosPortfolioBackfill::state();
         $recorded = collect($reviews->forRun($state));
@@ -61,6 +63,26 @@ class AdminCrmSyncController extends Controller
             (empty($filters['motivo']) || $case['reason'] === $filters['motivo'])
             && (empty($filters['representado']) || $case['user_id'] === (int) $filters['representado'])
         )->sortByDesc('user_id')->values();
+
+        if (($filters['export'] ?? null) === 'csv') {
+            return response()->streamDownload(function () use ($filtered, $reasons): void {
+                $stream = fopen('php://output', 'w');
+                fwrite($stream, "\xEF\xBB\xBF");
+                fputcsv($stream, ['representado_id', 'motivo_codigo', 'motivo', 'detectado_en'], ';', '"', '');
+                foreach ($filtered as $case) {
+                    fputcsv($stream, [
+                        $case['user_id'],
+                        $case['reason'],
+                        $reasons[$case['reason']] ?? 'Revisión de HubSpot',
+                        CarbonImmutable::parse($case['recorded_at'])->toIso8601String(),
+                    ], ';', '"', '');
+                }
+                fclose($stream);
+            }, 'revisiones-cos-'.now()->format('Y-m-d').'.csv', [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Cache-Control' => 'private, no-store',
+            ]);
+        }
 
         $page = LengthAwarePaginator::resolveCurrentPage();
         $perPage = 25;

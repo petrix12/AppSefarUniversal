@@ -294,6 +294,7 @@ class CrmWebhooksTest extends TestCase
         $link = route('crud.users.edit', ['user' => $first->id]);
         $this->actingAs($admin)->get($url)->assertOk()
             ->assertSee($first->name)->assertSee($second->name)->assertDontSee($link)
+            ->assertSee('Descargar CSV')
             ->assertSee('Casos contados sin detalle disponible <strong>1</strong>', false);
 
         $admin->givePermissionTo(Permission::findOrCreate('crud.users.index', 'web'));
@@ -301,6 +302,52 @@ class CrmWebhooksTest extends TestCase
             ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee($first->name)->assertSee('HubSpot devolvió un ID de contacto distinto')->assertSee($link)
             ->assertDontSee($second->name);
+        Http::assertNothingSent();
+    }
+
+    public function test_cos_review_csv_exports_all_matching_cases_without_personal_fields(): void
+    {
+        $state = ['status' => 'completed', 'last_id' => 30, 'hubspot_review' => 31];
+        Cache::forever(CosPortfolioBackfill::PROGRESS_KEY, $state);
+        $recordedAt = '2026-12-02T10:15:00-05:00';
+        $this->mock(CosBackfillReviews::class)->shouldReceive('forRun')->twice()->with($state)
+            ->andReturn(array_map(fn (int $id) => [
+                'user_id' => $id,
+                'reason' => $id === 1 ? 'different_contact_id' : 'missing_deal',
+                'recorded_at' => $recordedAt,
+                'name' => 'Nombre privado',
+                'email' => 'private@example.test',
+                'passport' => 'PASSPORT-PRIVATE',
+            ], range(1, 30)));
+
+        $url = route('admin.integrations.crm-sync.cos-reviews', ['export' => 'csv']);
+        $this->get($url)->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
+        $mixedRole = User::factory()->create()->assignRole('Administrador');
+        $this->actingAs($mixedRole)->get($url)->assertForbidden();
+
+        $admin = User::factory()->create()->syncRoles(['Administrador']);
+        $response = $this->actingAs($admin)->get($url.'&page=2')->assertOk()
+            ->assertDownload('revisiones-cos-'.now()->format('Y-m-d').'.csv')
+            ->assertHeader('Content-Type', 'text/csv; charset=UTF-8')
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $csv = $response->streamedContent();
+        $lines = explode("\n", rtrim($csv, "\n"));
+        $this->assertCount(31, $lines);
+        $this->assertSame("\xEF\xBB\xBFrepresentado_id;motivo_codigo;motivo;detectado_en", $lines[0]);
+        $this->assertSame(['30', 'missing_deal', 'Falta un negocio asociado en HubSpot', $recordedAt], str_getcsv($lines[1], ';', '"', ''));
+        $this->assertSame(['1', 'different_contact_id', 'HubSpot devolvió un ID de contacto distinto', $recordedAt], str_getcsv($lines[30], ';', '"', ''));
+        foreach (['Nombre privado', 'private@example.test', 'PASSPORT-PRIVATE'] as $privateValue) {
+            $this->assertStringNotContainsString($privateValue, $csv);
+        }
+
+        $filteredUrl = route('admin.integrations.crm-sync.cos-reviews', [
+            'export' => 'csv', 'motivo' => 'missing_deal', 'representado' => 2,
+        ]);
+        $filtered = $this->get($filteredUrl)->assertOk()->streamedContent();
+        $filteredLines = explode("\n", rtrim($filtered, "\n"));
+        $this->assertCount(2, $filteredLines);
+        $this->assertSame(['2', 'missing_deal', 'Falta un negocio asociado en HubSpot', $recordedAt], str_getcsv($filteredLines[1], ';', '"', ''));
         Http::assertNothingSent();
     }
 
