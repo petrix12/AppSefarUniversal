@@ -251,6 +251,7 @@ class CrmQuotesTest extends TestCase
         $this->assertSame('draft',$quote->fresh()->status); $this->assertSame(2,$quote->fresh()->profile->revision);
         $this->assertSame('Estrategia Jurídico-Administrativa',$first->fresh()->snapshot['content']['headline']);
         $this->actingAs($quote->client)->get(route('quotes.public.pay',$first->token))->assertConflict();
+        $this->assertNull($first->fresh()->viewed_at);
         $this->postJson(route('quotes.client.intent',$quote))->assertUnprocessable();
         $this->send($quote->fresh()); $this->assertDatabaseCount('crm_quote_deliveries',2);
     }
@@ -341,9 +342,21 @@ class CrmQuotesTest extends TestCase
     public function test_personal_payment_link_needs_no_login_and_private_api_remains_protected(): void
     {
         $quote=$this->quote(); $delivery=$this->send($quote);
-        $this->get(route('quotes.public.pay',$delivery->token))->assertOk()->assertSee('Pagar ahora')
+        $payUrl = route('quotes.public.pay', $delivery->token);
+        $this->call('HEAD', $payUrl)->assertOk();
+        $this->assertNull($delivery->fresh()->viewed_at);
+
+        $this->get($payUrl)->assertOk()->assertSee('Pagar ahora')
             ->assertSee(route('quotes.public.intent',$delivery->token),false)->assertDontSee(route('login'),false)
             ->assertHeader('Referrer-Policy','no-referrer');
+        $viewedAt = now()->toDateTimeString();
+        $this->assertSame($viewedAt, $delivery->fresh()->viewed_at?->toDateTimeString());
+
+        $this->travel(1)->minutes();
+        $this->get(route('quotes.public.show', $delivery->token))->assertOk();
+        $this->get($payUrl)->assertOk();
+        $this->assertSame($viewedAt, $delivery->fresh()->viewed_at?->toDateTimeString());
+        $this->assertSame([], $this->stripe->creates);
         $this->assertGuest();
         $this->postJson(route('quotes.client.intent',$quote))->assertUnauthorized();
         $this->getJson(route('quotes.client.receipt',$quote))->assertUnauthorized();

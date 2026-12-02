@@ -21,10 +21,18 @@ class CrmQuotePublicController extends Controller
     {
         return $response->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow');
     }
+
+    private function recordView(Request $request, CrmQuoteDelivery $delivery): void
+    {
+        if (!$request->isMethod('HEAD')) {
+            CrmQuoteDelivery::whereKey($delivery->id)->whereNull('viewed_at')->update(['viewed_at' => now()]);
+        }
+    }
+
     public function show(Request $request, string $token)
     {
         $delivery=$this->delivery($token);
-        if (!$request->isMethod('HEAD')) CrmQuoteDelivery::whereKey($delivery->id)->whereNull('viewed_at')->update(['viewed_at'=>now()]);
+        $this->recordView($request, $delivery);
         return $this->privateResponse(response()->view('crm.quotes.public', ['delivery'=>$delivery,'quote'=>$delivery->quote,'snapshot'=>$delivery->snapshot,
             'payUrl'=>route('quotes.public.pay',$token),'pdf'=>false]));
     }
@@ -53,6 +61,7 @@ class CrmQuotePublicController extends Controller
     {
         $delivery=$this->delivery($token);
         $checkout->assertDelivery($delivery->quote,$delivery);
+        $this->recordView($request, $delivery);
         return $this->checkoutResponse($delivery->quote,$checkout,$delivery,$token);
     }
     public function publicIntent(Request $request,string $token,CrmQuoteCheckout $checkout)
