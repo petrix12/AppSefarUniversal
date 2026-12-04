@@ -55,11 +55,14 @@ class CrmQuoteDeliveryService
             }
             $sent = $mailer->to($delivery->recipient_email)->send(new CrmQuoteMail($delivery));
         } catch (\Throwable $exception) {
+            $delivery->refresh();
+            $denied=app(CrmQuoteSesFailure::class)->permissionDenied($delivery);
+            $code=$denied?'ses_access_denied':'delivery_unconfirmed';
             \Illuminate\Support\Facades\Log::warning('Envío de presupuesto sin confirmar.', ['delivery_id'=>$delivery->id,
-                'error_type'=>get_class($exception),'file'=>basename($exception->getFile()),'line'=>$exception->getLine()]);
+                'error_code'=>$code,'error_type'=>get_class($exception),'file'=>basename($exception->getFile()),'line'=>$exception->getLine()]);
             // A provider timeout can hide an accepted send. Do not automatically duplicate it.
-            $delivery->update(['status' => 'uncertain', 'error_code' => 'delivery_unconfirmed']);
-            CrmQuoteProfile::where('crm_quote_id',$quote->id)->update(['stopped_at'=>now(),'stop_reason'=>'delivery_unconfirmed','next_followup_at'=>null]);
+            $delivery->update(['status'=>$denied?'failed':'uncertain','error_code'=>$code]);
+            CrmQuoteProfile::where('crm_quote_id',$quote->id)->update(['stopped_at'=>now(),'stop_reason'=>$code,'next_followup_at'=>null]);
             return false;
         }
         if (!$sent) { $delivery->update(['status'=>'skipped']); return false; }
@@ -68,6 +71,9 @@ class CrmQuoteDeliveryService
             $profile = $row->profile()->lockForUpdate()->firstOrFail();
             $delivery->update(['status'=>'sent','sent_at'=>now()]);
             if ($followup) $profile->followup_count++;
+            if (!$followup && $profile->stop_reason==='ses_access_denied' && !$profile->responded_at) {
+                $profile->stopped_at=null; $profile->stop_reason=null;
+            }
             $profile->first_sent_at ??= now(); $profile->last_sent_at = now();
             if ($profile->followup_count >= config('crm_quotes.max_followups',3)) $this->stop($profile,'limit_reached');
             elseif (!$profile->stopped_at && $profile->followups_enabled && !in_array($row->status,['paid','accepted','rejected','expired'],true))

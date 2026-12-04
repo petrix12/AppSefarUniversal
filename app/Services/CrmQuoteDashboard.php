@@ -50,6 +50,13 @@ class CrmQuoteDashboard
         $viewedAwaiting=(clone $awaiting)->whereIn('crm_quotes.id',clone $viewedIds);
         $mailIssueIds=(clone $current)->where(fn ($d)=>$d->where('crm_quote_deliveries.status','uncertain')
             ->orWhereHas('mailLog',fn ($m)=>$m->whereIn('status',['bounced','complained','failed'])))
+            // A successful retry resolves that message, while its failed attempt remains in the history.
+            ->whereNotExists(fn ($retry)=>$retry->selectRaw('1')->from('crm_quote_deliveries as successful_retry')
+                ->whereColumn('successful_retry.crm_quote_id','crm_quote_deliveries.crm_quote_id')
+                ->whereColumn('successful_retry.revision','crm_quote_deliveries.revision')
+                ->whereColumn('successful_retry.kind','crm_quote_deliveries.kind')
+                ->whereColumn('successful_retry.sequence','crm_quote_deliveries.sequence')
+                ->whereColumn('successful_retry.id','>','crm_quote_deliveries.id')->where('successful_retry.status','sent'))
             ->select('crm_quote_deliveries.crm_quote_id');
         $paymentIssueIds=CrmQuotePaymentOrder::whereIn('crm_quote_id',clone $ids)->where(fn ($p)=>$p->where('status','uncertain')
             ->orWhere(fn ($p)=>$p->whereIn('status',['creating','canceling'])->where(fn ($p)=>$p->whereNull('leased_until')->orWhere('leased_until','<',now()))))

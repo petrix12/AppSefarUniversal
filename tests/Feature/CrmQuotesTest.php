@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\{DB, Http, Mail, Queue, Schema};
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use App\Models\{CrmQuoteBatch, CrmQuoteBatchRecipient};
-use App\Services\{CrmQuoteBatchService, CrmQuoteRecipientImporter, AppMailSesFactory};
+use App\Services\{CrmQuoteBatchRecovery, CrmQuoteBatchService, CrmQuoteRecipientImporter, AppMailSesFactory};
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\{Permission, Role};
@@ -94,7 +94,7 @@ class CrmQuotesTest extends TestCase
     private function quote(?User $person=null): CrmQuote
     {
         $person ??= $this->person();
-        $quote=CrmQuote::create(['quote_number'=>'COT-TEST-'.CrmQuote::count(),'client_id'=>$person->id,
+        $quote=CrmQuote::create(['quote_number'=>'COT-TEST-'.CrmQuote::withTrashed()->count(),'client_id'=>$person->id,
             'servicio_id'=>$this->service->id,'title'=>'Estrategia Jurídico Administrativa','currency'=>'EUR',
             'subtotal'=>2205,'tax_amount'=>0,'total'=>2205,'status'=>'draft','valid_until'=>now()->addMonths(3)->toDateString()]);
         $quote->items()->create(['description'=>'Fase I · Recurso de Alzada','quantity'=>1,'unit_price'=>2205,'amount'=>2205,'position'=>0]);
@@ -740,6 +740,127 @@ class CrmQuotesTest extends TestCase
         $this->post(route('crm.quote-batches.cancel',$batch))->assertRedirect();
         $this->artisan('quotes:send-batches')->assertExitCode(0);
         $this->assertSame('cancelled',$batch->fresh()->status); $this->assertDatabaseCount('crm_quotes',0);
+    }
+
+    public function test_ses_permission_rejection_is_visible_and_a_successful_retry_resumes_followups(): void
+    {
+        $quote=$this->quote(); $quote->profile->update(['delivery_provider'=>'ses']);
+        $this->rejectSesForPermissions();
+        $this->assertFalse(app(CrmQuoteDeliveryService::class)->send($quote));
+        $delivery=$quote->deliveries()->sole(); $log=$delivery->mailLog;
+        $this->assertSame('failed',$delivery->status); $this->assertSame('ses_access_denied',$delivery->error_code);
+        $this->assertSame('AccessDeniedException',$log->error_code); $this->assertNull($log->provider_message_id);
+        $this->assertNull($log->accepted_at); $this->assertSame('ses_access_denied',$quote->fresh()->profile->stop_reason);
+        $this->actingAs($this->admin())->get(route('crm.quotes.show',$quote))->assertOk()
+            ->assertSee('Envío rechazado')->assertSee('AccessDeniedException')->assertSee('ses:SendRawEmail');
+        $this->restoreFakeSes();
+        $this->assertTrue(app(CrmQuoteDeliveryService::class)->send($quote->fresh()));
+        $profile=$quote->fresh()->profile;
+        $this->assertNull($profile->stopped_at); $this->assertNull($profile->stop_reason);
+        $this->assertTrue($profile->next_followup_at->equalTo(now()->addDays(15)));
+        $this->assertSame('failed',$delivery->fresh()->status);
+        $this->assertSame(1,$quote->deliveries()->where('status','sent')->count());
+    }
+
+    public function test_recovery_previews_without_writing_and_reuses_quotes_rejected_before_batch_cancellation(): void
+    {
+        $this->actingAs($this->admin()); $this->post(route('crm.quote-batches.store'),$this->batchPayload())->assertRedirect();
+        $batch=CrmQuoteBatch::sole(); $service=app(CrmQuoteBatchService::class); $service->confirm($batch);
+        $this->rejectSesForPermissions(); $row=$batch->recipients()->orderBy('id')->first(); $service->process($row);
+        $this->assertSame('failed',$row->fresh()->status); $quote=$row->fresh()->quote; $quoteId=$quote->id;
+        // Older releases labelled even an explicit SES rejection as uncertain.
+        $delivery=$quote->deliveries()->sole(); $delivery->update(['status'=>'uncertain','error_code'=>'delivery_unconfirmed']);
+        $quote->profile->update(['stopped_at'=>now(),'stop_reason'=>'delivery_unconfirmed']); $row->update(['status'=>'uncertain']);
+        $service->cancel($batch->fresh());
+        $before=$this->get(route('crm.quotes.dashboard'))->assertOk()->viewData('dashboard');
+        $this->assertSame(1,$before['stats']['mail_issues']);
+        $this->artisan('quotes:recover-rejected',['--batch'=>$batch->id])->expectsOutputToContain('Recuperables: 2')->assertExitCode(0);
+        $this->assertSame('cancelled',$batch->fresh()->status); $this->assertSame('uncertain',$delivery->fresh()->status);
+        $this->assertDatabaseCount('crm_quotes',1); $this->assertDatabaseCount('app_mail_logs',1);
+        $this->artisan('quotes:recover-rejected',['--batch'=>$batch->id,'--write'=>true])
+            ->expectsOutputToContain('Envíe primero una prueba SES')->assertExitCode(1);
+        $this->recordSuccessfulFakeSesTest();
+        $this->artisan('quotes:recover-rejected',['--batch'=>$batch->id,'--write'=>true])
+            ->expectsOutputToContain('Destinatarios programados: 2')->assertExitCode(0);
+        $this->assertDatabaseCount('crm_quotes',1); $this->assertSame('failed',$delivery->fresh()->status);
+        $this->assertSame($quoteId,$row->fresh()->crm_quote_id); $this->assertNull($quote->fresh()->profile->stopped_at);
+        $this->artisan('quotes:send-batches')->assertExitCode(0); $this->artisan('quotes:send-batches')->assertExitCode(0);
+        $this->assertDatabaseCount('crm_quotes',2); $this->assertDatabaseCount('crm_quote_deliveries',3);
+        $this->assertSame($quoteId,$row->fresh()->crm_quote_id); $this->assertSame('completed',$batch->fresh()->status);
+        $this->assertSame(2,$batch->recipients()->where('status','sent')->count());
+        $this->assertSame(2,AppMailLog::where('is_test',false)->where('status','accepted')->count());
+        $this->assertSame(0,app(CrmQuoteBatchRecovery::class)->queue($batch->id));
+        $after=$this->get(route('crm.quotes.dashboard'))->assertOk()->viewData('dashboard');
+        $this->assertSame(0,$after['stats']['mail_issues']);
+        $this->assertSame(2,$after['stats']['sent']);
+    }
+
+    public function test_recovery_excludes_accepted_ambiguous_paid_answered_archived_or_changed_quotes(): void
+    {
+        $cases=['denied','provider_id','accepted_at','delivered_at','bounced_at','complained_at','timeout','unlinked','sent','payment','responded','manual','archived','revision','expired','other_service','another_attempt'];
+        $this->actingAs($this->admin()); $payload=$this->batchPayload();
+        $payload['recipient_text']="nombre,email\n".implode("\n",array_map(fn ($case)=>$case.','.$case.'@example.test',$cases));
+        $this->post(route('crm.quote-batches.store'),$payload)->assertRedirect(); $batch=CrmQuoteBatch::sole();
+        app(CrmQuoteBatchService::class)->confirm($batch); $batch->refresh();
+        foreach ($batch->recipients()->orderBy('id')->get() as $row) {
+            $case=$row->name; $quote=$this->quote($this->person(['email'=>$row->email]));
+            $quote->profile->update(['delivery_provider'=>'ses','stopped_at'=>now(),'stop_reason'=>'delivery_unconfirmed']);
+            $log=AppMailLog::create(['provider'=>'ses','from_email'=>'sending@example.test','recipients'=>[$row->email],
+                'status'=>'failed','error_code'=>$case==='timeout'?'transport_error':'AccessDeniedException']);
+            if ($case==='provider_id') $log->update(['provider_message_id'=>'already-accepted']);
+            if (in_array($case,['accepted_at','delivered_at','bounced_at','complained_at'],true)) $log->update([$case=>now()]);
+            $token=bin2hex(random_bytes(32));
+            $attempt=$quote->deliveries()->create(['revision'=>1,'kind'=>'initial','reservation_key'=>(string)Str::uuid(),
+                'token_hash'=>hash('sha256',$token),'token'=>$token,'snapshot'=>[],'recipient_email'=>$row->email,
+                'status'=>$case==='sent'?'sent':'uncertain','app_mail_log_id'=>$case==='unlinked'?null:$log->id]);
+            if ($case==='payment') $quote->paymentOrders()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$quote->client_id,
+                'revision'=>1,'amount'=>441,'currency'=>'EUR','status'=>'failed','stripe_mode'=>'test','snapshot'=>[]]);
+            if ($case==='responded') $quote->profile->update(['responded_at'=>now()]);
+            if ($case==='manual') $quote->profile->update(['stop_reason'=>'manual']);
+            if ($case==='revision') $quote->profile->update(['revision'=>2]);
+            if ($case==='expired') { $quote->update(['valid_until'=>now()->subDay()]); $quote->profile->update(['content'=>[]]); }
+            if ($case==='other_service') $quote->update(['servicio_id'=>Servicio::where('id','!=',$this->service->id)->value('id')]);
+            if ($case==='another_attempt') $attempt->replicate()->fill(['reservation_key'=>(string)Str::uuid(),
+                'token_hash'=>hash('sha256',random_bytes(32)),'app_mail_log_id'=>null])->save();
+            $row->update(['crm_quote_id'=>$quote->id,'status'=>'uncertain']);
+            if ($case==='archived') $quote->delete();
+        }
+        $recovery=app(CrmQuoteBatchRecovery::class);
+        $report=collect($recovery->inspect($batch));
+        $this->assertSame(['denied'],$report->where('eligible',true)->map(fn ($r)=>$r['row']->name)->values()->all());
+        $this->recordSuccessfulFakeSesTest();
+        $this->assertSame(1,$recovery->queue($batch->id));
+        $this->assertSame(['denied'],$batch->recipients()->where('status','pending')->pluck('name')->all());
+        $this->assertSame(count($cases)-1,$batch->recipients()->where('status','uncertain')->count());
+        $this->assertDatabaseCount('crm_quotes',count($cases));
+    }
+
+    public function test_recovery_refuses_a_batch_with_an_active_send(): void
+    {
+        $this->actingAs($this->admin()); $this->post(route('crm.quote-batches.store'),$this->batchPayload()); $batch=CrmQuoteBatch::sole();
+        app(CrmQuoteBatchService::class)->confirm($batch);
+        $batch->recipients()->orderBy('id')->first()->update(['status'=>'processing']);
+        $this->artisan('quotes:recover-rejected',['--batch'=>$batch->id])->expectsOutputToContain('Hay un envío en curso')->assertExitCode(1);
+        $this->assertDatabaseCount('app_mail_logs',0); $this->assertDatabaseCount('crm_quotes',0);
+    }
+
+    private function rejectSesForPermissions(): void
+    {
+        $this->mock(AppMailSesFactory::class)->shouldReceive('make')->andThrow(new \Aws\Exception\AwsException(
+            'Private provider details',new \Aws\Command('SendEmail'),['code'=>'AccessDeniedException']));
+    }
+
+    private function restoreFakeSes(): void
+    {
+        $this->mock(AppMailSesFactory::class)->shouldReceive('make')
+            ->andReturnUsing(fn ()=>app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport());
+    }
+
+    private function recordSuccessfulFakeSesTest(): void
+    {
+        $this->restoreFakeSes();
+        $this->artisan('migrate',['--path'=>'database/migrations/2026_05_07_100000_create_settings_table.php'])->assertExitCode(0);
+        $this->post(route('admin.integrations.app-mail.test'),['provider'=>'ses','recipient'=>'test@example.test'])->assertSessionHasNoErrors()->assertRedirect();
     }
 
     public function test_missing_ses_configuration_preserves_the_batch_without_smtp_fallback(): void

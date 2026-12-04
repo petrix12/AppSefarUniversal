@@ -39,6 +39,34 @@ El representado puede responder desde la página del presupuesto. Si responde po
 
 Un resultado incierto del proveedor o una interrupción del proceso se marca para revisión y no se reenvía automáticamente. Hay que contrastarlo con el historial de Correo de la app y el proveedor antes de repetirlo.
 
+## Permisos, configuración e identidades de Amazon SES
+
+Los presupuestos usan SES v2 `SendEmail` con contenido MIME `Raw` para conservar las imágenes y el PDF adjunto. La política IAM debe permitir **`ses:SendEmail` y `ses:SendRawEmail`**, manteniendo las restricciones de remitente, región y conjunto de configuración. La [política de Sefar](aws/sefar-marketing-send-email-policy.json) conserva las condiciones del usuario y agrega únicamente la acción necesaria. Véase la [correspondencia oficial entre operaciones y permisos de SES](https://docs.aws.amazon.com/service-authorization/latest/reference/list_sesv2.html).
+
+La configuración efectiva facilitada desde producción coincide con la política: remitente `novedades@sefaruniversal.com`, región `us-east-1` y conjunto `sefar-marketing`. El dominio `sefaruniversal.com` y la dirección `app@sefaruniversal.eu` se observaron verificados en la consola de esa región. El remitente queda cubierto por la identidad de su dominio; `app@sefaruniversal.eu` se usa para las respuestas. No se verificó la asociación efectiva del tema SNS con el conjunto: que el ARN coincida en cuenta y región no demuestra que estén conectados.
+
+Las variables `APP_MAIL_SES_*` tienen prioridad; a falta de ellas se heredan `MARKETING_SES_*`, también el nombre visible y la dirección de respuesta. Si solo se declara una de las dos credenciales específicas, la configuración queda incompleta: no se mezclan claves de dos identidades IAM distintas. Las variables de la cola de campañas `MARKETING_QUEUE_*` no controlan los lotes de presupuestos; estos los procesa `quotes:send-batches` mediante el scheduler.
+
+Un rechazo explícito `AccessDenied` o `AccessDeniedException`, registrado por SES sin referencia ni señal de aceptación o entrega, se muestra como **Envío rechazado**, con su código en el historial. Un timeout u otro resultado ambiguo sigue como **Revisar envío**. La aceptación de SES no garantiza la entrega ni la ubicación en Principal: se conserva la referencia para contrastar los eventos posteriores.
+
+## Recuperar un lote rechazado por permisos de SES
+
+Después de publicar el código y comprobar un envío de prueba desde **Integraciones → Correo de la app**, se puede recuperar un lote confirmado, incluso si se canceló para detener los intentos restantes:
+
+```sh
+php artisan quotes:recover-rejected
+php artisan quotes:recover-rejected --batch=ID
+php artisan quotes:recover-rejected --batch=ID --write
+```
+
+El primer comando lista los últimos lotes confirmados; el segundo muestra los destinatarios recuperables. Ambos son de solo lectura. Sustituir `ID` por el número de lote mostrado. Solo `--write` vuelve a programarlos, y exige una prueba SES aceptada en las últimas 24 horas con la misma configuración. Los envíos se realizan después mediante el scheduler habitual.
+
+Se recuperan únicamente destinatarios seleccionados que nunca se intentaron enviar y presupuestos cuyos intentos de la versión actual fueron rechazados expresamente por permisos. Se reutiliza el presupuesto existente y se conserva el historial del rechazo, incluidos los registros antiguos que aparecían como `uncertain`. No se repiten versiones ya enviadas ni se recuperan intentos sin resultado confirmado, propuestas archivadas, modificadas de revisión o servicio, con pagos iniciados, respuestas recibidas o seguimiento detenido por otro motivo. Se vuelven a comprobar las supresiones antes de enviar. Un lote con un envío en curso requiere esperar a que termine.
+
+Tras una recuperación exitosa, el dashboard deja de contar el intento anterior como incidencia pendiente de ese mensaje. El error y su código siguen disponibles en el historial; una incidencia de otro recordatorio permanece pendiente.
+
+La recuperación no necesita migraciones ni añade columnas a `users`. No reactiva lotes ni envía mensajes automáticamente al publicar los cambios.
+
 ## Pago y comprobante
 
 Cada presupuesto enviado incluye **Pagar ahora** en el correo, PDF y página personal. El enlace permite pagar directamente en un modal de la app **sin iniciar sesión ni registrarse**, también para contactos importados que aún no tienen cuenta. Se utiliza la cuenta principal de la pasarela Stripe existente; no se utiliza `history_es` ni una pantalla externa de Stripe Checkout. Las monedas admitidas son EUR, USD y GBP. El importe y el destinatario proceden del presupuesto guardado y se comprueban de nuevo al confirmar el pago; no se toman del navegador ni del precio actual del catálogo.

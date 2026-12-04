@@ -1,0 +1,21 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "SendSefarMarketingEmail",
+            "Effect": "Allow",
+            "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+            "Resource": [
+                "arn:aws:ses:us-east-1:385382211766:identity/*",
+                "arn:aws:ses:us-east-1:385382211766:configuration-set/sefar-marketing"
+            ],
+            "Condition": {
+                "StringEquals": {
+                    "ses:FromAddress": "novedades@sefaruniversal.com",
+                    "ses:ApiVersion": "2",
+                    "aws:RequestedRegion": "us-east-1"
+                }
+            }
+        }
+    ]
+}

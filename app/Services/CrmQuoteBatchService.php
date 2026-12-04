@@ -116,6 +116,15 @@ class CrmQuoteBatchService
             catch (\Symfony\Component\HttpKernel\Exception\HttpException) {
                 $row->update(['status'=>'skipped','reason'=>'Dirección suprimida o cuenta no disponible.']); return null;
             }
+            if ($row->crm_quote_id) {
+                $quote=$row->quote()->lockForUpdate()->first();
+                if (!$quote || !$quote->profile || !in_array($quote->status,['draft','sent'],true) || $quote->paymentOrders()->exists()
+                    || (int)$quote->servicio_id!==(int)$batch->servicio_id || $quote->profile->responded_at || $quote->profile->stopped_at) {
+                    $row->update(['status'=>'skipped','reason'=>'El presupuesto existente cambió o tiene pagos; requiere revisión.']); return null;
+                }
+                $row->update(['status'=>'processing']);
+                return $row;
+            }
             $lead=$user?null:Lead::whereRaw('LOWER(email) = ?',[$row->email])->where('estado',Lead::STATUS_OPEN)->first();
             if (!$user && !$lead) $lead=Lead::create(['nombre'=>$row->name ?: 'Representado','email'=>$row->email,'origen'=>'Presupuestos · lista importada']);
             $p=$batch->prototype;
@@ -131,7 +140,10 @@ class CrmQuoteBatchService
         if ($row) {
             try {
                 $sent=app(CrmQuoteDeliveryService::class)->send($row->quote);
-                $row->update(['status'=>$sent?'sent':'uncertain','sent_at'=>$sent?now():null,'reason'=>$sent?null:'Compruebe el historial antes de repetir este envío.']);
+                $last=$row->quote->deliveries()->first();
+                $denied=$last && app(CrmQuoteSesFailure::class)->permissionDenied($last);
+                $row->update(['status'=>$sent?'sent':($denied?'failed':'uncertain'),'sent_at'=>$sent?now():null,
+                    'reason'=>$sent?null:($denied?app(CrmQuoteSesFailure::class)->description($last):'Compruebe el historial antes de repetir este envío.')]);
             } catch (\Throwable $exception) {
                 \Illuminate\Support\Facades\Log::warning('Preparación de presupuesto de lote fallida.', ['recipient_id'=>$row->id,
                     'error_type'=>get_class($exception),'file'=>basename($exception->getFile()),'line'=>$exception->getLine()]);
