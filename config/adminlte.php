@@ -358,6 +358,8 @@ return [
                         ['text' => 'Nueva campaña', 'route' => 'marketing.campaigns.create', 'icon' => 'fas fa-fw fa-plus'],
                         ['text' => 'Listas y segmentos', 'route' => 'marketing.lists.index', 'icon' => 'fas fa-fw fa-users'],
                         ['text' => 'Plantillas', 'route' => 'marketing.templates.index', 'icon' => 'fas fa-fw fa-palette'],
+                        ['text' => 'Correos por estatus del COS', 'route' => 'cos-notifications.templates.index', 'icon' => 'fas fa-fw fa-envelope-open-text'],
+                        ['text' => 'Historial de avisos del COS', 'route' => 'cos-notifications.history', 'icon' => 'fas fa-fw fa-history'],
                         ['text' => 'Configurar Amazon SES', 'route' => 'marketing.setup', 'icon' => 'fas fa-fw fa-cog'],
                     ],
                 ],

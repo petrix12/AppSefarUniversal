@@ -70,6 +70,8 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(10)
             ->runInBackground()
             ->appendOutputTo(storage_path('logs/cos-worker.log'));
+        $schedule->command('cos:dispatch-status-notifications --limit=50')
+            ->everyMinute()->withoutOverlapping(5);
         $schedule->command('followups:registration-payment')
         ->dailyAt('09:00')
         ->timezone('America/Caracas')

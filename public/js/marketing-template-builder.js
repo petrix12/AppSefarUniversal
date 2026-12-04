@@ -266,6 +266,41 @@
         source.value = '';
     });
     document.getElementById('template-builder-load-source').addEventListener('click', () => importHtml(source.value));
+    if (config.cosTemplate) {
+        const imageList = document.getElementById('cos-ai-image-list');
+        document.getElementById('cos-ai-images').addEventListener('change', async (event) => {
+            const status = document.getElementById('cos-ai-status');
+            const remaining = Math.max(0, 4 - imageList.querySelectorAll('input[type="checkbox"]').length);
+            for (const file of [...event.target.files].slice(0, remaining)) {
+                const payload = new FormData();
+                payload.append('image', file);
+                try {
+                    const response = await fetch(config.imageUploadUrl, {method:'POST', credentials:'same-origin', headers:{'X-CSRF-TOKEN':config.csrfToken, Accept:'application/json'}, body:payload});
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(result.message || 'No se pudo cargar la imagen.');
+                    const row = document.createElement('label'), checkbox = document.createElement('input');
+                    row.className = 'd-block'; checkbox.type = 'checkbox'; checkbox.checked = true; checkbox.value = result.url;
+                    row.append(checkbox, document.createTextNode(` ${file.name}`)); imageList.append(row);
+                } catch (error) { status.textContent = error.message || 'No se pudo cargar la imagen.'; }
+            }
+            event.target.value = '';
+        });
+        document.getElementById('cos-ai-generate').addEventListener('click', async (event) => {
+            const button = event.currentTarget, status = document.getElementById('cos-ai-status');
+            const brief = document.getElementById('cos-ai-brief').value.trim();
+            if (brief.length < 10) { status.textContent = 'Describe el objetivo con al menos 10 caracteres.'; return; }
+            button.disabled = true; status.textContent = 'Creando el borrador con el contexto COS seleccionado…';
+            try {
+                const imageUrls = [...imageList.querySelectorAll('input[type="checkbox"]:checked')].map((input) => input.value);
+                const response = await fetch(config.generateUrl, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':config.csrfToken}, body:JSON.stringify({brief, scope_key:document.getElementById('scope_key').value, image_urls:imageUrls})});
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(Object.values(result.errors || {}).flat()[0] || result.message || 'No se pudo generar el correo.');
+                importHtml(result.body_html); document.getElementById('template-subject').value = result.subject;
+                status.textContent = 'Borrador listo. Edita el contenido y revisa escritorio y móvil antes de guardar.';
+            } catch (error) { status.textContent = error.message || 'No se pudo generar el borrador.'; }
+            finally { button.disabled = false; }
+        });
+    } else {
     const systemPrompt = document.getElementById('ai-template-system-prompt');
     const promptStatus = document.getElementById('ai-template-prompt-status');
     systemPrompt.addEventListener('input', () => { promptStatus.textContent = 'Cambios sin guardar. Se usarán en el próximo borrador.'; });
@@ -308,6 +343,7 @@
         } catch (error) { status.textContent = error.message; }
         finally { button.disabled = false; }
     });
+    }
     form.addEventListener('submit', (event) => {
         output.value = exportHtml();
         if (!output.value) {

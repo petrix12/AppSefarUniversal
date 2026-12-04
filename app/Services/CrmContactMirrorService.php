@@ -7,6 +7,7 @@ use App\Models\CrmObjectAssociation;
 use App\Models\TlContact;
 use App\Models\TlDeal;
 use App\Models\User;
+use App\Jobs\RecalculateCosAfterWebhook;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -91,11 +92,11 @@ class CrmContactMirrorService
         }
         foreach (array_unique(array_filter($contacts)) as $contactId) {
             // Even deletion events re-read associations: delivery order is not guaranteed.
-            $this->syncContact($provider, (string) $contactId);
+            $this->syncContact($provider, (string) $contactId, $provider === 'hubspot');
         }
     }
 
-    public function syncContact(string $provider, string $id): CrmContactSnapshot
+    public function syncContact(string $provider, string $id, bool $notifyChanges = false): CrmContactSnapshot
     {
         if (! in_array($provider, ['hubspot', 'teamleader'], true) || $id === '') throw new \InvalidArgumentException('Invalid CRM identity.');
         $exists = $this->source->contactExists($provider, $id);
@@ -107,6 +108,8 @@ class CrmContactMirrorService
         usort($orderedDeals, fn ($left, $right) => strcmp((string) $left['id'], (string) $right['id']));
         $contentHash = hash('sha256', json_encode($this->canonical([$exists, $contact, $orderedDeals]), JSON_THROW_ON_ERROR));
         $previous = CrmContactSnapshot::where('provider', $provider)->where('contact_id', $id)->first();
+        $previousUserId = $previous?->user_id;
+        $previousClassification = $previous?->classification;
         $identity = null;
         if ($provider === 'hubspot' && $contact !== null) {
             $identity = app(HubspotContactLocalSyncService::class)->resolveContact($id, $contact, $deals);
@@ -123,6 +126,12 @@ class CrmContactMirrorService
         $changed = $previous?->content_hash !== $contentHash
             || $previous?->user_id !== $user?->id
             || $previous?->classification !== $classification;
+        if ($notifyChanges && $provider === 'hubspot' && $classification === 'client') {
+            foreach (array_unique(array_filter([$previousUserId, $user?->id])) as $affectedId) {
+                $affected = User::find($affectedId);
+                if ($affected) app(CosStatusChangeTracker::class)->prepare($affected);
+            }
+        }
         $writeSnapshot = fn () => DB::transaction(function () use ($provider, $id, $ids, $contact, $deals, $user, $exists, $contentHash, $changed, $classification) {
             if ($provider === 'hubspot') {
                 app(CrmObjectMirrorService::class)->storeAssociationSnapshot(
@@ -163,6 +172,21 @@ class CrmContactMirrorService
         if ($user && $changed) {
             // Recalculate locally on the next read; no full external refresh is launched here.
             CrmCosCache::invalidate($user);
+        }
+        if ($notifyChanges && $provider === 'hubspot') {
+            $affected = [];
+            if ($previousClassification === 'client' && $previousUserId) {
+                $affected[] = (int) $previousUserId;
+            }
+            if ($classification === 'client' && $user) {
+                $affected[] = (int) $user->getKey();
+            }
+            foreach (array_unique($affected) as $affectedId) {
+                $client = User::withoutGlobalScopes()->find($affectedId);
+                if (! $client || ! $client->hasRole('Cliente')) continue;
+                if ($client->getKey() !== $user?->getKey() && $changed) CrmCosCache::invalidate($client);
+                DB::afterCommit(fn () => RecalculateCosAfterWebhook::dispatch((int) $client->getKey(), 'hubspot'));
+            }
         }
         return $snapshot;
     }

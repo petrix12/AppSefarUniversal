@@ -28,7 +28,7 @@ class HubspotCosFieldSyncService
     }
 
     /** @return array{status: string, deals: int, cosready?: bool} */
-    public function syncUser(User $user, bool $includeDeals = true, ?string $dealId = null): array
+    public function syncUser(User $user, bool $includeDeals = true, ?string $dealId = null, bool $notifyChanges = false): array
     {
         if (! $user->hasRole('Cliente') || ! is_string($user->hs_id) || preg_match('/^[0-9]{1,64}$/D', $user->hs_id) !== 1) {
             return ['status' => 'unlinked', 'deals' => 0];
@@ -76,6 +76,7 @@ class HubspotCosFieldSyncService
             }
         }
 
+        if ($notifyChanges) app(CosStatusChangeTracker::class)->prepare($user);
         HubspotSyncOrigin::fromHubspot(fn () => $this->applyContactProperties($user, $properties));
         if ($deals !== []) {
             $this->dealSync->sync($user, $deals, true);
@@ -83,7 +84,9 @@ class HubspotCosFieldSyncService
         Cache::forget('hubspot_data_'.$user->hs_id);
         Cache::forget('cos.portfolio.v2.all');
         Cache::forget('cos.portfolio.v2.'.$user->owner_id);
-        $ready = app(ClientCosSnapshotService::class)->rebuildLocal($user);
+        $ready = $notifyChanges
+            ? app(ClientCosSnapshotService::class)->rebuildLocal($user, true, 'hubspot')
+            : app(ClientCosSnapshotService::class)->rebuildLocal($user);
 
         return ['status' => 'synced', 'deals' => count($deals), 'cosready' => $ready];
     }
@@ -135,7 +138,7 @@ class HubspotCosFieldSyncService
         $conflicts = 0;
         foreach ($users as $user) {
             $includeDeals = $type !== 'contact.propertyChange';
-            $result = $this->syncUser($user, $includeDeals, $dealId);
+            $result = $this->syncUser($user, $includeDeals, $dealId, true);
             $synced += $result['status'] === 'synced' ? 1 : 0;
             $conflicts += in_array($result['status'], ['conflict', 'different_contact_id', 'missing', 'missing_deal'], true) ? 1 : 0;
         }

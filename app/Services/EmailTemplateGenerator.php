@@ -24,7 +24,7 @@ class EmailTemplateGenerator
         Setting::set('app_mail.template_prompt_updated_by', (string) $actorId);
     }
 
-    public function generate(string $brief, string $actionUrl, ?string $systemPrompt = null): array
+    public function generate(string $brief, string $actionUrl, ?string $systemPrompt = null, array $imageUrls = []): array
     {
         if (blank(config('services.openrouter.key'))) {
             throw ValidationException::withMessages(['prompt' => 'Configura la conexión de IA de la app para generar una plantilla.']);
@@ -64,10 +64,37 @@ class EmailTemplateGenerator
                 $value = \App\Support\RepresentedLanguage::label($value);
             }
         });
+        $images = $this->approvedImages($imageUrls);
         return [
             'name' => $draft['name'], 'subject' => $draft['subject'], 'preheader' => $draft['preheader'],
-            'body_html' => view('mail.templates.generated', ['draft' => $draft, 'actionUrl' => $actionUrl])->render(),
+            'body_html' => view('mail.templates.generated', ['draft' => $draft, 'actionUrl' => $actionUrl, 'images' => $images])->render(),
         ];
+    }
+
+    private function approvedImages(array $urls): array
+    {
+        $approved = [];
+        foreach (array_slice(array_unique($urls), 0, 4) as $url) {
+            if (!is_string($url) || !preg_match('#^https://#i', $url)) continue;
+            // Accept only objects in this app's marketing-template upload folder.
+            $publicBase = config('filesystems.disks.s3.url') ?: \Illuminate\Support\Facades\Storage::disk('s3')->url('marketing/templates/');
+            $baseUrl = rtrim($publicBase, '/');
+            if (blank(parse_url($baseUrl, PHP_URL_HOST))) {
+                $bucket = config('filesystems.disks.s3.bucket');
+                $region = config('filesystems.disks.s3.region');
+                if (blank($bucket) || blank($region)) continue;
+                $baseUrl = 'https://'.$bucket.'.s3.'.$region.'.amazonaws.com/marketing/templates';
+            } elseif (!str_ends_with($baseUrl, '/marketing/templates')) {
+                $baseUrl .= '/marketing/templates';
+            }
+            $base = $baseUrl.'/';
+            if (!str_starts_with($url, $base)) continue;
+            $path = substr($url, strlen($base));
+            if ($path === '' || str_contains($path, '..') || !preg_match('#^[0-9]{4}/[0-9]{2}/[a-f0-9-]+\.(jpg|jpeg|png|gif)$#i', $path)) continue;
+            if (!\Illuminate\Support\Facades\Storage::disk('s3')->exists('marketing/templates/'.$path)) continue;
+            $approved[] = ['url' => $url, 'alt' => 'Imagen de Sefar Universal'];
+        }
+        return $approved;
     }
 
     public function instructions(): string

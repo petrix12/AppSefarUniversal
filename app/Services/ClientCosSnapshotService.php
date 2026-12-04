@@ -167,7 +167,7 @@ class ClientCosSnapshotService
         ];
     }
 
-    public function rebuildLocal(User $user): bool
+    public function rebuildLocal(User $user, bool $notifyChanges = false, string $source = 'local'): bool
     {
         $user = $user->fresh() ?? $user;
         $negocios = Negocio::where('user_id', $user->id)->get();
@@ -175,7 +175,7 @@ class ClientCosSnapshotService
         $cos = $this->cosHelper->get();
         $statuses = $this->calculateStatuses($user, $negocios, $monday, $cos, false);
 
-        User::withoutEvents(fn () => User::withoutTimestamps(fn () => $this->persistStatuses($user, $statuses, $cos, false)));
+        User::withoutEvents(fn () => User::withoutTimestamps(fn () => $this->persistStatuses($user, $statuses, $cos, false, $notifyChanges, $source)));
         Cache::put('cos.page_refreshed.'.$user->id, true, $user->arraycos_expire);
 
         return (bool) $user->cosready;
@@ -220,14 +220,19 @@ class ClientCosSnapshotService
         }));
     }
 
-    private function persistStatuses(User $user, array $statuses, array $cos, bool $mondayFallback): void
+    private function persistStatuses(User $user, array $statuses, array $cos, bool $mondayFallback, bool $notifyChanges = false, string $source = 'snapshot'): void
     {
-        $user->arraycos = $statuses;
-        $user->arraycos_expire = $mondayFallback
-            ? Carbon::now()->addMinutes(5)
-            : Carbon::now()->addDays($this->cacheTtlDays());
-        $user->cosready = $this->checkCosReady($statuses, $cos);
-        $user->save();
+        \Illuminate\Support\Facades\DB::transaction(function () use ($user, $statuses, $cos, $mondayFallback, $notifyChanges, $source): void {
+            $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $previous = is_array($locked->arraycos) ? $locked->arraycos : [];
+            $user->arraycos = $statuses;
+            $user->arraycos_expire = $mondayFallback
+                ? Carbon::now()->addMinutes(5)
+                : Carbon::now()->addDays($this->cacheTtlDays());
+            $user->cosready = $this->checkCosReady($statuses, $cos);
+            $user->save();
+            app(CosStatusChangeTracker::class)->record($user, $previous, $statuses, $notifyChanges, $source);
+        });
     }
 
     private function storedMondayData(User $user): array

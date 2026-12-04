@@ -54,6 +54,11 @@ class AppMailTransport implements TransportInterface
             'is_test' => $this->isTest, 'status' => 'sending',
         ]) : null;
         if ($log && $message instanceof Email) {
+            $cosNotification = $message->getHeaders()->get('X-Sefar-COS-Notification')?->getBodyAsString();
+            if (is_string($cosNotification) && ctype_digit($cosNotification) && Schema::hasTable('cos_status_notifications')) {
+                \App\Models\CosStatusNotification::whereKey($cosNotification)->where('status', 'sending')
+                    ->update(['app_mail_log_id' => $log->id]);
+            }
             $quoteDelivery = $message->getHeaders()->get('X-Sefar-Quote-Delivery')?->getBodyAsString();
             if (is_string($quoteDelivery) && ctype_digit($quoteDelivery) && Schema::hasTable('crm_quote_deliveries')) {
                 \App\Models\CrmQuoteDelivery::whereKey($quoteDelivery)->update(['app_mail_log_id'=>$log->id]);

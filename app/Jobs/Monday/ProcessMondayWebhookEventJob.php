@@ -3,12 +3,15 @@
 namespace App\Jobs\Monday;
 
 use App\Models\MondayWebhookEvent;
+use App\Jobs\RecalculateCosAfterWebhook;
+use App\Services\MondayCosWebhookTargets;
 use App\Services\MondayMirrorService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 
 class ProcessMondayWebhookEventJob implements ShouldQueue
 {
@@ -41,6 +44,14 @@ class ProcessMondayWebhookEventJob implements ShouldQueue
                 ?? $event['parent_pulse_id']
                 ?? null;
 
+            $targets = app(MondayCosWebhookTargets::class);
+            $userIds = $targets->userIds($event, $delivery->item_id ? (string) $delivery->item_id : null,
+                $delivery->board_id ? (string) $delivery->board_id : null);
+            foreach ($userIds as $userId) {
+                $user = \App\Models\User::find($userId);
+                if ($user) app(\App\Services\CosStatusChangeTracker::class)->prepare($user);
+            }
+
             if ($delivery->item_id) {
                 // Querying the current item state also resolves cross-board
                 // moves safely when source and destination events arrive out
@@ -52,6 +63,15 @@ class ProcessMondayWebhookEventJob implements ShouldQueue
                 );
             } elseif ($delivery->board_id) {
                 $mirror->syncBoard($delivery->board_id);
+            }
+
+            $userIds = array_values(array_unique(array_merge($userIds, $targets->userIds(
+                $event,
+                $delivery->item_id ? (string) $delivery->item_id : null,
+                $delivery->board_id ? (string) $delivery->board_id : null
+            ))));
+            foreach ($userIds as $userId) {
+                DB::afterCommit(fn () => RecalculateCosAfterWebhook::dispatch((int) $userId, 'monday'));
             }
 
             $delivery->update([

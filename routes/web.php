@@ -184,6 +184,11 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::post('/', [ExternalClientImportController::class, 'importClient'])->name('store');
         });
 
+    require base_path('routes/cos-notifications.php');
+
+    Route::get('admin/cos-notifications/history', [\App\Http\Controllers\CosStatusNotificationController::class, 'history'])
+        ->middleware(['auth', 'can:administrador'])->name('cos-notifications.history');
+
     Route::middleware(['auth', 'can:administrador'])
         ->prefix('admin/marketing')
         ->name('marketing.')
