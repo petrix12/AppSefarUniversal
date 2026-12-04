@@ -2905,6 +2905,8 @@ class ClienteController extends Controller
             $user->save();
         }
 
+        $this->queueCosMondaySale($hash_factura);
+
         $pdfContent = $this->createPDF($hash_factura);
 
         Mail::send('mail.comprobante-mail', ['user' => $user], function ($m) use ($pdfContent, $request, $user) {
@@ -3694,8 +3696,7 @@ class ClienteController extends Controller
             $user->save();
         }
 
-
-
+                $this->queueCosMondaySale($hash_factura);
                 $pdfContent = $this->createPDF($hash_factura);
 
                 Mail::send('mail.comprobante-mail', ['user' => $user], function ($m) use ($pdfContent, $request, $user) {
@@ -4310,11 +4311,17 @@ class ClienteController extends Controller
 
         return $amount;
     }
-    /**
-     * Records legacy phase purchases as append-only payment entries. Older
-     * payment handlers used to replace the paid field with the latest amount,
-     * which erased prior installments from Teamleader and local integrations.
-     */
+    private function queueCosMondaySale(string $invoiceHash): void
+    {
+        try {
+            $invoice = Factura::where('hash_factura', $invoiceHash)->where('id_cliente', auth()->id())->sole();
+            app(\App\Services\Payments\MondayCosSaleService::class)->queue($invoice);
+        } catch (\Throwable $exception) {
+            Log::warning('COS: no se pudo programar la venta para Monday.', ['exception_type' => get_class($exception)]);
+        }
+    }
+
+    /** Keep prior installments when recording a payment from the legacy phase flow. */
     private function recordLegacyPhasePayment(Compras $purchase, Carbon $paidAt): void
     {
         $deal = Negocio::find($purchase->deal_id);

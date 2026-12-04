@@ -23,6 +23,9 @@
                 @endif
                 <div>HubSpot: {{ $labels[$hs['status'] ?? ''] ?? 'Sincronización no iniciada' }}</div>
                 <div>Teamleader: {{ $labels[$tl['status'] ?? ''] ?? 'Sincronización no iniciada' }}</div>
+                @if(!empty($sync['monday']))
+                    <div>Monday: {{ $labels[$sync['monday']['status'] ?? ''] ?? 'Pendiente de comprobación' }}</div>
+                @endif
             </div>
         @endif
     @endforeach

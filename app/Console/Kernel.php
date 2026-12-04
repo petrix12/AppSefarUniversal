@@ -42,6 +42,10 @@ class Kernel extends ConsoleKernel
             ->everyMinute()->when(fn () => (bool) config('cos_payments.crm_sync_enabled'))
             ->withoutOverlapping(20)->runInBackground()
             ->appendOutputTo(storage_path('logs/cos-payment-crm.log'));
+        $schedule->command('cos:sync-monday-sales --pending --write --limit=10')
+            ->everyMinute()->when(fn () => (bool) config('services.monday.cos_sales_enabled', true) && filled(config('services.monday.token')))
+            ->withoutOverlapping(10)->runInBackground()
+            ->appendOutputTo(storage_path('logs/cos-monday-sales.log'));
         $schedule->command('clients:reconcile-blocks --limit=30')->everyMinute()->withoutOverlapping(10);
         $schedule->command('send:dailyreport')->dailyAt('12:00')->timezone('UTC');
         $schedule->command('send:weklyreport')->weekly()->mondays()->at('12:00')->timezone('UTC');

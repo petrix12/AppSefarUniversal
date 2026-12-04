@@ -65,7 +65,7 @@ class CosPaymentPresentationTest extends TestCase
     {
         // Render the actual finance fragment of the large COS view, without
         // booting unrelated CRM, genealogy or payment collection screens.
-        $template = file_get_contents(resource_path('views/crud/users/edit.blade.php'));
+        $template = str_replace("\r\n", "\n", file_get_contents(resource_path('views/crud/users/edit.blade.php')));
         $start = strpos($template, '@if($rolId !== 5)'."\n                        @php\n                            \$tlPaymentTotals");
         $end = strpos($template, '@if($rolId !== 5)'."\n                        @php\n                            \$tlContactMain", $start);
         $this->assertNotFalse($start);

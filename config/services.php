@@ -49,6 +49,9 @@ return [
     ],
 
     'monday' => [
+        'cos_sales_enabled' => env('MONDAY_COS_SALES_ENABLED', true),
+        'sales_board_id' => env('MONDAY_SALES_BOARD_ID', '18393840903'),
+        'sales_group_id' => env('MONDAY_SALES_GROUP_ID', 'group_mkzadajd'),
         'token' => env('MONDAY_TOKEN'),
         'api_version' => env('MONDAY_API_VERSION', '2026-10'),
         'connect_timeout' => env('MONDAY_CONNECT_TIMEOUT', 10),
