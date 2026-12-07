@@ -4,8 +4,9 @@
 
 @section('content_header')
     <a href="{{ route('kanban.index') }}" class="text-muted small"><i class="fas fa-arrow-left mr-1"></i>Tableros</a>
-    <h1 class="mt-2"><i class="fas fa-sitemap text-primary mr-2"></i>Organigrama</h1>
+    <h1 class="mt-2"><i class="fas fa-sitemap text-primary mr-2"></i>Supervisión de tableros</h1>
     <p class="text-muted mb-0">Define quién supervisa a quién. Las personas verán sus tarjetas y las de todos sus subordinados.</p>
+    <a class="btn btn-outline-secondary mt-3" href="{{ route('organization.index') }}">Ver organigrama e indicadores del personal</a>
 @stop
 
 @section('content')

@@ -1,0 +1,181 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Middleware\AuditRequests;
+use App\Models\OrganizationPosition;
+use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class OrganizationTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:', 'cache.default' => 'array']);
+        DB::purge('sqlite');
+        Http::preventStrayRequests();
+        Mail::fake();
+        $this->withoutMiddleware(AuditRequests::class);
+        Schema::create('users', function (Blueprint $table): void {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->string('password')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('remember_token')->nullable();
+            $table->string('hubspot_owner_id')->nullable();
+            $table->boolean('is_superadmin')->default(false);
+            $table->timestamp('email_verified_at')->nullable();
+            $table->timestamps();
+        });
+        require_once database_path('migrations/2021_03_08_173429_create_permission_tables.php');
+        (new \CreatePermissionTables())->up();
+        Permission::findOrCreate('administrador');
+        Role::findOrCreate('Administrador')->givePermissionTo('administrador');
+        Role::findOrCreate('Empleado');
+        Role::findOrCreate('Cliente');
+        (require database_path('migrations/2026_12_07_100000_create_organization_positions_table.php'))->up();
+    }
+
+    private function user(string $role = 'Administrador', bool $superadmin = false): User
+    {
+        $id = DB::table('users')->insertGetId([
+            'name' => 'Cuenta '.$role, 'email' => uniqid('employee-', true).'@example.test', 'is_superadmin' => $superadmin,
+        ]);
+        $user = User::findOrFail($id);
+        $user->syncRoles([$role]);
+
+        return $user;
+    }
+
+    private function position(string $key = 'contraloria'): OrganizationPosition
+    {
+        return OrganizationPosition::where('key', $key)->firstOrFail();
+    }
+
+    private function payload(OrganizationPosition $position, array $extra = []): array
+    {
+        return array_merge($position->only(['title', 'employee_name', 'department', 'user_id']), $extra);
+    }
+
+    public function test_initial_roster_preserves_hierarchy_and_shared_reporting(): void
+    {
+        $this->assertSame(38, OrganizationPosition::count());
+        $president = $this->position('presidencia');
+        $this->assertSame(8, OrganizationPosition::where('reports_to_id', $president->id)->count());
+        $this->assertEquals($president->id, $this->position()->reports_to_id);
+        $this->assertEquals($this->position('operaciones')->id, $this->position('operativo')->reports_to_id);
+        $this->assertEquals($this->position('talento')->id, $this->position('mensajeria')->reports_to_id);
+        foreach (['atc', 'ventas'] as $key) {
+            $this->assertEquals($this->position('administracion')->id, $this->position($key)->reports_to_id);
+            $this->assertEquals($this->position('comunicaciones')->id, $this->position($key)->secondary_reports_to_id);
+        }
+        $this->assertSame(0, OrganizationPosition::whereNotNull('user_id')->count());
+    }
+
+    public function test_admin_can_render_chart_and_pending_employee_profile(): void
+    {
+        $this->actingAs($this->user());
+        $this->get(route('organization.index'))->assertOk()->assertSee('38 pendientes de vincular')->assertSee('Contralor General');
+        $this->get(route('organization.show', $this->position()))->assertOk()->assertSee('Esta persona necesita una cuenta interna');
+    }
+
+    public function test_guests_staff_and_mixed_client_admin_cannot_access_indicators_or_edit(): void
+    {
+        $position = $this->position();
+        $this->get(route('organization.index'))->assertRedirect();
+        foreach ([$this->user('Empleado'), $this->user('Cliente')] as $user) {
+            // Even granting administrator permission to a Cliente must not expose staff data.
+            if ($user->hasRole('Cliente')) {
+                $user->givePermissionTo('administrador');
+            }
+            $this->actingAs($user)->get(route('organization.index'))->assertForbidden();
+            $this->get(route('organization.show', $position))->assertForbidden();
+            $this->patch(route('organization.update', $position), $this->payload($position))->assertForbidden();
+        }
+    }
+
+    public function test_linking_existing_account_requires_internal_unique_identity(): void
+    {
+        $this->actingAs($this->user());
+        $position = $this->position();
+        $client = $this->user('Cliente');
+        $this->patch(route('organization.update', $position), $this->payload($position, ['user_id' => $client->id]))
+            ->assertSessionHasErrors('user_id');
+        $employee = $this->user('Empleado');
+        $this->patch(route('organization.update', $position), $this->payload($position, ['user_id' => $employee->id]))->assertRedirect();
+        $this->assertEquals($employee->id, $position->fresh()->user_id);
+        $another = $this->position('sistemas');
+        $this->patch(route('organization.update', $another), $this->payload($another, ['user_id' => $employee->id]))
+            ->assertSessionHasErrors('user_id');
+        $this->get(route('organization.show', $position))->assertOk()->assertSee('Fuentes externas')->assertSee('No disponible');
+    }
+
+    public function test_changing_employee_clears_previous_external_identities(): void
+    {
+        $this->actingAs($this->user());
+        $position = $this->position();
+        $position->update(['user_id' => $this->user('Empleado')->id, 'hubspot_employee_id' => '11', 'monday_employee_id' => '22']);
+        $this->patch(route('organization.update', $position), $this->payload($position, [
+            'user_id' => $this->user('Empleado')->id, 'hubspot_employee_id' => '11', 'monday_employee_id' => '22',
+        ]))->assertRedirect();
+        $this->assertNull($position->fresh()->hubspot_employee_id);
+        $this->assertNull($position->fresh()->monday_employee_id);
+    }
+
+    public function test_external_identities_must_be_unique_and_well_formed(): void
+    {
+        $this->actingAs($this->user());
+        $this->position('sistemas')->update(['monday_employee_id' => '22']);
+        $position = $this->position();
+        $this->patch(route('organization.update', $position), $this->payload($position, [
+            'monday_employee_id' => '22', 'teamleader_employee_id' => 'client-contact', 'hubspot_employee_id' => '001',
+        ]))->assertSessionHasErrors(['monday_employee_id', 'teamleader_employee_id', 'hubspot_employee_id']);
+    }
+
+    public function test_superadmin_can_create_and_link_internal_account_without_overwriting_a_link(): void
+    {
+        $this->actingAs($this->user('Administrador', true));
+        $position = $this->position();
+        $this->get(route('crm.internal-users.create', ['organization_position' => $position->id]))
+            ->assertOk()->assertSee($position->employee_name);
+        Password::shouldReceive('broker')->once()->andReturnSelf();
+        Password::shouldReceive('sendResetLink')->once()->with(['email' => 'contralor@example.test'])->andReturn(Password::RESET_LINK_SENT);
+        $payload = ['name' => $position->employee_name, 'email' => 'contralor@example.test', 'roles' => ['Empleado'], 'organization_position' => $position->id];
+        $this->post(route('crm.internal-users.store'), $payload)->assertRedirect(route('organization.show', $position));
+        $account = $position->fresh()->user;
+        $this->assertTrue($account->hasRole('Empleado'));
+        $this->assertFalse($account->hasRole('Cliente'));
+        $payload['email'] = 'second@example.test';
+        $this->post(route('crm.internal-users.store'), $payload)->assertSessionHasErrors('organization_position');
+        $this->assertDatabaseMissing('users', ['email' => 'second@example.test']);
+        Http::assertNothingSent();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_regular_admin_cannot_create_employee_accounts(): void
+    {
+        $this->actingAs($this->user());
+        $this->post(route('crm.internal-users.store'), [])->assertForbidden();
+    }
+
+    public function test_period_is_validated_and_account_deletion_marks_position_pending(): void
+    {
+        $this->actingAs($this->user());
+        $position = $this->position();
+        $employee = $this->user('Empleado');
+        $position->update(['user_id' => $employee->id]);
+        $this->getJson(route('organization.show', [$position, 'days' => 365]))->assertUnprocessable();
+        DB::table('users')->where('id', $employee->id)->delete();
+        $this->assertNull($position->fresh()->user_id);
+    }
+}

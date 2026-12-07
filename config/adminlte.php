@@ -277,6 +277,7 @@ return [
             'text' => 'Trabajo interno',
             'icon' => 'fas fa-fw fa-briefcase',
             'submenu' => [
+                ['text' => 'Organigrama e indicadores', 'route' => 'organization.index', 'icon' => 'fas fa-fw fa-sitemap', 'can' => 'administrador'],
                 ['text' => 'Tableros Kanban', 'url' => 'tableros', 'icon' => 'fas fa-fw fa-columns', 'can' => 'tasks.view'],
                 [
                     'text' => 'Tareas',

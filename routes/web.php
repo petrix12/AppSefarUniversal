@@ -328,6 +328,12 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
     });
 
     // ─── TAREAS ───────────────────────────────────────────────
+    Route::middleware(['can:administrador', 'can:notCliente'])->prefix('organigrama')->name('organization.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\OrganizationController::class, 'index'])->name('index');
+        Route::get('/{position}', [\App\Http\Controllers\OrganizationController::class, 'show'])->whereNumber('position')->name('show');
+        Route::patch('/{position}', [\App\Http\Controllers\OrganizationController::class, 'update'])->whereNumber('position')->name('update');
+    });
+
     Route::middleware(['auth', 'can:tasks.view'])->prefix('tableros')->name('kanban.')->group(function () {
         Route::get('/', [KanbanBoardController::class, 'index'])->name('index');
         Route::post('/', [KanbanBoardController::class, 'store'])->name('store');

@@ -12,7 +12,7 @@
             <i class="fas fa-plus mr-1"></i>Nuevo tablero
         </button>
         @can('administrador')
-            <a class="btn btn-outline-secondary mt-2 mt-md-0 ml-md-2" href="{{ route('kanban.org-chart') }}"><i class="fas fa-sitemap mr-1"></i>Organigrama</a>
+            <a class="btn btn-outline-secondary mt-2 mt-md-0 ml-md-2" href="{{ route('organization.index') }}"><i class="fas fa-sitemap mr-1"></i>Organigrama e indicadores</a>
         @endcan
     </div>
 @stop

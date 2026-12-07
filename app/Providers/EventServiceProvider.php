@@ -20,7 +20,10 @@ class EventServiceProvider extends ServiceProvider
      * @var array
      */
     protected $listen = [
-        \Illuminate\Auth\Events\Login::class => [\App\Listeners\CompleteGoogleAccountLink::class],
+        \Illuminate\Auth\Events\Login::class => [
+            \App\Listeners\CompleteGoogleAccountLink::class,
+            \App\Listeners\RecordEmployeeLogin::class,
+        ],
         \Illuminate\Mail\Events\MessageSending::class => [
             \App\Listeners\PreventBlockedClientDelivery::class.'@mail',
             \App\Listeners\ApplyAppEmailTemplate::class,
