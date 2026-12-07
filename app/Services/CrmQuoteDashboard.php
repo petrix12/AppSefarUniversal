@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 class CrmQuoteDashboard
 {
-    public const FOCUSES = ['all'=>'Todos los presupuestos','attention'=>'Necesitan atención','visited'=>'Propuestas visitadas',
+    public const FOCUSES = ['all'=>'Todos los presupuestos','sent'=>'Enviados','delivered'=>'Entregados','undelivered'=>'Correos no entregados','responded'=>'Con respuesta','attention'=>'Necesitan atención','visited'=>'Propuestas visitadas',
         'with_payments'=>'Con pagos confirmados','followup_due'=>'Recordatorios vencidos',
         'viewed'=>'Propuesta visitada sin respuesta','partially_paid'=>'Con abonos pendientes','mail_issue'=>'Incidencias de correo',
         'payment_issue'=>'Pagos por comprobar','expired'=>'Propuestas vencidas'];
@@ -48,6 +48,7 @@ class CrmQuoteDashboard
             ->whereDoesntHave('deliveries',fn ($d)=>$d->whereIn('status',['reserved','uncertain']));
         $due=(clone $scheduled)->whereHas('profile',fn ($p)=>$p->where('next_followup_at','<=',now()));
         $viewedAwaiting=(clone $awaiting)->whereIn('crm_quotes.id',clone $viewedIds);
+        $deliveredIds=(clone $sent)->whereHas('mailLog',fn ($m)=>$m->whereNotNull('delivered_at')->where('status','delivered'))->select('crm_quote_deliveries.crm_quote_id');
         $mailIssueIds=(clone $current)->where(fn ($d)=>$d->where('crm_quote_deliveries.status','uncertain')
             ->orWhereHas('mailLog',fn ($m)=>$m->whereIn('status',['bounced','complained','failed'])))
             // A successful retry resolves that message, while its failed attempt remains in the history.
@@ -58,6 +59,10 @@ class CrmQuoteDashboard
                 ->whereColumn('successful_retry.sequence','crm_quote_deliveries.sequence')
                 ->whereColumn('successful_retry.id','>','crm_quote_deliveries.id')->where('successful_retry.status','sent'))
             ->select('crm_quote_deliveries.crm_quote_id');
+        $undeliveredIds=(clone $mailIssueIds)->where(fn ($d)=>$d->where('crm_quote_deliveries.status','failed')
+            ->orWhereHas('mailLog',fn ($m)=>$m->where('status','bounced')->orWhere(fn ($denied)=>$denied->where('provider','ses')
+                ->where('status','failed')->whereIn('error_code',['AccessDenied','AccessDeniedException'])
+                ->whereNull('provider_message_id')->whereNull('accepted_at')->whereNull('delivered_at'))));
         $paymentIssueIds=CrmQuotePaymentOrder::whereIn('crm_quote_id',clone $ids)->where(fn ($p)=>$p->where('status','uncertain')
             ->orWhere(fn ($p)=>$p->whereIn('status',['creating','canceling'])->where(fn ($p)=>$p->whereNull('leased_until')->orWhere('leased_until','<',now()))))
             ->select('crm_quote_id');
@@ -76,12 +81,18 @@ class CrmQuoteDashboard
         $hasPayments=(clone $base)->whereHas('paymentOrders',fn ($p)=>$p->where('status','paid'));
         $paidQuotes=(clone $hasPayments)->count();
         $stats=['total'=>(clone $base)->count(),'sent'=>(int)$activity->sent,'opened'=>(int)$activity->opened,'viewed'=>(int)$activity->viewed,
+            'delivered'=>(clone $base)->whereIn('crm_quotes.id',clone $deliveredIds)->count(),
+            'undelivered'=>(clone $base)->whereIn('crm_quotes.id',clone $undeliveredIds)->count(),
             'downloaded'=>(int)$activity->downloaded,'responded'=>(clone $base)->whereHas('profile',fn ($p)=>$p->whereNotNull('responded_at'))->count(),
             'with_payments'=>$paidQuotes,'awaiting'=>(clone $awaiting)->count(),'due'=>(clone $due)->count(),'attention'=>(clone $attention)->count(),
             'mail_issues'=>(clone $base)->whereIn('crm_quotes.id',clone $mailIssueIds)->count(),
             'payment_issues'=>(clone $base)->whereIn('crm_quotes.id',clone $paymentIssueIds)->count()];
         $focus=$filters['focus']??'all';
         $table=match ($focus) {
+            'sent'=>(clone $base)->whereIn('crm_quotes.id',clone $sentIds),
+            'delivered'=>(clone $base)->whereIn('crm_quotes.id',clone $deliveredIds),
+            'undelivered'=>(clone $base)->whereIn('crm_quotes.id',clone $undeliveredIds),
+            'responded'=>(clone $base)->whereHas('profile',fn ($p)=>$p->whereNotNull('responded_at')),
             'attention'=>clone $attention,'followup_due'=>clone $due,'viewed'=>clone $viewedAwaiting,
             'visited'=>(clone $base)->whereIn('crm_quotes.id',clone $viewedIds),'with_payments'=>clone $hasPayments,
             'partially_paid'=>(clone $base)->where('crm_quotes.status','partially_paid'),

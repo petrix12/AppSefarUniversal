@@ -1,0 +1,14 @@
+<?php
+namespace App\Models;
+use Illuminate\Database\Eloquent\Model;
+class CommunicationMessage extends Model
+{
+    protected $guarded = ['id'];
+    protected $hidden = ['headers'];
+    protected $casts = ['body' => 'encrypted', 'recipients' => 'encrypted:array', 'headers' => 'encrypted:array',
+        'sent_at' => 'datetime', 'received_at' => 'datetime', 'handled_at' => 'datetime', 'leased_until' => 'datetime'];
+    public function thread() { return $this->belongsTo(CommunicationThread::class, 'thread_id'); }
+    public function quote() { return $this->belongsTo(CrmQuote::class); }
+    public function mailLog() { return $this->belongsTo(AppMailLog::class, 'app_mail_log_id'); }
+    public function senderAccount() { return $this->belongsTo(CommunicationMailAccount::class, 'sender_account_id'); }
+}

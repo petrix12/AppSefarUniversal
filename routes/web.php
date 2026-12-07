@@ -97,6 +97,16 @@ use App\Http\Controllers\MarketingCampaignController;
 // Todas las rutas internas requieren sesión, incluso al cargar este archivo por separado.
 // Los accesos públicos y las integraciones se registran en archivos independientes.
 Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->group(function () {
+    Route::middleware('can:communications.use')->prefix('comunicaciones')->name('communications.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\CommunicationController::class,'inbox'])->name('index');
+        Route::get('/contactos', [\App\Http\Controllers\CommunicationController::class,'contacts'])->name('contacts');
+        Route::post('/enviar', [\App\Http\Controllers\CommunicationController::class,'send'])->middleware('throttle:20,1')->name('send');
+        Route::post('/mensajes/{message}/atendido', [\App\Http\Controllers\CommunicationController::class,'handled'])->whereNumber('message')->name('handled');
+        Route::post('/conversaciones/{thread}/vincular', [\App\Http\Controllers\CommunicationController::class,'associate'])->whereNumber('thread')->name('associate');
+        Route::get('/configuracion', [\App\Http\Controllers\CommunicationSettingsController::class,'settings'])->name('settings');
+        Route::post('/configuracion/cuenta', [\App\Http\Controllers\CommunicationSettingsController::class,'account'])->middleware('throttle:5,1')->name('account');
+        Route::put('/configuracion/automatizacion', [\App\Http\Controllers\CommunicationSettingsController::class,'automation'])->name('automation');
+    });
     Route::post('/adminlte/darkmode/toggle', [DarkModeController::class, 'toggle'])
         ->name('adminlte.darkmode.toggle');
 

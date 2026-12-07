@@ -14,9 +14,18 @@ class CrmQuoteMail extends Mailable
         $templates = app(CrmQuoteTemplates::class);
         $subject = $this->delivery->kind === 'followup' ? '¿Desea continuar con su presupuesto '.$snapshot['number'].'?'
             : $templates->personalize($snapshot['content']['email_subject'], $snapshot);
+        if (!str_contains($subject,$snapshot['number'])) $subject.=' ['.$snapshot['number'].']';
         $trackingUrl = route('quotes.public.open', $this->delivery->token);
         $data = app(CrmQuoteEmail::class)->data($snapshot, $this->delivery->kind === 'followup') + compact('url','payUrl','trackingUrl');
+        if ($this->delivery->kind==='followup') {
+            $body=$this->delivery->message_body ?: 'Respetado/a {{nombre}}, ¿desea avanzar con su presupuesto de {{servicio}} o necesita aclarar alguna duda? Nuestro equipo está a su disposición.';
+            $data['blocks']=app(CrmQuoteEmail::class)->blocks($body,$snapshot);
+            return $this->subject($subject)->view('mail.crm-quote-followup',$data)->text('mail.crm-quote-followup-text', $data+['followupBody'=>$templates->personalize($body,$snapshot)])
+                ->replyTo(config('communications.reply_to','app@sefaruniversal.eu'))
+                ->withSymfonyMessage(function ($message) { $message->getHeaders()->addTextHeader('X-Sefar-Quote-Delivery',(string)$this->delivery->id); $message->getHeaders()->addTextHeader('Auto-Submitted','auto-generated'); });
+        }
         return $this->subject($subject)->view('mail.crm-quote', $data)->text('mail.crm-quote-text', $data)
+            ->replyTo(config('communications.reply_to','app@sefaruniversal.eu'))
             ->withSymfonyMessage(fn ($message) => $message->getHeaders()->addTextHeader('X-Sefar-Quote-Delivery', (string) $this->delivery->id))
             ->attachData(app(CrmQuotePdf::class)->render($snapshot, $payUrl), $snapshot['number'].'.pdf', ['mime' => 'application/pdf']);
     }

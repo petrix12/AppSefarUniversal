@@ -77,6 +77,8 @@ class Kernel extends ConsoleKernel
         ->timezone('America/Caracas')
         ->withoutOverlapping();
         $schedule->command('followups:crm-quotes')->dailyAt('09:30')->timezone('America/Caracas')->withoutOverlapping();
+        $schedule->command('communications:process --sync-mailbox --limit=20')->everyMinute()->withoutOverlapping(10)->runInBackground()
+            ->appendOutputTo(storage_path('logs/communications.log'));
         $schedule->command('quotes:reconcile-payments')->everyTenMinutes()->withoutOverlapping();
         $schedule->command('quotes:send-batches')->everyMinute()->withoutOverlapping(15);
         $schedule->command('cos:refresh-active-clients')

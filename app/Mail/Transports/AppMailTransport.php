@@ -23,13 +23,19 @@ class AppMailTransport implements TransportInterface
 {
     public ?AppMailLog $lastLog = null;
 
-    public function __construct(private ?string $providerOverride = null, private bool $isTest = false) {}
+    public function __construct(private ?string $providerOverride = null, private bool $isTest = false, private ?int $sellerAccountId = null) {}
 
     public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
     {
         $settings = app(AppMailSettings::class);
         // Resolve on every send, including long-lived queue workers.
         $provider = $this->providerOverride ?? $settings->provider();
+        $account = null;
+        if ($this->sellerAccountId) {
+            $account = \App\Models\CommunicationMailAccount::findOrFail($this->sellerAccountId);
+            if (!$this->isTest && !$account->ready()) throw new TransportException('Configure y pruebe el correo del vendedor antes de enviar.');
+            $provider = 'seller_smtp';
+        }
         $message = clone $message;
         $delivery = app(\App\Services\EmailDeliveryPolicy::class);
         if ($message instanceof Email && ! $delivery->filterRecipients($message)) return null;
@@ -37,7 +43,13 @@ class AppMailTransport implements TransportInterface
         $recipients = array_values(array_filter($envelope->getRecipients(), fn ($recipient) => ! $delivery->blocked($recipient->getAddress())));
         if (! $recipients) return null;
         $envelope = new Envelope($envelope->getSender(), $recipients);
-        if ($provider === 'ses') {
+        if ($account && $message instanceof Email) {
+            $sender = new Address($account->email, $account->display_name);
+            $message->from($sender);
+            $message->getHeaders()->remove('Sender'); $message->getHeaders()->remove('Return-Path');
+            $message->replyTo((string) config('communications.reply_to', 'app@sefaruniversal.eu'));
+            $envelope = new Envelope($sender, $envelope->getRecipients());
+        } elseif ($provider === 'ses') {
             if (! $settings->sesReady() || ! $message instanceof Email) throw new TransportException('La configuración de Amazon SES necesita revisión.');
             $ses = $settings->ses();
             $sender = new Address($ses['from_email'], $ses['from_name'] ?? '');
@@ -63,13 +75,17 @@ class AppMailTransport implements TransportInterface
             if (is_string($quoteDelivery) && ctype_digit($quoteDelivery) && Schema::hasTable('crm_quote_deliveries')) {
                 \App\Models\CrmQuoteDelivery::whereKey($quoteDelivery)->update(['app_mail_log_id'=>$log->id]);
             }
+            $communication = $message->getHeaders()->get('X-Sefar-Communication')?->getBodyAsString();
+            if (is_string($communication) && ctype_digit($communication) && Schema::hasTable('communication_messages')) {
+                \App\Models\CommunicationMessage::whereKey($communication)->update(['app_mail_log_id'=>$log->id]);
+            }
         }
         if ($provider === 'ses' && $log && $message instanceof Email) {
             $message->getHeaders()->add(new MetadataHeader('app_mail_log_id', (string) $log->id));
         }
         try {
-            $transport = $provider === 'ses' ? app(AppMailSesFactory::class)->make()
-                : app(MailManager::class)->mailer($settings->originalMailer())->getSymfonyTransport();
+            $transport = $account ? app(\App\Services\SellerMailAccountService::class)->transport($account)
+                : ($provider === 'ses' ? app(AppMailSesFactory::class)->make() : app(MailManager::class)->mailer($settings->originalMailer())->getSymfonyTransport());
             $sent = $transport->send($message, $envelope);
             if (! $sent) throw new TransportException('El proveedor no confirmó la aceptación del correo.');
         } catch (\Throwable $exception) {

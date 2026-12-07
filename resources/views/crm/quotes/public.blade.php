@@ -15,6 +15,7 @@
 @if($quote->profile->responded_at)<p>Respuesta registrada: {{ ['interested'=>'Desea continuar','question'=>'Tiene una consulta','accepted'=>'Presupuesto aceptado','rejected'=>'No está interesado','unsubscribed'=>'No desea recordatorios','responded'=>'Respondió a nuestro equipo'][$quote->profile->response_kind]??'Recibida' }}.</p>@endif
 @if(!in_array($quote->status,['paid','partially_paid'],true) && $delivery->revision===$quote->profile->revision)
 <form method="POST" action="{{ route('quotes.public.response',$delivery->token) }}">@csrf
+<input type="hidden" name="response_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
 <label for="quote-response-kind">Su respuesta</label><select id="quote-response-kind" name="kind" required><option value="interested">Me interesa, quiero continuar</option><option value="question">Tengo una consulta</option><option value="rejected">No estoy interesado</option><option value="unsubscribed">No deseo más recordatorios</option></select>
 <label for="quote-response-message">Mensaje para nuestro equipo (opcional)</label><textarea id="quote-response-message" name="message" rows="3" maxlength="3000"></textarea>
 <button class="quote-cta quote-button">Enviar mi respuesta</button></form>

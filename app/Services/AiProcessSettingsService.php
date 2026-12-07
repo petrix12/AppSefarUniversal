@@ -11,6 +11,10 @@ class AiProcessSettingsService
     public const FALLBACK_MODEL = 'google/gemini-3.1-flash-lite';
 
     private const DEFAULTS = [
+        'quote_communications' => [
+            'label' => 'Presupuestos: resúmenes y respuestas', 'description' => 'Resume el servicio y clasifica respuestas para la bandeja de comunicaciones.',
+            'model' => self::DEFAULT_MODEL, 'fallback_models' => [self::FALLBACK_MODEL], 'timeout_seconds' => 30, 'max_tokens' => 1600,
+        ],
         'email_template_generation' => [
             'label' => 'Generador de correos',
             'description' => 'Redacta plantillas editables con la identidad de Sefar Universal para sus representados.',
@@ -93,6 +97,7 @@ class AiProcessSettingsService
     public function get(string $process): array
     {
         $defaults = self::DEFAULTS[$process] ?? self::DEFAULTS['data_unification'];
+        if (!\Illuminate\Support\Facades\Schema::hasTable('ai_process_settings')) return $defaults;
         $stored = Cache::remember('ai-process-settings:'.$process, 60, fn () =>
             DB::table('ai_process_settings')->where('process', $process)->first()
         );

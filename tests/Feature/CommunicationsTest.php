@@ -1,0 +1,446 @@
+<?php
+namespace Tests\Feature;
+
+use App\Http\Middleware\{AuditRequests,AuditIntegrationTokenRequests};
+use App\Models\{User,Lead,Servicio,CrmQuote,CrmQuoteDelivery,CrmQuoteAutomationTask,CommunicationThread,CommunicationMessage,CommunicationMailAccount,BrightbeanMessage,BrightbeanOutboundMessage};
+use App\Services\{CommunicationService,CommunicationInboundEmail,CrmQuoteDeliveryService,CrmQuoteAutomationService,CrmQuoteTemplates,CrmQuotePdf,AppMailSesFactory,SellerMailAccountService};
+use Carbon\Carbon;
+use Illuminate\Support\Facades\{DB,Schema,Http,Queue};
+use Illuminate\Support\Str;
+use Illuminate\Mail\MailManager;
+use Spatie\Permission\Models\{Role,Permission};
+use Tests\TestCase;
+
+class CommunicationsTest extends TestCase
+{
+    use \Tests\Concerns\RegistrationSchema;
+    private User $admin;
+    private User $seller;
+    private User $person;
+    private Servicio $service;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array','session.driver'=>'array',
+            'app.key'=>'base64:'.base64_encode(str_repeat('m',32)),'mail.default'=>'app-mail','app_mail.original_mailer'=>'array',
+            'mail.from.address'=>'app@example.test','mail.from.name'=>'Sefar Universal','services.openrouter.key'=>'fake-ai-key',
+            'communications.reply_to'=>'app@sefaruniversal.eu',
+            'app_mail.ses'=>['key'=>'fake','secret'=>'fake','region'=>'us-east-1','from_email'=>'novedades@example.test','from_name'=>'Sefar Universal']]);
+        DB::purge('sqlite'); \Illuminate\Support\Facades\Cache::flush(); Carbon::setTestNow(Carbon::parse('2026-12-04T18:00:00Z'));
+        Http::preventStrayRequests(); Queue::fake(); $this->withoutMiddleware([AuditRequests::class,AuditIntegrationTokenRequests::class]);
+        $this->createRegistrationSchema();
+        Schema::table('users',fn ($t)=>$t->unsignedBigInteger('owner_id')->nullable());
+        Schema::table('servicios',fn ($t)=>$t->text('descripcion_publica')->nullable());
+        $this->service=Servicio::create(['nombre'=>'Recurso de Alzada','id_hubspot'=>'alzada','precio'=>2205]);
+        $userColumns=Schema::getColumnListing('users');
+        $this->artisan('migrate',['--path'=>[
+            'database/migrations/2026_05_07_100000_create_settings_table.php',
+            'database/migrations/2026_11_23_090000_create_leads_table.php',
+            'database/migrations/2026_11_23_110000_create_crm_activities_and_quotes.php',
+            'database/migrations/2026_11_27_190000_create_app_mail_logs_table.php',
+            'database/migrations/2026_11_27_200000_add_email_suppressions_and_followup_limits.php',
+            'database/migrations/2026_12_01_120000_extend_crm_quotes_with_templates_delivery_and_payment.php',
+            'database/migrations/2026_12_02_130000_add_soft_deletes_to_crm_quotes.php',
+            'database/migrations/2026_11_04_120000_create_brightbean_integration_tables.php',
+            'database/migrations/2026_11_05_170000_create_brightbean_outbound_messages_table.php',
+            'database/migrations/2026_12_04_140000_create_communications_and_quote_automations.php',
+        ]])->assertExitCode(0);
+        $this->assertSame($userColumns,Schema::getColumnListing('users'));
+        foreach (['Administrador','Ventas'] as $role) Role::findOrCreate($role);
+        foreach (['administrador','crud.users.index'] as $permission) Permission::findOrCreate($permission);
+        Role::findByName('Administrador')->givePermissionTo(['administrador','crud.users.index']);
+        Role::findByName('Ventas')->givePermissionTo('crud.users.index');
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        $this->admin=User::factory()->create(['email'=>'admin@example.test'])->syncRoles('Administrador');
+        $this->seller=User::factory()->create(['email'=>'seller@example.test'])->syncRoles('Ventas');
+        $this->person=User::factory()->create(['email'=>'represented@example.test','owner_id'=>$this->seller->id,'contrato'=>true])->syncRoles('Cliente');
+        $this->mock(AppMailSesFactory::class)->shouldReceive('make')->andReturnUsing(fn ()=>app(MailManager::class)->mailer('array')->getSymfonyTransport());
+        $this->partialMock(SellerMailAccountService::class)->shouldReceive('transport')->andReturnUsing(fn ()=>app(MailManager::class)->mailer('array')->getSymfonyTransport());
+        $this->mock(CrmQuotePdf::class)->shouldReceive('render')->andReturn('%PDF fixture');
+    }
+    protected function tearDown(): void { Carbon::setTestNow(); parent::tearDown(); }
+    private function account(?User $user=null): CommunicationMailAccount
+    {
+        $user??=$this->seller;
+        $account=CommunicationMailAccount::create(['user_id'=>$user->id,'email'=>$user->email,'display_name'=>$user->name,'smtp_host'=>'smtp.example.test',
+            'smtp_port'=>587,'encryption'=>'tls','username'=>$user->email,'password'=>'private-mail-password']);
+        $account->update(['tested_at'=>now(),'tested_fingerprint'=>$account->fingerprint()]); return $account;
+    }
+    private function quote(?User $user=null): CrmQuote
+    {
+        $quote=CrmQuote::create(['quote_number'=>'COT-2026-'.str_pad((string)(CrmQuote::count()+1),6,'0',STR_PAD_LEFT),'client_id'=>($user??$this->person)->id,
+            'servicio_id'=>$this->service->id,'title'=>'Estrategia jurídica','currency'=>'EUR','subtotal'=>2205,'tax_amount'=>0,'total'=>2205,'status'=>'draft']);
+        app(CrmQuoteTemplates::class)->profile($quote); return $quote->fresh();
+    }
+    private function sent(?CrmQuote $quote=null): CrmQuoteDelivery
+    {
+        $quote??=$this->quote(); $this->assertTrue(app(CrmQuoteDeliveryService::class)->send($quote)); return $quote->deliveries()->firstOrFail();
+    }
+    private function inbox(CrmQuoteDelivery $delivery,string $body='Sí, quiero avanzar.',string $id='incoming-1@example.test',array $extra=[]): CommunicationMessage
+    {
+        return app(CommunicationInboundEmail::class)->record($extra+['message_id'=>$id,'from'=>$delivery->recipient_email,
+            'subject'=>'Re: '.$delivery->snapshot['number'],'body'=>$body,'in_reply_to'=>'<'.$delivery->mailLog->provider_message_id.'>']);
+    }
+    private function ai(string $classification='positive',string $body='Gracias por su interés. Nuestro equipo le acompañará con su propuesta.'): void
+    {
+        Http::fake(['openrouter.ai/*'=>Http::response(['choices'=>[['message'=>['content'=>json_encode(['classification'=>$classification,'confidence'=>99,'body'=>$body])]]]])]);
+    }
+    private function messages() { return app(MailManager::class)->mailer('array')->getSymfonyTransport()->messages(); }
+
+    public function test_owner_can_only_read_assigned_conversations_and_public_users_cannot_open_the_inbox(): void
+    {
+        $thread=app(CommunicationService::class)->emailThread($this->person);
+        $other=User::factory()->create(['owner_id'=>$this->admin->id])->syncRoles('Cliente');
+        $hidden=app(CommunicationService::class)->emailThread($other);
+        $this->actingAs($this->seller)->get(route('communications.index',['thread'=>$thread->id]))->assertOk()->assertSee($this->person->email)->assertDontSee($other->email);
+        $this->get(route('communications.index',['thread'=>$hidden->id]))->assertNotFound();
+        $this->actingAs($this->person)->get(route('communications.index'))->assertForbidden();
+        $this->actingAs($this->admin)->get(route('communications.index',['thread'=>$hidden->id]))->assertOk();
+    }
+    public function test_manual_mail_uses_the_actual_seller_address_and_branding_and_is_not_duplicated(): void
+    {
+        $account=$this->account(); $this->actingAs($this->seller);
+        $payload=['client_id'=>$this->person->id,'request_id'=>(string)Str::uuid(),'subject'=>'Su próximo paso','body'=>'Respetado/a representado,'."\n\n".'Estamos a su disposición para ayudarle.'];
+        $this->post(route('communications.send'),$payload)->assertRedirect();
+        $this->post(route('communications.send'),$payload)->assertRedirect();
+        $out=CommunicationMessage::sole(); $this->assertSame('sent',app(CommunicationService::class)->send($out));
+        $this->assertSame('sent',app(CommunicationService::class)->send($out)); $this->assertCount(1,$this->messages());
+        $email=$this->messages()->last()->getOriginalMessage();
+        $this->assertSame($this->seller->email,$email->getFrom()[0]->getAddress());
+        $this->assertSame('app@sefaruniversal.eu',$email->getReplyTo()[0]->getAddress());
+        $this->assertStringContainsString('sefar-email-card',$email->getHtmlBody());
+        $this->assertStringContainsString('max-width:600px',$email->getHtmlBody());
+        $this->assertStringNotContainsString('private-mail-password',json_encode($account->toArray()));
+        $this->assertNotSame('private-mail-password',$account->getRawOriginal('password'));
+        $payload['body']='Otro mensaje'; $this->post(route('communications.send'),$payload)->assertStatus(409);
+    }
+    public function test_mail_cannot_be_sent_using_an_unverified_account_or_someone_elses_identity(): void
+    {
+        $this->account($this->admin); $this->actingAs($this->seller);
+        $this->post(route('communications.send'),['client_id'=>$this->person->id,'request_id'=>(string)Str::uuid(),'subject'=>'Consulta','body'=>'Hola'])
+            ->assertSessionHasErrors('body'); $this->assertCount(0,$this->messages());
+        $account=$this->account(); $account->update(['smtp_host'=>'changed.example.test']); $this->assertFalse($account->fresh()->ready());
+    }
+    public function test_a_verified_seller_account_can_send_its_quote_without_ses_credentials(): void
+    {
+        $account=$this->account();
+        config(['app_mail.ses.key'=>null,'app_mail.ses.secret'=>null]);
+        $quote=$this->quote(); $quote->profile->update(['delivery_provider'=>'ses']);
+        $this->assertTrue(app(CrmQuoteDeliveryService::class)->send($quote));
+        $delivery=$quote->deliveries()->firstOrFail();
+        $this->assertSame($account->id,$delivery->sender_account_id);
+        $this->assertSame('seller_smtp',$delivery->mailLog->provider);
+        $this->assertSame($this->seller->email,$this->messages()->last()->getOriginalMessage()->getFrom()[0]->getAddress());
+    }
+    public function test_owner_notice_has_its_own_mail_log_and_does_not_replace_the_represented_delivery(): void
+    {
+        $delivery=$this->sent(); $logId=$delivery->app_mail_log_id;
+        $task=CrmQuoteAutomationTask::where('kind','seller_notice')->sole(); app(CrmQuoteAutomationService::class)->process($task->id);
+        $this->assertSame('sent',$task->fresh()->status); $this->assertSame($logId,$delivery->fresh()->app_mail_log_id);
+        $notice=CommunicationMessage::where('kind','seller_notice')->sole(); $this->assertSame([$this->seller->email],$notice->recipients);
+        $this->assertCount(2,$this->messages()); $this->assertStringContainsString('Presupuesto enviado',$this->messages()->last()->getOriginalMessage()->getSubject());
+    }
+    public function test_reply_is_synchronized_once_and_stops_the_chase_before_ai_processing(): void
+    {
+        $delivery=$this->sent(); $row=$this->inbox($delivery,"Necesito ayuda.\n\nEl martes escribió:\n> Presupuesto completo");
+        $again=$this->inbox($delivery,'duplicate'); $this->assertSame($row->id,$again->id);
+        $this->assertSame('Necesito ayuda.',$row->body); $this->assertSame($delivery->crm_quote_id,$row->quote_id);
+        $this->assertNotNull($delivery->quote->fresh()->profile->stopped_at); $this->assertNull($delivery->quote->fresh()->profile->next_followup_at);
+        $this->actingAs($this->seller)->get(route('communications.index',['folder'=>'replies','thread'=>$row->thread_id]))->assertOk()->assertSee('Necesito ayuda.');
+    }
+    public function test_replies_with_only_attachments_are_saved_for_review_and_stop_reminders_without_ai(): void
+    {
+        $delivery=$this->sent();
+        $row=$this->inbox($delivery,'','attachment-answer@example.test',['has_attachments'=>true,'content_unavailable'=>true]);
+        $this->assertSame('received',$row->status);
+        $this->assertNotNull($delivery->quote->fresh()->profile->responded_at);
+        $this->assertFalse(CrmQuoteAutomationTask::where('kind','reply')->exists());
+        $this->actingAs($this->seller)->get(route('communications.index',['thread'=>$row->thread_id]))->assertOk()
+            ->assertSee('Contiene archivos adjuntos.')->assertSee('Respuesta recibida sin texto disponible.');
+    }
+    public function test_message_id_formatting_does_not_duplicate_an_answer_and_internal_notices_are_not_represented_replies(): void
+    {
+        $delivery=$this->sent();
+        $row=$this->inbox($delivery,'Necesito ayuda.','<same-answer@example.test>');
+        $this->assertSame($row->id,$this->inbox($delivery,'Duplicate','same-answer@example.test')->id);
+        $task=CrmQuoteAutomationTask::where('kind','seller_notice')->sole();
+        app(CrmQuoteAutomationService::class)->process($task->id);
+        $notice=CommunicationMessage::where('kind','seller_notice')->sole();
+        $staff=app(CommunicationInboundEmail::class)->record(['message_id'=>'seller-answer@example.test','from'=>$this->seller->email,
+            'subject'=>'Re: '.$notice->subject,'body'=>'Gracias por avisarme.','in_reply_to'=>'<'.$notice->provider_message_id.'>']);
+        $this->assertNull($staff);
+        $this->assertSame(1,CommunicationMessage::where('direction','in')->count());
+    }
+    public function test_existing_brightbean_history_can_be_imported_without_sending_or_automating(): void
+    {
+        foreach (['whatsapp','telegram'] as $platform) BrightbeanMessage::create(['workspace_id'=>(string)Str::uuid(),'external_id'=>(string)Str::uuid(),
+            'conversation_id'=>(string)Str::uuid(),'contact_id'=>(string)Str::uuid(),'connection_id'=>(string)Str::uuid(),'platform'=>$platform,
+            'direction'=>'in','status'=>'sent','internal'=>false,'text'=>'Necesito información de mi expediente.','body'=>[],
+            'contact'=>['email'=>$this->person->email],'source_created_at'=>now()->subDay(),'source_updated_at'=>now()]);
+        $this->artisan('communications:import-history')->expectsOutput('Mensajes disponibles: 2')->assertSuccessful();
+        $this->assertSame(0,CommunicationMessage::count());
+        $this->artisan('communications:import-history',['--write'=>true,'--limit'=>1])->assertSuccessful();
+        $this->artisan('communications:import-history',['--write'=>true])->assertSuccessful();
+        $this->assertSame(2,CommunicationMessage::where('direction','in')->count());
+        $this->assertSame(2,CommunicationThread::where('client_id',$this->person->id)->count());
+        $this->assertSame(0,CrmQuoteAutomationTask::count());
+        $this->assertCount(0,$this->messages());
+    }
+    public function test_interested_or_helpful_reply_gets_an_ai_answer_from_the_assigned_seller(): void
+    {
+        $this->account(); $delivery=$this->sent(); $incoming=$this->inbox($delivery); $this->ai('help');
+        $task=CrmQuoteAutomationTask::where('kind','reply')->sole(); app(CrmQuoteAutomationService::class)->process($task->id);
+        $this->assertSame('help',$incoming->fresh()->classification);
+        $out=CommunicationMessage::where('kind','ai_reply')->sole(); $this->assertSame('sent',$out->status);
+        $this->assertSame($incoming->id,$out->reply_to_message_id); $this->assertSame([$this->person->email],$out->recipients);
+        $this->assertSame($this->seller->email,$this->messages()->last()->getOriginalMessage()->getFrom()[0]->getAddress());
+        app(CrmQuoteAutomationService::class)->process($task->id); $this->assertSame(1,CommunicationMessage::where('kind','ai_reply')->count());
+    }
+    public function test_negative_reply_alerts_exactly_the_requested_team_and_does_not_send_a_sales_reply(): void
+    {
+        $delivery=$this->sent(); $incoming=$this->inbox($delivery,'No deseo continuar con el presupuesto.'); $this->ai('negative','');
+        $task=CrmQuoteAutomationTask::where('kind','reply')->sole(); app(CrmQuoteAutomationService::class)->process($task->id);
+        $alert=CommunicationMessage::where('kind','negative_alert')->sole(); $this->assertSame(config('communications.negative_alert_recipients'),$alert->recipients);
+        $this->assertSame('sent',$alert->status); $this->assertSame('negative',$incoming->fresh()->classification);
+        $this->assertSame('rejected',$delivery->quote->fresh()->status); $this->assertSame(0,CommunicationMessage::where('kind','ai_reply')->count());
+        $this->assertStringContainsString('contrato',$alert->body); $this->assertStringContainsString('/users/'.$this->person->id.'/edit#mystatus',$alert->body);
+    }
+    public function test_automatic_email_does_not_start_an_ai_loop_or_stop_the_original_followups(): void
+    {
+        $delivery=$this->sent(); $incoming=$this->inbox($delivery,'Estoy fuera de la oficina.','automatic@example.test',['auto_submitted'=>'auto-replied']);
+        $this->assertSame('automatic',$incoming->classification); $this->assertSame(0,CrmQuoteAutomationTask::where('kind','reply')->count());
+        $this->assertNull($delivery->quote->fresh()->profile->stopped_at);
+    }
+    public function test_ambiguous_reply_stays_visible_for_human_review_without_an_automatic_answer(): void
+    {
+        $delivery=$this->sent(); $incoming=$this->inbox($delivery,'Quizá, veremos.'); $this->ai('unknown','');
+        app(CrmQuoteAutomationService::class)->process(CrmQuoteAutomationTask::where('kind','reply')->sole()->id);
+        $this->assertSame('unknown',$incoming->fresh()->classification); $this->assertSame(0,CommunicationMessage::where('kind','ai_reply')->count());
+        $this->actingAs($this->seller)->get(route('communications.index',['folder'=>'review']))->assertOk()->assertSee($this->person->name);
+    }
+    public function test_view_or_pdf_queues_one_immediate_summary_but_a_pixel_and_staff_preview_do_not(): void
+    {
+        $delivery=$this->sent();
+        $this->get(route('quotes.public.open',$delivery->token))->assertOk(); $this->assertSame(0,CrmQuoteAutomationTask::where('kind','activity')->count());
+        $this->actingAs($this->admin)->get(route('quotes.public.show',$delivery->token))->assertOk(); $this->assertSame(0,CrmQuoteAutomationTask::where('kind','activity')->count());
+        $this->actingAs($this->person)->get(route('quotes.public.show',$delivery->token))->assertOk();
+        $this->get(route('quotes.public.pdf',$delivery->token))->assertOk(); $this->assertSame(1,CrmQuoteAutomationTask::where('kind','activity')->count());
+        Http::fake(['openrouter.ai/*'=>Http::response(['choices'=>[['message'=>['content'=>json_encode(['body'=>'Le acompañamos con su estrategia jurídica. ¿Desea avanzar o necesita aclarar alguna duda?'])]]]])]);
+        $task=CrmQuoteAutomationTask::where('kind','activity')->sole(); app(CrmQuoteAutomationService::class)->process($task->id);
+        $this->assertSame('sent',$task->fresh()->status); $this->assertSame(1,$delivery->quote->fresh()->profile->followup_count);
+        $followup=$delivery->quote->deliveries()->where('trigger','activity')->sole(); $this->assertStringContainsString('estrategia jurídica',$followup->message_body);
+        $this->assertStringContainsString('Revisar mi presupuesto',$this->messages()->last()->getOriginalMessage()->getHtmlBody());
+        $this->assertStringNotContainsString('está viendo',$this->messages()->last()->getOriginalMessage()->getHtmlBody());
+        $this->get(route('quotes.public.show',$delivery->token))->assertOk(); $this->assertSame(1,CrmQuoteAutomationTask::where('kind','activity')->count());
+        $this->assertSame(2,$delivery->quote->deliveries()->count());
+    }
+    public function test_paid_disabled_and_answered_quotes_do_not_receive_activity_followups(): void
+    {
+        foreach (['paid','disabled','answered'] as $case) {
+            $delivery=$this->sent(); $quote=$delivery->quote;
+            if ($case==='paid') $quote->update(['status'=>'paid']);
+            elseif ($case==='disabled') $quote->profile->update(['followups_enabled'=>false]);
+            else app(CrmQuoteDeliveryService::class)->response($quote,'interested','Sí',null,false);
+            app(CrmQuoteAutomationService::class)->activity($delivery->fresh());
+        }
+        $this->assertSame(0,CrmQuoteAutomationTask::where('kind','activity')->count());
+    }
+    public function test_every_supported_brightbean_channel_syncs_inbound_and_preserves_a_deliberate_contact_link(): void
+    {
+        foreach (['whatsapp','instagram','facebook','telegram'] as $platform) {
+            $message=BrightbeanMessage::create(['workspace_id'=>(string)Str::uuid(),'external_id'=>(string)Str::uuid(),'conversation_id'=>(string)Str::uuid(),
+                'contact_id'=>(string)Str::uuid(),'connection_id'=>(string)Str::uuid(),'platform'=>$platform,'direction'=>'in','status'=>'received','internal'=>false,
+                'text'=>'Respuesta desde '.$platform,'body'=>[],'contact'=>['email'=>$this->person->email], 'source_created_at'=>now(),'source_updated_at'=>now()]);
+            app(CommunicationService::class)->syncBrightbean($message); app(CommunicationService::class)->syncBrightbean($message);
+            $thread=CommunicationThread::where('channel',$platform)->sole(); $this->assertSame($this->person->id,$thread->client_id);
+            $this->assertSame(1,$thread->messages()->count());
+            $message->update(['contact'=>['email'=>$this->admin->email],'status'=>'deleted','text'=>null]); app(CommunicationService::class)->syncBrightbean($message);
+            $this->assertSame($this->person->id,$thread->fresh()->client_id); $this->assertSame('',$thread->messages()->sole()->body);
+        }
+    }
+    public function test_social_send_uses_the_existing_brightbean_outbox_and_never_claims_it_was_delivered(): void
+    {
+        $source=BrightbeanMessage::create(['workspace_id'=>(string)Str::uuid(),'external_id'=>(string)Str::uuid(),'conversation_id'=>(string)Str::uuid(),
+            'contact_id'=>(string)Str::uuid(),'connection_id'=>(string)Str::uuid(),'platform'=>'whatsapp','direction'=>'in','status'=>'received','internal'=>false,
+            'text'=>'Buenos días','body'=>[],'contact'=>['email'=>$this->person->email],'source_created_at'=>now(),'source_updated_at'=>now()]);
+        app(CommunicationService::class)->syncBrightbean($source); $thread=CommunicationThread::sole();
+        $this->actingAs($this->seller)->post(route('communications.send'),['thread_id'=>$thread->id,'request_id'=>(string)Str::uuid(),'body'=>'Gracias por escribirnos.'])->assertRedirect();
+        $out=CommunicationMessage::where('direction','out')->sole(); $this->assertSame('queued',app(CommunicationService::class)->send($out));
+        $bridge=BrightbeanOutboundMessage::sole(); $this->assertSame($thread->connection_id,$bridge->connection_id);
+        $this->assertSame($thread->conversation_id,$bridge->conversation_id); $this->assertNull($out->fresh()->sent_at);
+        Http::assertNothingSent();
+    }
+    public function test_account_test_and_settings_keep_credentials_private_and_prompts_are_editable(): void
+    {
+        $this->actingAs($this->seller)->post(route('communications.account'),['display_name'=>'Atención Sefar','smtp_host'=>'smtp.example.test','smtp_port'=>587,
+            'encryption'=>'tls','username'=>$this->seller->email,'password'=>'private-new-password','action'=>'test'])->assertSessionHasNoErrors();
+        $account=CommunicationMailAccount::sole(); $this->assertTrue($account->ready());
+        $this->get(route('communications.settings'))->assertOk()->assertDontSee('private-new-password');
+        $this->actingAs($this->admin)->put(route('communications.automation'),['summary_prompt'=>'Resumen breve por servicio','reply_prompt'=>'Respuesta breve y humana',
+            'imap_host'=>'imap.gmail.com','imap_port'=>993,'imap_username'=>'app@sefaruniversal.eu','imap_folder'=>'INBOX','imap_password'=>'private-imap-password'])->assertSessionHasNoErrors();
+        $this->assertSame('Resumen breve por servicio',app(\App\Services\CrmQuoteCommunicationAi::class)->prompt('summary'));
+        $this->get(route('communications.settings'))->assertOk()->assertDontSee('private-imap-password');
+    }
+
+    public function test_a_changed_contact_email_or_revoked_assignment_blocks_a_queued_manual_message(): void
+    {
+        $this->account(); $thread=app(CommunicationService::class)->emailThread($this->person);
+        $row=app(CommunicationService::class)->enqueue($thread,['body'=>'Información privada','subject'=>'Consulta','kind'=>'manual',
+            'created_by'=>$this->seller->id,'sender_account_id'=>CommunicationMailAccount::sole()->id],'contact-change');
+        $this->person->update(['email'=>'new-address@example.test']);
+        $this->assertSame('failed',app(CommunicationService::class)->send($row)); $this->assertCount(0,$this->messages());
+        $this->person->forceFill(['email'=>'represented@example.test','owner_id'=>$this->admin->id])->save();
+        $this->assertSame($this->admin->id,(int)$this->person->fresh()->owner_id);
+        $this->assertFalse(app(\App\Services\CommunicationAccess::class)->administrator($this->seller->fresh()));
+        $this->assertFalse(app(\App\Services\CommunicationAccess::class)->scope(CommunicationThread::whereKey($thread->id),$this->seller->fresh())->exists());
+        $row=app(CommunicationService::class)->enqueue($thread,['body'=>'Otro mensaje','subject'=>'Consulta','kind'=>'manual',
+            'created_by'=>$this->seller->id,'sender_account_id'=>CommunicationMailAccount::sole()->id],'assignment-change');
+        $this->assertSame('manual',$row->kind); $this->assertSame($this->seller->id,(int)$row->created_by);
+        $this->assertSame('failed',app(CommunicationService::class)->send($row)); $this->assertCount(0,$this->messages());
+    }
+    public function test_unknown_smtp_outcome_is_not_retried_or_sent_using_the_general_account(): void
+    {
+        $account=$this->account(); $thread=app(CommunicationService::class)->emailThread($this->person);
+        $transport=\Mockery::mock(\Symfony\Component\Mailer\Transport\TransportInterface::class);
+        $transport->shouldReceive('send')->once()->andThrow(new \Symfony\Component\Mailer\Exception\TransportException('Private SMTP details'));
+        $this->partialMock(SellerMailAccountService::class)->shouldReceive('transport')->andReturn($transport);
+        $row=app(CommunicationService::class)->enqueue($thread,['body'=>'Texto','subject'=>'Consulta','kind'=>'manual','created_by'=>$this->seller->id,'sender_account_id'=>$account->id],'smtp-timeout');
+        $this->assertSame('uncertain',app(CommunicationService::class)->send($row));
+        $this->assertSame('uncertain',app(CommunicationService::class)->send($row)); $this->assertCount(0,$this->messages());
+    }
+    public function test_legacy_ses_reply_matches_the_reference_without_relying_on_an_outbound_mirror(): void
+    {
+        $delivery=$this->sent(); $delivery->mailLog->update(['provider'=>'ses','provider_message_id'=>'ses-original-reference']);
+        CommunicationMessage::query()->delete();
+        $row=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'legacy-answer@example.test','subject'=>'Re: Conoce tu expediente',
+            'body'=>'Quisiera que me llamen.','in_reply_to'=>'<ses-original-reference@us-east-1.amazonses.com>']);
+        $this->assertSame($delivery->crm_quote_id,$row->quote_id);
+        $other=User::factory()->create(['email'=>'other@example.test'])->syncRoles('Cliente');
+        $wrong=app(CommunicationInboundEmail::class)->record(['from'=>$other->email,'message_id'=>'wrong-sender@example.test','subject'=>'Re: '.$delivery->snapshot['number'],
+            'body'=>'Mensaje de otra persona','in_reply_to'=>'<ses-original-reference@us-east-1.amazonses.com>']);
+        $this->assertNull($wrong->quote_id); $this->assertSame($other->id,$wrong->thread->client_id);
+    }
+    public function test_dashboard_cards_filter_matching_quotes_and_keep_negative_answers_separate_from_mail_failures(): void
+    {
+        $delivered=$this->sent(); $delivered->mailLog->update(['status'=>'delivered','delivered_at'=>now()]);
+        $bounced=$this->sent(); $bounced->mailLog->update(['status'=>'bounced','bounced_at'=>now()]);
+        $negative=$this->sent(); app(CrmQuoteDeliveryService::class)->response($negative->quote,'rejected','No deseo continuar.',null,false);
+        $uncertain=$this->sent(); $uncertain->update(['status'=>'uncertain']);
+        $uncertain->mailLog->update(['status'=>'failed','error_code'=>'transport_error','provider_message_id'=>null,'accepted_at'=>null]);
+        $this->actingAs($this->admin);
+        $page=$this->get(route('crm.quotes.dashboard'))->assertOk()->assertSee('Presupuestos enviados')->assertSee('Correos no entregados');
+        $stats=$page->viewData('dashboard')['stats']; $this->assertSame(3,$stats['sent']); $this->assertSame(1,$stats['delivered']); $this->assertSame(1,$stats['undelivered']);
+        $found=$this->get(route('crm.quotes.dashboard',['focus'=>'undelivered']))->assertOk()->viewData('dashboard')['quotes'];
+        $this->assertSame([$bounced->crm_quote_id],$found->getCollection()->modelKeys());
+        $found=$this->get(route('crm.quotes.dashboard',['focus'=>'delivered']))->assertOk()->viewData('dashboard')['quotes'];
+        $this->assertSame([$delivered->crm_quote_id],$found->getCollection()->modelKeys());
+        $issues=$this->get(route('crm.quotes.dashboard',['focus'=>'mail_issue']))->assertOk()->viewData('dashboard')['quotes'];
+        $this->assertContains($uncertain->crm_quote_id,$issues->getCollection()->modelKeys());
+    }
+    public function test_form_responses_are_in_the_inbox_and_negative_alerts_are_deduplicated(): void
+    {
+        $delivery=$this->sent();
+        $this->post(route('quotes.public.response',$delivery->token),['kind'=>'rejected','message'=>'No me interesa.'])->assertRedirect();
+        $this->post(route('quotes.public.response',$delivery->token),['kind'=>'rejected','message'=>'No me interesa.'])->assertRedirect();
+        $this->assertSame(1,CommunicationMessage::where('direction','in')->count());
+        $task=CrmQuoteAutomationTask::where('kind','reply')->sole(); app(CrmQuoteAutomationService::class)->process($task->id);
+        $this->assertSame(1,CommunicationMessage::where('kind','negative_alert')->count());
+        $this->assertStringContainsString('Sistemas',CommunicationMessage::where('kind','negative_alert')->sole()->body);
+    }
+    public function test_historical_responses_are_imported_during_migration_without_creating_automation_tasks(): void
+    {
+        $delivery=$this->sent(); app(CrmQuoteDeliveryService::class)->response($delivery->quote,'question','Necesito revisar el alcance.',null,false);
+        $migration=require database_path('migrations/2026_12_04_140000_create_communications_and_quote_automations.php');
+        $migration->down(); $migration->up();
+        $incoming=CommunicationMessage::where('direction','in')->sole(); $this->assertSame('Necesito revisar el alcance.',$incoming->body);
+        $this->assertSame('help',$incoming->classification); $this->assertDatabaseCount('crm_quote_automation_tasks',0);
+        $this->assertCount(1,$this->messages());
+    }
+
+    public function test_brightbean_ingestion_acknowledgement_and_delivery_updates_keep_one_shared_history(): void
+    {
+        $api=app(\App\Http\Controllers\Api\BrightbeanController::class);
+        $payload=['workspace_id'=>(string)Str::uuid(),'external_id'=>(string)Str::uuid(),'conversation_id'=>(string)Str::uuid(),
+            'contact_id'=>(string)Str::uuid(),'connection_id'=>(string)Str::uuid(),'platform'=>'whatsapp','direction'=>'in','status'=>'sent','internal'=>false,
+            'text'=>'Necesito información','body'=>[],'contact'=>['email'=>$this->person->email],'source_created_at'=>now()->toISOString(),'source_updated_at'=>now()->toISOString()];
+        $api->sync(\Illuminate\Http\Request::create('/api/brightbean/messages','POST',['messages'=>[$payload]]));
+        $thread=CommunicationThread::sole(); $this->assertSame(1,$thread->messages()->count());
+        $this->actingAs($this->seller)->post(route('communications.send'),['thread_id'=>$thread->id,'request_id'=>(string)Str::uuid(),'body'=>'Le ayudaremos con mucho gusto.'])->assertRedirect();
+        $out=CommunicationMessage::where('direction','out')->sole(); app(CommunicationService::class)->send($out);
+        $claimed=$api->claim(\Illuminate\Http\Request::create('/api/brightbean/outbox/claim','POST',['workspace_id'=>$payload['workspace_id']]))->getData(true)['data'];
+        $this->assertCount(1,$claimed); $external=(string)Str::uuid();
+        $api->acknowledge(\Illuminate\Http\Request::create('/api/brightbean/outbox/ack','POST',['workspace_id'=>$payload['workspace_id'],
+            'lease_token'=>$claimed[0]['lease_token'],'status'=>'submitted','external_id'=>$external]),BrightbeanOutboundMessage::sole());
+        $this->assertSame('submitted',$out->fresh()->status);
+        $payload['external_id']=$external; $payload['direction']='out'; $payload['status']='delivered'; $payload['text']='Le ayudaremos con mucho gusto.';
+        $api->sync(\Illuminate\Http\Request::create('/api/brightbean/messages','POST',['messages'=>[$payload]]));
+        $this->assertSame('delivered',$out->fresh()->status); $this->assertSame(2,$thread->messages()->count());
+    }
+    public function test_a_new_form_response_has_its_own_identity_while_replaying_the_same_submission_is_idempotent(): void
+    {
+        $delivery=$this->sent(); $key=(string)Str::uuid();
+        $body=['kind'=>'question','message'=>'Necesito ayuda.','response_key'=>$key];
+        $this->post(route('quotes.public.response',$delivery->token),$body)->assertRedirect();
+        $this->post(route('quotes.public.response',$delivery->token),$body)->assertRedirect();
+        $this->assertSame(1,CommunicationMessage::where('direction','in')->count());
+        $body['response_key']=(string)Str::uuid(); $this->post(route('quotes.public.response',$delivery->token),$body)->assertRedirect();
+        $this->assertSame(2,CommunicationMessage::where('direction','in')->count());
+    }
+    public function test_mailbox_connection_test_is_explicit_and_does_not_import_or_answer_messages(): void
+    {
+        $this->partialMock(\App\Services\CommunicationMailbox::class)->shouldReceive('testConnection')->once()->andReturnNull();
+        $this->actingAs($this->admin)->put(route('communications.automation'),['summary_prompt'=>'Resumen breve','reply_prompt'=>'Respuesta breve',
+            'imap_host'=>'imap.gmail.com','imap_port'=>993,'imap_username'=>'app@sefaruniversal.eu','imap_folder'=>'INBOX','imap_password'=>'fixture-secret','action'=>'test'])
+            ->assertSessionHasNoErrors()->assertSessionHas('success');
+        $this->assertDatabaseCount('communication_messages',0); Http::assertNothingSent(); $this->assertCount(0,$this->messages());
+    }
+    public function test_mailbox_sync_failure_is_visible_without_exposing_provider_errors(): void
+    {
+        $this->mock(\App\Services\CommunicationMailbox::class)->shouldReceive('sync')->once()->andThrow(new \RuntimeException('private-provider-response'));
+        $this->artisan('communications:process',['--sync-mailbox'=>true])->assertSuccessful();
+        $this->assertNotEmpty(\App\Models\Setting::get('communications.imap_last_error_at'));
+        // A new request resolves the real mailbox service again.
+        $this->app->forgetInstance(\App\Services\CommunicationMailbox::class);
+        $this->actingAs($this->admin)->get(route('communications.settings'))->assertOk()
+            ->assertSee('El último intento de sincronización no se pudo completar.')->assertDontSee('private-provider-response');
+    }
+    public function test_activity_and_scheduled_followups_share_the_same_three_message_limit(): void
+    {
+        $delivery=$this->sent(); Http::fake(['openrouter.ai/*'=>Http::response(['choices'=>[['message'=>['content'=>json_encode(['body'=>'Nuestro equipo puede aclarar sus dudas sobre el servicio presupuestado. ¿Desea continuar?'])]]]])]);
+        app(CrmQuoteAutomationService::class)->activity($delivery);
+        app(CrmQuoteAutomationService::class)->process(CrmQuoteAutomationTask::where('kind','activity')->sole()->id);
+        for ($i=0;$i<3;$i++) { Carbon::setTestNow(now()->addDays(15)); $this->artisan('followups:crm-quotes')->assertExitCode(0); }
+        $this->assertSame(3,$delivery->quote->fresh()->profile->followup_count);
+        $this->assertSame('limit_reached',$delivery->quote->fresh()->profile->stop_reason);
+        $this->assertSame(4,$delivery->quote->deliveries()->count());
+    }
+    public function test_the_unified_inbox_renders_the_conversation_channels_and_branded_reply(): void
+    {
+        $this->person->forceFill(['name'=>'María Fernández'])->save(); $this->seller->forceFill(['name'=>'Alejandro Díaz'])->save(); $this->account();
+        $delivery=$this->sent();
+        $this->inbox($delivery,'Buenos días. Me gustaría entender mejor qué incluye la primera fase y cómo podemos avanzar.');
+        $this->ai('help','Respetada María,'."\n\n".'La primera fase corresponde a la defensa administrativa de su solicitud. Nuestro equipo puede aclarar el alcance de la propuesta y acompañarle en el siguiente paso.'."\n\n".'Puede revisar su presupuesto o responder a este correo con sus dudas.');
+        app(CrmQuoteAutomationService::class)->process(CrmQuoteAutomationTask::where('kind','reply')->sole()->id);
+        foreach (['whatsapp','instagram','facebook','telegram'] as $platform) {
+            $source=BrightbeanMessage::create(['workspace_id'=>(string)Str::uuid(),'external_id'=>(string)Str::uuid(),'conversation_id'=>(string)Str::uuid(),
+                'contact_id'=>(string)Str::uuid(),'connection_id'=>(string)Str::uuid(),'platform'=>$platform,'direction'=>'in','status'=>'received','internal'=>false,
+                'text'=>'Gracias por la información.','body'=>[],'contact'=>['email'=>$this->person->email],'source_created_at'=>now(),'source_updated_at'=>now()]);
+            app(CommunicationService::class)->syncBrightbean($source);
+        }
+        $thread=CommunicationThread::where('channel','email')->sole();
+        $response=$this->actingAs($this->seller)->get(route('communications.index',['thread'=>$thread->id]))->assertOk()
+            ->assertSee('María Fernández')->assertSee('Respuesta con IA')->assertSee('Instagram')->assertSee('WhatsApp')->assertSee('Facebook')->assertSee('Telegram');
+        $this->get(route('communications.index',['nuevo'=>1]))->assertOk()->assertSee('La conversación comienza aquí');
+        if ($capture=getenv('SEFAR_COMMS_CAPTURE_DIR')) {
+            if (!is_dir($capture)) mkdir($capture,0777,true);
+            $local=function ($html) {
+                $html=preg_replace('~<script\b[^>]*>.*?</script>~is','',$html);
+                return preg_replace_callback('~((?:src|href)=["\'])https?://[^/"\']+/(css|js|vendor|img|images|fonts)/([^"\']*)(["\'])~',
+                    fn ($m)=>$m[1].'file:///'.str_replace('\\','/',public_path($m[2].'/'.explode('?',$m[3])[0])).$m[4],$html);
+            };
+            file_put_contents($capture.'/inbox.html',$local($response->getContent()));
+            file_put_contents($capture.'/email.html',$local($this->messages()->last()->getOriginalMessage()->getHtmlBody()));
+        }
+    }
+}
