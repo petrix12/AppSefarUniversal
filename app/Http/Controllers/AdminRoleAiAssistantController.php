@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\RoleAiAssistant;
 use App\Models\RoleAiKnowledgeEntry;
+use App\Models\OrganizationPosition;
 use App\Models\User;
 use App\Services\RoleAiAssistantService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class AdminRoleAiAssistantController extends Controller
 {
@@ -59,9 +61,54 @@ class AdminRoleAiAssistantController extends Controller
                 ->get(['id', 'name', 'email'])
             : collect();
 
+        $positionsByUser = collect();
+        if (Schema::hasTable('organization_positions') && $accessUsers->isNotEmpty()) {
+            $positions = OrganizationPosition::query()
+                ->whereIn('user_id', $accessUsers->modelKeys())
+                ->with([
+                    'manager:id,title,employee_name',
+                    'secondaryManager:id,title,employee_name',
+                ]);
+
+            if (Schema::hasColumn('organization_positions', 'is_vacant')) {
+                $positions->where('is_vacant', false);
+            }
+
+            $positionsByUser = $positions->get([
+                'id', 'user_id', 'title', 'department', 'employee_name',
+                'reports_to_id', 'secondary_reports_to_id',
+            ])->keyBy('user_id');
+        }
+
+        $accessUsers->each(fn (User $user) => $user->setAttribute(
+            'organization_position',
+            $positionsByUser->get($user->id),
+        ));
+
         $defaultModel = app(\App\Services\AiProcessSettingsService::class)->get('role_assistants')['model'];
 
         return view('admin.role_ai_assistants.show', compact('assistant', 'knowledgeEntries', 'accessUsers', 'defaultModel'));
+    }
+
+    public function storeKnowledge(Request $request, RoleAiAssistant $assistant)
+    {
+        $assistant->loadMissing('role');
+        abort_if($assistant->role?->name === 'Cliente', 404);
+
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:160'],
+            'content' => ['required', 'string', 'min:10', 'max:12000'],
+        ]);
+
+        $assistant->knowledgeEntries()->create([
+            'user_id' => $request->user()->id,
+            'title' => $data['title'],
+            'content' => $data['content'],
+            'status' => 'active',
+            'metadata' => ['source' => 'admin_training'],
+        ]);
+
+        return back()->with('success', 'Contexto agregado al asistente de este rol.');
     }
 
     public function update(Request $request, RoleAiAssistant $assistant)

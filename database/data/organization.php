@@ -15,7 +15,7 @@ return [
     ['contabilidad', 'Auxiliar Contable', 'Jairo Lengua', 'Administración', 'administracion'],
     ['talento', 'Auxiliar de Talento y Proveedores y Asistencia Documental', 'María Fernanda Ahumada', 'Administración', 'administracion'],
     ['mensajeria', 'Mensajero', 'Alex Gutiérrez', 'Administración', 'talento'],
-    ['community-gabriela', 'Community Manager', 'Gabriela Romero', 'Comunicaciones', 'comunicaciones'],
+    ['community-gabriela', 'Community Manager', '', 'Comunicaciones', 'comunicaciones'],
     ['community-diego', 'Community Manager', 'Diego Batista', 'Comunicaciones', 'comunicaciones'],
     ['diseno', 'Diseñadora Gráfica', 'Gabriela Yegres', 'Comunicaciones', 'comunicaciones'],
     ['operaciones', 'Asistente de Operaciones Varias', 'José Daniel Quintero', 'Sistemas', 'sistemas'],

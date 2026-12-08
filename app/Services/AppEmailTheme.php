@@ -4,7 +4,7 @@ namespace App\Services;
 
 class AppEmailTheme
 {
-    public function colors(): array
+    public function colors(?array $branding = null): array
     {
         $defaults = ['primary' => '#093143', 'primary-dark' => '#001b27', 'primary-soft' => '#e8f2f5',
             'accent' => '#a17f48', 'accent-light' => '#dbba72', 'surface' => '#ffffff', 'page' => '#f4f7f9',
@@ -13,15 +13,40 @@ class AppEmailTheme
         $css = is_file($path) ? file_get_contents($path, false, null, 0, 8192) : '';
         if (preg_match('/:root\s*\{([^}]+)\}/', $css, $root)) {
             foreach ($defaults as $key => &$value) {
-                if (preg_match('/--sefar-'.preg_quote($key, '/').'\s*:\s*([^;]+);/', $root[1], $match)) $value = trim($match[1]);
+                if (preg_match('/--sefar-'.preg_quote($key, '/').'\s*:\s*([^;]+);/', $root[1], $match)) {
+                    $value = trim($match[1]);
+                }
+            }
+            unset($value);
+        }
+
+        $shouldOverride = $branding !== null;
+        if ($branding === null) {
+            $branding = app(AppEmailBranding::class)->saved();
+            $shouldOverride = $branding !== null;
+        }
+        if ($shouldOverride) {
+            $cssDefaults = $defaults;
+            foreach (['primary', 'accent', 'page'] as $key) {
+                if (isset($branding[$key]) && preg_match('/\A#[0-9a-fA-F]{6}\z/', $branding[$key])) {
+                    $defaults[$key] = $branding[$key];
+                }
+            }
+            if ($defaults['accent'] !== $cssDefaults['accent']) {
+                $defaults['accent-light'] = $branding['accent'];
+            }
+            if ($defaults['primary'] !== $cssDefaults['primary']) {
+                $defaults['text'] = $defaults['primary'];
             }
         }
+
         return $defaults;
     }
 
-    public function css(): string
+    public function css(?array $branding = null): string
     {
-        $c = $this->colors();
+        $c = $this->colors($branding);
+
         return ".sefar-email-content,.sefar-email-content *{box-sizing:border-box;}"
             .".sefar-email-content{font-family:{$c['font-family']};font-size:16px;line-height:1.65;color:{$c['text']};}"
             .".sefar-email-content h1,.sefar-email-content h2,.sefar-email-content h3{color:{$c['primary']};line-height:1.3;margin:0 0 16px;font-weight:800;}"

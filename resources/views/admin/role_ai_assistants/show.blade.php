@@ -68,6 +68,33 @@
                 </form>
             </div>
 
+            <div class="card card-outline card-primary">
+                <div class="card-header">
+                    <strong>Añadir contexto validado</strong>
+                </div>
+                <form action="{{ route('admin.role-ai-assistants.knowledge.store', $assistant) }}" method="POST">
+                    @csrf
+                    <div class="card-body">
+                        <p class="small text-muted">El contenido guardado quedará activo para este rol y todas las personas con acceso. Añade solo información validada para el equipo.</p>
+                        <div class="form-group">
+                            <label for="knowledge-title">Título del contexto</label>
+                            <input id="knowledge-title" name="title" maxlength="160" value="{{ old('title') }}" class="form-control @error('title') is-invalid @enderror" required>
+                            @error('title')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        </div>
+                        <div class="form-group mb-0">
+                            <label for="knowledge-content">Contenido del contexto</label>
+                            <textarea id="knowledge-content" name="content" rows="7" maxlength="12000" class="form-control @error('content') is-invalid @enderror" required>{{ old('content') }}</textarea>
+                            @error('content')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        </div>
+                    </div>
+                    <div class="card-footer text-right">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-save"></i> Guardar contexto para este rol
+                        </button>
+                    </div>
+                </form>
+            </div>
+
             <div class="card">
                 <div class="card-header">
                     <strong>Personas con acceso</strong>
@@ -79,6 +106,7 @@
                             <tr>
                                 <th>Nombre</th>
                                 <th>Email</th>
+                                <th>Cargo y área</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -86,10 +114,19 @@
                                 <tr>
                                     <td>{{ $user->name }}</td>
                                     <td>{{ $user->email }}</td>
+                                    <td>
+                                        @if($user->organization_position)
+                                            <strong>{{ $user->organization_position->title }}</strong><br>
+                                            <small class="text-muted">{{ $user->organization_position->department }}</small><br>
+                                            <a href="{{ route('organization.show', $user->organization_position) }}" class="small">Ver organigrama</a>
+                                        @else
+                                            <span class="text-muted">Sin vincular al organigrama</span>
+                                        @endif
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="2" class="text-center text-muted">No hay usuarios internos con este rol.</td>
+                                    <td colspan="3" class="text-center text-muted">No hay usuarios internos con este rol.</td>
                                 </tr>
                             @endforelse
                         </tbody>

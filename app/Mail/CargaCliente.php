@@ -2,13 +2,10 @@
 
 namespace App\Mail;
 
-use App\Models\Agcliente;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Auth;
 
 class CargaCliente extends Mailable
 {
@@ -33,9 +30,10 @@ class CargaCliente extends Mailable
      */
     public function build()
     {
-        $passport = Auth::user()->passport;
-        $agclientes = Agcliente::where('IDCliente','LIKE',"%$passport%")->get();
-        return $this->view('mail.carga-cliente', compact('agclientes'))
+        // This confirmation has no validated missing-field report. Supply the
+        // optional view input explicitly and render from the recipient passed
+        // to the mailable, even when no authenticated web session is available.
+        return $this->view('mail.carga-cliente', ['no_cargadas' => ''])
             ->subject('GRACIAS ' . strtoupper($this->user->name) . ' POR ACTUALIZAR SU ÁRBOL GENEALÓGICO');
     }
 }

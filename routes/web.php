@@ -131,8 +131,16 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/', [AdminRoleAiAssistantController::class, 'index'])->name('index');
             Route::get('/{assistant}', [AdminRoleAiAssistantController::class, 'show'])->name('show');
             Route::put('/{assistant}', [AdminRoleAiAssistantController::class, 'update'])->name('update');
+            Route::post('/{assistant}/knowledge', [AdminRoleAiAssistantController::class, 'storeKnowledge'])->middleware('can:notCliente')->name('knowledge.store');
             Route::patch('/{assistant}/knowledge/{knowledgeEntry}/archive', [AdminRoleAiAssistantController::class, 'archiveKnowledge'])->name('knowledge.archive');
             Route::patch('/{assistant}/knowledge/{knowledgeEntry}/restore', [AdminRoleAiAssistantController::class, 'restoreKnowledge'])->name('knowledge.restore');
+        });
+
+    Route::middleware(['auth', 'can:administrador', 'can:notCliente'])
+        ->prefix('admin/email-branding')->name('admin.email-branding.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\AdminEmailBrandingController::class, 'edit'])->name('edit');
+            Route::put('/', [\App\Http\Controllers\AdminEmailBrandingController::class, 'update'])->name('update');
+            Route::post('/preview', [\App\Http\Controllers\AdminEmailBrandingController::class, 'preview'])->name('preview');
         });
 
     Route::middleware(['auth', 'can:integrations.manage'])

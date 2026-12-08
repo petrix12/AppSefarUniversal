@@ -8,9 +8,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class OrganizationPosition extends Model
 {
     protected $fillable = [
-        'title', 'employee_name', 'department', 'user_id',
+        'title', 'employee_name', 'department', 'user_id', 'is_vacant',
         'hubspot_employee_id', 'monday_employee_id', 'teamleader_employee_id',
     ];
+
+    protected $casts = ['is_vacant' => 'boolean'];
 
     public function user(): BelongsTo
     {

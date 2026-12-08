@@ -6,6 +6,7 @@ use App\Models\MarketingContact;
 use App\Models\MarketingContactSource;
 use App\Models\MarketingList;
 use App\Models\MarketingListMember;
+use App\Models\Lead;
 use App\Models\TlContact;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -15,7 +16,7 @@ use Illuminate\Support\Str;
 
 class MarketingAudienceImporter
 {
-    public function __construct(private readonly HubspotService $hubspot)
+    public function __construct(private readonly ?HubspotService $hubspot = null)
     {
     }
 
@@ -23,6 +24,7 @@ class MarketingAudienceImporter
     {
         $records = match ($source) {
             'app' => $this->fromApp($config),
+            'leads' => $this->fromLeads($config),
             'teamleader' => $this->fromTeamleader($config),
             'hubspot' => $this->fromHubspot($config),
             'csv' => $this->fromCsv($file),
@@ -30,14 +32,20 @@ class MarketingAudienceImporter
         };
 
         return DB::transaction(function () use ($list, $source, $config, $records): int {
+            $hadMembers = $list->members()->exists();
             $list->members()->delete();
             $imported = 0;
+            $seenEmails = [];
 
             foreach ($records as $record) {
                 $email = strtolower(trim((string) ($record['email'] ?? '')));
                 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
                     continue;
                 }
+                if (isset($seenEmails[$email])) {
+                    continue;
+                }
+                $seenEmails[$email] = true;
 
                 $contact = MarketingContact::firstOrCreate(['email' => $email]);
                 $changes = array_filter([
@@ -62,7 +70,11 @@ class MarketingAudienceImporter
                     'marketing_list_id' => $list->id,
                     'marketing_contact_id' => $contact->id,
                 ], ['source_data' => $record['source_data'] ?? []]);
-                $imported++;
+                $imported = count($seenEmails);
+            }
+
+            if ($imported === 0 && $hadMembers) {
+                throw new \RuntimeException('La importación no encontró contactos válidos; se conservó la audiencia actual.');
             }
 
             $list->update([
@@ -73,6 +85,51 @@ class MarketingAudienceImporter
 
             return $imported;
         });
+    }
+
+    private function fromLeads(array $config): iterable
+    {
+        $userMorphType = (new User())->getMorphClass();
+        $query = Lead::query()
+            ->whereNotNull('email')->where('email', '!=', '')
+            ->whereNotExists(function ($users) use ($userMorphType) {
+                $users->selectRaw('1')->from('users')
+                    ->whereRaw('LOWER(users.email) = LOWER(leads.email)')
+                    ->whereNotNull('users.email')
+                    ->whereNotExists(function ($clientRoles) use ($userMorphType) {
+                        $clientRoles->selectRaw('1')->from('model_has_roles')
+                            ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+                            ->whereColumn('model_has_roles.model_id', 'users.id')
+                            ->where('model_has_roles.model_type', $userMorphType)
+                            ->where('roles.name', 'Cliente');
+                    });
+            });
+
+        $status = $config['lead_estado'] ?? Lead::STATUS_OPEN;
+        if ($status !== '') {
+            $query->where('estado', $status);
+        }
+        if (($config['lead_etapa'] ?? '') !== '') {
+            $query->where('etapa', $config['lead_etapa']);
+        }
+        if (($config['lead_origen'] ?? '') !== '') {
+            $query->where('origen', $config['lead_origen']);
+        }
+        if (($config['lead_responsable'] ?? '') === 'unassigned') {
+            $query->whereNull('user_id');
+        } elseif (($config['lead_responsable'] ?? '') !== '') {
+            $query->where('user_id', $config['lead_responsable']);
+        }
+
+        return $query->orderBy('id')->cursor()->map(fn (Lead $lead) => [
+            'email' => $lead->email,
+            'first_name' => Str::before($lead->nombre, ' '),
+            'last_name' => Str::after($lead->nombre, ' '),
+            'phone' => $lead->telefono,
+            'attributes' => ['lead_id' => $lead->id, 'hubspot_id' => $lead->hubspot_id],
+            'source_id' => $lead->id,
+            'source_data' => ['lead_id' => $lead->id, 'hubspot_id' => $lead->hubspot_id],
+        ]);
     }
 
     private function fromApp(array $config): iterable
@@ -134,7 +191,10 @@ class MarketingAudienceImporter
             throw new \InvalidArgumentException('Indica el ID de la lista de HubSpot.');
         }
 
-        return collect($this->hubspot->getMarketingListMembers($listId))->map(fn (array $contact) => [
+        // Local audiences must work without a HubSpot connection.
+        $hubspot = $this->hubspot ?? app(HubspotService::class);
+
+        return collect($hubspot->getMarketingListMembers($listId))->map(fn (array $contact) => [
             'email' => data_get($contact, 'properties.email'),
             'first_name' => data_get($contact, 'properties.firstname'),
             'last_name' => data_get($contact, 'properties.lastname'),

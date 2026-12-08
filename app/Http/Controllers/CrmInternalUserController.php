@@ -63,7 +63,7 @@ class CrmInternalUserController extends Controller
             $user->syncRoles($data['roles']);
             if ($position) {
                 $position->update([
-                    'user_id' => $user->id, 'employee_name' => $user->name,
+                    'user_id' => $user->id, 'employee_name' => $user->name, 'is_vacant' => false,
                     'hubspot_employee_id' => null, 'monday_employee_id' => null, 'teamleader_employee_id' => null,
                 ]);
             }

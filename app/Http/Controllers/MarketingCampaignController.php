@@ -6,6 +6,7 @@ use App\Models\MarketingCampaign;
 use App\Models\MarketingCampaignRecipient;
 use App\Models\MarketingList;
 use App\Models\MarketingTemplate;
+use App\Models\Lead;
 use App\Models\User;
 use App\Services\MarketingAudienceImporter;
 use App\Services\MarketingCampaignDispatcher;
@@ -14,6 +15,7 @@ use App\Services\MarketingSesSender;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class MarketingCampaignController extends Controller
 {
@@ -173,7 +175,8 @@ class MarketingCampaignController extends Controller
     public function lists()
     {
         $lists = MarketingList::withCount('members')->latest()->paginate(20);
-        return view('marketing.lists', compact('lists'));
+        $leadOwners = User::internalUsers()->orderBy('name')->get(['id', 'name', 'nombres', 'apellidos']);
+        return view('marketing.lists', compact('lists', 'leadOwners'));
     }
 
     public function importList(Request $request, MarketingAudienceImporter $importer)
@@ -181,12 +184,20 @@ class MarketingCampaignController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'source' => ['required', 'in:app,teamleader,hubspot,csv'],
+            'source' => ['required', 'in:app,teamleader,hubspot,csv,leads'],
             'app_segment' => ['nullable', 'in:all,clients,verified'],
             'teamleader_tags' => ['nullable', 'string', 'max:500'],
             'hubspot_list_id' => ['nullable', 'string', 'max:50'],
             'csv_file' => ['nullable', 'file', 'mimes:csv,txt', 'max:20480'],
+            'lead_estado' => ['nullable', Rule::in([Lead::STATUS_OPEN, Lead::STATUS_CONVERTED, Lead::STATUS_LOST])],
+            'lead_etapa' => ['nullable', Rule::in(array_keys(Lead::STAGES))],
+            'lead_origen' => ['nullable', 'string', 'max:120'],
+            'lead_responsable' => ['nullable', 'string', 'max:20'],
         ]);
+        if (($data['lead_responsable'] ?? '') !== '' && $data['lead_responsable'] !== 'unassigned'
+            && ! User::internalUsers()->whereKey($data['lead_responsable'])->exists()) {
+            return back()->withInput()->withErrors(['lead_responsable' => 'Selecciona un responsable interno válido.']);
+        }
         if ($data['source'] === 'csv' && !$request->hasFile('csv_file')) {
             return back()->withInput()->with('error', 'Selecciona un CSV para importar.');
         }
@@ -203,6 +214,10 @@ class MarketingCampaignController extends Controller
                 'app_segment' => $data['app_segment'] ?? 'all',
                 'teamleader_tags' => $data['teamleader_tags'] ?? '',
                 'hubspot_list_id' => $data['hubspot_list_id'] ?? '',
+                'lead_estado' => $data['lead_estado'] ?? Lead::STATUS_OPEN,
+                'lead_etapa' => $data['lead_etapa'] ?? '',
+                'lead_origen' => $data['lead_origen'] ?? '',
+                'lead_responsable' => $data['lead_responsable'] ?? '',
             ], $request->file('csv_file'));
             return redirect()->route('marketing.lists.index')->with('success', "Lista creada con {$imported} contactos válidos.");
         } catch (\Throwable $exception) {

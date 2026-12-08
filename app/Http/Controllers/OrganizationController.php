@@ -20,7 +20,9 @@ class OrganizationController extends Controller
         return view('organization.index', [
             'positions' => $positions,
             'children' => $positions->groupBy(fn ($position) => $position->reports_to_id ?? 'root'),
-            'linkedCount' => $positions->filter(fn ($position) => $position->user?->isInternalUser())->count(),
+            'linkedCount' => $positions->filter(fn ($position) => ! $position->is_vacant && $position->user?->isInternalUser())->count(),
+            'occupiedCount' => $positions->where('is_vacant', false)->count(),
+            'vacancyCount' => $positions->where('is_vacant', true)->count(),
         ]);
     }
 
@@ -29,7 +31,7 @@ class OrganizationController extends Controller
         $data = $request->validate(['days' => ['sometimes', Rule::in([7, 30, 90])]]);
         $position->load(['user', 'manager', 'secondaryManager']);
         $days = (int) ($data['days'] ?? 30);
-        $account = $position->user?->isInternalUser() ? $position->user : null;
+        $account = ! $position->is_vacant && $position->user?->isInternalUser() ? $position->user : null;
 
         return view('organization.show', [
             'position' => $position, 'account' => $account, 'days' => $days,
@@ -43,6 +45,7 @@ class OrganizationController extends Controller
 
     public function update(Request $request, OrganizationPosition $position)
     {
+        $vacant = $request->boolean('is_vacant', $position->is_vacant);
         foreach (['hubspot_employee_id', 'monday_employee_id', 'teamleader_employee_id'] as $field) {
             if ($request->has($field) && is_string($request->input($field))) {
                 $request->merge([$field => strtolower(trim($request->input($field)))]);
@@ -50,7 +53,8 @@ class OrganizationController extends Controller
         }
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-            'employee_name' => ['required', 'string', 'max:255'],
+            'employee_name' => [Rule::requiredIf(! $vacant), 'nullable', 'string', 'max:255'],
+            'is_vacant' => ['sometimes', 'boolean'],
             'department' => ['required', 'string', 'max:255'],
             'user_id' => ['nullable', 'integer', 'exists:users,id', Rule::unique('organization_positions', 'user_id')->ignore($position->id)],
             'hubspot_employee_id' => ['nullable', 'string', 'max:64', 'regex:/^[1-9][0-9]*$/', Rule::unique('organization_positions', 'hubspot_employee_id')->ignore($position->id)],
@@ -61,6 +65,14 @@ class OrganizationController extends Controller
             throw ValidationException::withMessages(['user_id' => 'Selecciona una cuenta interna; los clientes no pueden ocupar cargos del equipo.']);
         }
         $data['user_id'] = $data['user_id'] ?? null;
+        $data['is_vacant'] = $vacant;
+        if ($vacant) {
+            $data['employee_name'] = '';
+            $data['user_id'] = null;
+            $data['hubspot_employee_id'] = null;
+            $data['monday_employee_id'] = null;
+            $data['teamleader_employee_id'] = null;
+        }
         // A change of app identity must not inherit another person's remote IDs.
         if ((string) $position->user_id !== (string) $data['user_id']) {
             $data['hubspot_employee_id'] = null;

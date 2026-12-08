@@ -44,6 +44,7 @@ class OrganizationTest extends TestCase
         Role::findOrCreate('Empleado');
         Role::findOrCreate('Cliente');
         (require database_path('migrations/2026_12_07_100000_create_organization_positions_table.php'))->up();
+        (require database_path('migrations/2026_12_07_110000_add_vacancies_to_organization_positions.php'))->up();
     }
 
     private function user(string $role = 'Administrador', bool $superadmin = false): User
@@ -85,7 +86,7 @@ class OrganizationTest extends TestCase
     public function test_admin_can_render_chart_and_pending_employee_profile(): void
     {
         $this->actingAs($this->user());
-        $this->get(route('organization.index'))->assertOk()->assertSee('38 pendientes de vincular')->assertSee('Contralor General');
+        $this->get(route('organization.index'))->assertOk()->assertSee('37 pendientes de vincular')->assertSee('1 cargo vacante')->assertSee('Contralor General')->assertDontSee('Gabriela Romero');
         $this->get(route('organization.show', $this->position()))->assertOk()->assertSee('Esta persona necesita una cuenta interna');
     }
 
@@ -166,6 +167,49 @@ class OrganizationTest extends TestCase
     {
         $this->actingAs($this->user());
         $this->post(route('crm.internal-users.store'), [])->assertForbidden();
+    }
+
+    public function test_vacancy_has_no_employee_indicators_and_can_be_filled_with_an_existing_account(): void
+    {
+        $this->actingAs($this->user());
+        $position = $this->position('community-gabriela');
+        $this->assertTrue($position->is_vacant);
+        $this->assertSame('', $position->employee_name);
+        $this->get(route('organization.show', $position))->assertOk()->assertSee('Este cargo está vacante')->assertDontSee('Ingresos a la app');
+        $employee = $this->user('Empleado');
+        $this->patch(route('organization.update', $position), $this->payload($position, [
+            'is_vacant' => 0, 'employee_name' => 'Nueva persona', 'user_id' => $employee->id,
+        ]))->assertRedirect();
+        $this->assertFalse($position->fresh()->is_vacant);
+        $this->assertEquals($employee->id, $position->fresh()->user_id);
+    }
+
+    public function test_marking_vacancy_unlinks_previous_account_and_sources_but_preserves_user(): void
+    {
+        $this->actingAs($this->user());
+        $position = $this->position('sistemas');
+        $employee = $this->user('Empleado');
+        $position->update(['user_id' => $employee->id, 'hubspot_employee_id' => '88', 'monday_employee_id' => '99']);
+        $this->patch(route('organization.update', $position), $this->payload($position, ['is_vacant' => 1]))->assertRedirect();
+        $this->assertTrue($position->fresh()->is_vacant);
+        $this->assertSame('', $position->fresh()->employee_name);
+        $this->assertNull($position->fresh()->user_id);
+        $this->assertNull($position->fresh()->hubspot_employee_id);
+        $this->assertNull($position->fresh()->monday_employee_id);
+        $this->assertDatabaseHas('users', ['id' => $employee->id]);
+    }
+
+    public function test_vacancy_migration_removes_gabriela_from_existing_roster_without_deleting_account(): void
+    {
+        $migration = require database_path('migrations/2026_12_07_110000_add_vacancies_to_organization_positions.php');
+        $migration->down();
+        $employee = $this->user('Empleado');
+        DB::table('organization_positions')->where('key', 'community-gabriela')->update(['employee_name' => 'Gabriela Romero', 'user_id' => $employee->id]);
+        $migration->up();
+        $position = $this->position('community-gabriela');
+        $this->assertTrue($position->is_vacant);
+        $this->assertNull($position->user_id);
+        $this->assertDatabaseHas('users', ['id' => $employee->id]);
     }
 
     public function test_period_is_validated_and_account_deletion_marks_position_pending(): void

@@ -249,6 +249,31 @@ return [
             'submenu' => [
                 ['text' => 'Leads CRM', 'icon' => 'fa-fw fas fa-user-plus', 'icon_color' => 'white', 'route' => 'crm.leads.index', 'can' => 'administrador', 'data' => ['search' => 'crm leads prospectos contactos']],
                 ['text' => 'Actividades CRM', 'icon' => 'fa-fw fas fa-history', 'icon_color' => 'white', 'route' => 'crm.activities.index', 'can' => 'administrador', 'data' => ['search' => 'crm actividades llamadas correos whatsapp reuniones']],
+                [
+                    'text' => 'Material de apoyo para ventas',
+                    'icon' => 'fas fa-fw fa-book-open',
+                    'can' => ['docs.view', 'docs.upload'],
+                    'submenu' => [
+                        ['text' => 'Consultar biblioteca', 'route' => 'docs.index', 'icon' => 'fas fa-fw fa-book', 'can' => 'docs.view'],
+                        ['text' => 'Administrar material', 'route' => 'docs.admin', 'icon' => 'fas fa-fw fa-file-upload', 'can' => 'docs.upload'],
+                    ],
+                ],
+                [
+                    'text' => 'Email marketing',
+                    'icon' => 'fa-fw fas fa-paper-plane',
+                    'icon_color' => 'white',
+                    'can' => 'administrador',
+                    'submenu' => [
+                        ['text' => 'Panel de campañas', 'route' => 'marketing.dashboard', 'icon' => 'fas fa-fw fa-chart-line'],
+                        ['text' => 'Nueva campaña', 'route' => 'marketing.campaigns.create', 'icon' => 'fas fa-fw fa-plus'],
+                        ['text' => 'Listas y segmentos', 'route' => 'marketing.lists.index', 'icon' => 'fas fa-fw fa-users'],
+                        ['text' => 'Plantillas de campañas', 'route' => 'marketing.templates.index', 'icon' => 'fas fa-fw fa-palette'],
+                        ['text' => 'Correos por estatus del COS', 'route' => 'cos-notifications.templates.index', 'icon' => 'fas fa-fw fa-envelope-open-text'],
+                        ['text' => 'Historial de avisos del COS', 'route' => 'cos-notifications.history', 'icon' => 'fas fa-fw fa-history'],
+                        ['text' => 'Diseño de correos de la App', 'route' => 'admin.email-branding.edit', 'icon' => 'fas fa-fw fa-paint-brush'],
+                        ['text' => 'Configurar Amazon SES', 'route' => 'marketing.setup', 'icon' => 'fas fa-fw fa-cog'],
+                    ],
+                ],
                 ['text' => 'Ventas pendientes', 'icon' => 'fa-fw fas fa-list', 'icon_color' => 'white', 'url' => 'crud/lists', 'can' => 'notCliente'],
                 [
                     'text' => 'Presupuestos',
@@ -349,21 +374,6 @@ return [
                     ],
                 ],
                 ['text' => 'Banca Online 2026', 'icon' => 'fa-fw fas fa-university', 'icon_color' => 'white', 'can' => 'administrador', 'url' => 'admin/banca-online-2026'],
-                [
-                    'text' => 'Email marketing',
-                    'icon' => 'fa-fw fas fa-paper-plane',
-                    'icon_color' => 'white',
-                    'can' => 'administrador',
-                    'submenu' => [
-                        ['text' => 'Panel de campañas', 'route' => 'marketing.dashboard', 'icon' => 'fas fa-fw fa-chart-line'],
-                        ['text' => 'Nueva campaña', 'route' => 'marketing.campaigns.create', 'icon' => 'fas fa-fw fa-plus'],
-                        ['text' => 'Listas y segmentos', 'route' => 'marketing.lists.index', 'icon' => 'fas fa-fw fa-users'],
-                        ['text' => 'Plantillas', 'route' => 'marketing.templates.index', 'icon' => 'fas fa-fw fa-palette'],
-                        ['text' => 'Correos por estatus del COS', 'route' => 'cos-notifications.templates.index', 'icon' => 'fas fa-fw fa-envelope-open-text'],
-                        ['text' => 'Historial de avisos del COS', 'route' => 'cos-notifications.history', 'icon' => 'fas fa-fw fa-history'],
-                        ['text' => 'Configurar Amazon SES', 'route' => 'marketing.setup', 'icon' => 'fas fa-fw fa-cog'],
-                    ],
-                ],
                 ['text' => 'Noticias', 'icon' => 'fa-fw fas fa-newspaper', 'icon_color' => 'white', 'url' => 'news/admin', 'can' => 'news.admin'],
             ],
         ],
@@ -388,7 +398,6 @@ return [
                 ['text' => 'Importar y exportar GEDCOM', 'icon' => 'fa-fw fas fa-file-import', 'icon_color' => 'white', 'route' => 'gedcomexport', 'can' => ['administrador']],
                 ['text' => 'Registros Onidex', 'icon' => 'fa-fw fas fa-id-card', 'icon_color' => 'white', 'route' => 'consultas.onidex.index', 'can' => 'consultas.onidex.index'],
                 ['text' => 'Documentos de consulta', 'icon' => 'fa-fw fas fa-file', 'icon_color' => 'white', 'url' => 'docs', 'can' => 'verdocs.index'],
-                ['text' => 'Material para vendedores', 'icon' => 'fa-fw fas fa-file-upload', 'icon_color' => 'white', 'url' => 'admin/docs', 'can' => 'docs.upload'],
                 [
                     'text' => 'Archivo documental',
                     'icon' => 'fa-fw fas fa-file-import',

@@ -9,8 +9,8 @@
 
 @section('content')
     <div class="organization-summary d-flex justify-content-between align-items-center flex-wrap mb-3">
-        <div><strong>{{ $linkedCount }} de {{ $positions->count() }}</strong> empleados con cuenta vinculada
-            <span class="d-block text-muted small">{{ $positions->count() - $linkedCount }} pendientes de vincular. Selecciona un cargo para ver sus indicadores o completar su cuenta.</span>
+        <div><strong>{{ $linkedCount }} de {{ $occupiedCount }}</strong> empleados con cuenta vinculada · {{ $vacancyCount }} {{ $vacancyCount === 1 ? 'cargo vacante' : 'cargos vacantes' }}
+            <span class="d-block text-muted small">{{ $occupiedCount - $linkedCount }} pendientes de vincular. Selecciona un cargo para ver sus indicadores o completar su cuenta.</span>
         </div>
         @can('superadmin')
             <a href="{{ route('crm.internal-users.index') }}" class="btn btn-outline-secondary mt-2">Usuarios internos</a>

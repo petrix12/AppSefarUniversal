@@ -155,7 +155,9 @@ class DeployController extends Controller
     private function runArtisanCommand(string $command): array
     {
         try {
-            $exitCode = Artisan::call($command);
+            // This method is reached only through the authenticated, locked deploy.
+            // Production migrations must not stop at an interactive prompt.
+            $exitCode = Artisan::call($command, $command === 'migrate' ? ['--force' => true] : []);
 
             return [$exitCode, trim(Artisan::output())];
         } catch (\Throwable $exception) {
