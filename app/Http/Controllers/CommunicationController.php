@@ -1,0 +1,113 @@
+<?php
+namespace App\Http\Controllers;
+use App\Models\{CommunicationThread,CommunicationMessage,CommunicationMailAccount,User,Lead,CrmQuote};
+use App\Services\{CommunicationAccess,CommunicationService};
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class CommunicationController extends Controller
+{
+    public function __construct(private CommunicationAccess $access,private CommunicationService $communications) {}
+    private function contact(Request $request,string $kind,int $id)
+    {
+        if ($kind==='client') {
+            $q=User::whereKey($id)->whereHas('roles',fn ($r)=>$r->where('name','Cliente'));
+            if (!$this->access->administrator($request->user())) $q->where('owner_id',$request->user()->id);
+        } else {
+            $q=Lead::whereKey($id);
+            if (!$this->access->administrator($request->user())) $q->where('user_id',$request->user()->id);
+        }
+        return $q->firstOrFail();
+    }
+    public function contacts(Request $request)
+    {
+        $q=$request->validate(['q'=>'required|string|min:2|max:100'])['q']; $term='%'.addcslashes($q,'%_\\').'%';
+        $users=User::whereHas('roles',fn ($r)=>$r->where('name','Cliente'))->where(fn ($u)=>$u->where('name','like',$term)->orWhere('email','like',$term));
+        $leads=Lead::where(fn ($u)=>$u->where('nombre','like',$term)->orWhere('email','like',$term));
+        if (!$this->access->administrator($request->user())) { $users->where('owner_id',$request->user()->id); $leads->where('user_id',$request->user()->id); }
+        $data=$users->limit(10)->get(['id','name','email'])->map(fn ($u)=>['id'=>$u->id,'kind'=>'client','name'=>$u->name,'email'=>$u->email])
+            ->concat($leads->limit(10)->get(['id','nombre','email'])->map(fn ($u)=>['id'=>$u->id,'kind'=>'lead','name'=>$u->nombre,'email'=>$u->email]));
+        return response()->json(['data'=>$data->values()])->header('Cache-Control','private, no-store');
+    }
+    public function inbox(Request $request)
+    {
+        abort_unless($this->communications->ready(),503,'Aplica la migración de comunicaciones para abrir la bandeja.');
+        $data=$request->validate(['thread'=>'nullable|integer|min:1','client'=>'nullable|integer|min:1','lead'=>'nullable|integer|min:1',
+            'q'=>'nullable|string|max:100','channel'=>'nullable|in:email,whatsapp,instagram,facebook,telegram','folder'=>'nullable|in:all,replies,unread,negative,review,sent','quote'=>'nullable|integer|min:1','nuevo'=>'nullable|boolean']);
+        $query=$this->access->scope(CommunicationThread::query(),$request->user());
+        if (!empty($data['q'])) $query->where(fn ($q)=>$q->where('contact_name','like','%'.addcslashes($data['q'],'%_\\').'%')->orWhere('contact_email','like','%'.addcslashes($data['q'],'%_\\').'%'));
+        if (!empty($data['channel'])) $query->where('channel',$data['channel']);
+        if (!empty($data['quote'])) $query->whereHas('messages',fn ($m)=>$m->where('quote_id',$data['quote']));
+        $folder=$data['folder']??'all';
+        if ($folder!=='all') $query->whereHas('messages',function ($m) use ($folder) {
+            if ($folder==='sent') $m->where('direction','out');
+            else { $m->where('direction','in')->where('status','!=','deleted');
+                if ($folder==='replies') $m->whereNotNull('quote_id');
+                if ($folder==='unread') $m->whereNull('handled_at');
+                if ($folder==='negative') $m->whereIn('classification',['negative','unsubscribe']);
+                if ($folder==='review') $m->whereNull('handled_at')->where(fn ($c)=>$c->whereNull('classification')->orWhere('classification','unknown')->orWhere('confidence','<',config('communications.ai_min_confidence',85)));
+            }
+        });
+        $threads=$query->with('client:id,name,email,owner_id','lead:id,nombre,email,user_id','latestMessage')->withCount(['messages as pending_count'=>fn ($m)=>$m->where('direction','in')->whereNull('handled_at')->where('status','!=','deleted')->where(fn ($m)=>$m->whereNull('classification')->orWhere('classification','!=','automatic'))])
+            ->orderByDesc('last_message_at')->paginate(25, ['*'], 'threads_page')->withQueryString();
+        $selected=!empty($data['thread'])?$this->access->scope(CommunicationThread::whereKey($data['thread']),$request->user())->with('client','lead')->firstOrFail():null;
+        if ($selected && ((!empty($data['client']) && (int)$selected->client_id!==(int)$data['client']) || (!empty($data['lead']) && (int)$selected->lead_id!==(int)$data['lead']))) abort(422,'La conversación pertenece a otro contacto.');
+        $client=!empty($data['client'])?$this->contact($request,'client',(int)$data['client']):$selected?->client;
+        $lead=!empty($data['lead'])?$this->contact($request,'lead',(int)$data['lead']):$selected?->lead;
+        if (!$selected && !$client && !$lead && empty($data['nuevo'])) $selected=$threads->first();
+        $client??=$selected?->client; $lead??=$selected?->lead;
+        $messages=$selected?$selected->messages()->with('quote:id,quote_number','senderAccount:id,email,display_name','mailLog')->latest('id')->paginate(50,['*'],'messages_page')->withQueryString():null;
+        $channels=($client || $lead)?$this->access->scope(CommunicationThread::query(),$request->user())
+            ->when($client,fn ($t)=>$t->where('client_id',$client->id),fn ($t)=>$t->where('lead_id',$lead?->id))->latest('last_message_at')->get()->unique('channel')->keyBy('channel'):collect();
+        return response()->view('communications.index',compact('threads','selected','messages','client','lead','channels','folder')+[
+            'mailAccount'=>CommunicationMailAccount::where('user_id',$request->user()->id)->first(),'requestId'=>(string)Str::uuid(),'isAdministrator'=>$this->access->administrator($request->user()),
+        ])->header('Cache-Control','private, no-store');
+    }
+    public function send(Request $request)
+    {
+        $data=$request->validate(['request_id'=>'required|uuid','thread_id'=>'nullable|integer|min:1','client_id'=>'nullable|integer|min:1','lead_id'=>'nullable|integer|min:1',
+            'subject'=>'nullable|string|max:180','body'=>'required|string|max:12000','reply_to_message_id'=>'nullable|integer|min:1']);
+        if (!empty($data['thread_id'])) { $thread=CommunicationThread::findOrFail($data['thread_id']); $this->access->thread($request->user(),$thread); }
+        else {
+            abort_unless((!empty($data['client_id']))!==(!empty($data['lead_id'])),422,'Seleccione un representado o solicitante.');
+            $contact=$this->contact($request,!empty($data['client_id'])?'client':'lead',(int)($data['client_id']??$data['lead_id']));
+            $thread=$this->communications->emailThread($contact instanceof User?$contact:null,$contact instanceof Lead?$contact:null);
+        }
+        $account=null;
+        if ($thread->channel==='email') {
+            $account=CommunicationMailAccount::where('user_id',$request->user()->id)->first();
+            if (!$account?->ready()) throw ValidationException::withMessages(['body'=>'Configura y prueba tu correo para enviar desde tu dirección.']);
+            $recipient=$thread->client?->email ?: $thread->lead?->email ?: $thread->contact_email;
+            if (!filter_var($recipient,FILTER_VALIDATE_EMAIL)) throw ValidationException::withMessages(['body'=>'Este contacto necesita un correo válido.']);
+            if ($thread->contact_email!==$recipient) $thread->update(['contact_email'=>$recipient]);
+            if (blank($data['subject']??'')) throw ValidationException::withMessages(['subject'=>'Escribe el asunto del correo.']);
+        }
+        $parent=!empty($data['reply_to_message_id'])?$thread->messages()->whereKey($data['reply_to_message_id'])->where('direction','in')->firstOrFail():null;
+        $body=trim(\App\Support\RepresentedLanguage::label($data['body']));
+        if ($body==='') throw ValidationException::withMessages(['body'=>'Escribe el mensaje.']);
+        if ($thread->channel!=='email' && mb_strlen($body)>4000) throw ValidationException::withMessages(['body'=>'Los mensajes de este canal admiten hasta 4.000 caracteres.']);
+        $message=$this->communications->enqueue($thread,['created_by'=>$request->user()->id,'subject'=>$data['subject']??null,'body'=>$body,
+            'sender_account_id'=>$account?->id,'reply_to_message_id'=>$parent?->id,'quote_id'=>$parent?->quote_id,
+            'headers'=>['in_reply_to'=>$parent?->provider_message_id]],'manual:'.$request->user()->id.':'.$data['request_id']);
+        abort_unless((int)$message->created_by===(int)$request->user()->id && (int)$message->thread_id===(int)$thread->id && $message->body===$body && $message->subject===($data['subject']??null),409,'El envío ya fue utilizado para otro mensaje.');
+        \App\Jobs\SendCommunication::dispatchAfterResponse($message->id);
+        return redirect()->route('communications.index',['thread'=>$thread->id])->with('success','Mensaje en cola. Su estado se actualizará al confirmarlo el proveedor.');
+    }
+    public function handled(Request $request,CommunicationMessage $message)
+    {
+        $this->access->thread($request->user(),$message->thread);
+        abort_unless($message->direction==='in',422);
+        $message->update(['handled_at'=>now(),'handled_by'=>$request->user()->id]);
+        return back()->with('success','Respuesta marcada como atendida.');
+    }
+    public function associate(Request $request,CommunicationThread $thread)
+    {
+        abort_unless($this->access->administrator($request->user()),403);
+        $data=$request->validate(['contact_kind'=>'required|in:client,lead','contact_id'=>'required|integer|min:1']);
+        $contact=$this->contact($request,$data['contact_kind'],(int)$data['contact_id']);
+        $thread->update(['client_id'=>$contact instanceof User?$contact->id:null,'lead_id'=>$contact instanceof Lead?$contact->id:null]);
+        return back()->with('success','Conversación vinculada al representado.');
+    }
+}

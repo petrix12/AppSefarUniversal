@@ -25,9 +25,15 @@ class CrmQuotePublicController extends Controller
 
     private function recordView(Request $request, CrmQuoteDelivery $delivery): void
     {
-        if (!$request->isMethod('HEAD')) {
+        if ($this->trackable($request)) {
             CrmQuoteDelivery::whereKey($delivery->id)->whereNull('viewed_at')->update(['viewed_at' => now()]);
+            app(\App\Services\CrmQuoteAutomationService::class)->activity($delivery);
         }
+    }
+    private function trackable(Request $request): bool
+    {
+        return !$request->isMethod('HEAD') && (!$request->user() || $request->user()->hasRole('Cliente'))
+            && !preg_match('/(?:bot|crawler|scanner|preview|proofpoint|barracuda|mimecast)/i',(string)$request->userAgent());
     }
 
     public function show(Request $request, string $token)
@@ -46,7 +52,8 @@ class CrmQuotePublicController extends Controller
     public function pdf(Request $request, string $token)
     {
         $delivery=$this->delivery($token);
-        if (!$request->isMethod('HEAD')) CrmQuoteDelivery::whereKey($delivery->id)->whereNull('pdf_downloaded_at')->update(['pdf_downloaded_at'=>now()]);
+        if ($this->trackable($request)) CrmQuoteDelivery::whereKey($delivery->id)->whereNull('pdf_downloaded_at')->update(['pdf_downloaded_at'=>now()]);
+        if ($this->trackable($request)) app(\App\Services\CrmQuoteAutomationService::class)->activity($delivery);
         return $this->privateResponse(response(app(\App\Services\CrmQuotePdf::class)->render($delivery->snapshot,route('quotes.public.pay',$token))))
             ->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="'.$delivery->snapshot['number'].'.pdf"');
     }
@@ -54,8 +61,8 @@ class CrmQuotePublicController extends Controller
     {
         $delivery=$this->delivery($token);
         abort_unless($delivery->revision===$delivery->quote->profile->revision,409,'Este presupuesto tiene una versión más reciente. Solicítela a Atención al Representado.');
-        $data=$request->validate(['kind'=>['required',Rule::in(['interested','question','rejected','unsubscribed'])],'message'=>['nullable','string','max:3000']]);
-        $service->response($delivery->quote,$data['kind'],$data['message']??null,$delivery->revision);
+        $data=$request->validate(['kind'=>['required',Rule::in(['interested','question','rejected','unsubscribed'])],'message'=>['nullable','string','max:3000'],'response_key'=>['nullable','uuid']]);
+        $service->response($delivery->quote,$data['kind'],$data['message']??null,$delivery->revision,true,$data['response_key']??null);
         return $this->privateResponse(redirect()->route('quotes.public.show',$token)->with('success','Gracias. Registramos su respuesta y detuvimos los recordatorios.'));
     }
     public function pay(Request $request,string $token,CrmQuoteCheckout $checkout)

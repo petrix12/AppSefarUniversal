@@ -9,10 +9,10 @@ use Illuminate\Validation\ValidationException;
 
 class CrmQuoteDeliveryService
 {
-    public function send(CrmQuote $quote, bool $followup = false): bool
+    public function send(CrmQuote $quote, bool $followup = false, bool $activity = false): bool
     {
         app(CrmQuoteTemplates::class)->profile($quote);
-        $delivery = DB::transaction(function () use ($quote, $followup) {
+        $delivery = DB::transaction(function () use ($quote, $followup, $activity) {
             $row = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
             $profile = $row->profile()->lockForUpdate()->firstOrFail();
             if (in_array($row->status, ['paid','partially_paid','rejected','accepted','expired'], true)) return null;
@@ -21,11 +21,12 @@ class CrmQuoteDeliveryService
             }
             if ($row->isExpired()) return null;
             if (!$row->servicio_id) throw ValidationException::withMessages(['send' => 'Selecciona el servicio antes de enviar.']);
-            if ($profile->delivery_provider === 'ses' && !app(AppMailSettings::class)->sesReady()) {
+            $sellerAccount=app(SellerMailAccountService::class)->forQuote($row);
+            if (!$sellerAccount && $profile->delivery_provider === 'ses' && !app(AppMailSettings::class)->sesReady()) {
                 throw ValidationException::withMessages(['send'=>'Configure Amazon SES de correo de la app antes de enviar este presupuesto.']);
             }
             if ($row->deliveries()->whereIn('status', ['reserved','uncertain'])->exists()) return null;
-            if ($followup && !$this->eligible($row, $profile)) return null;
+            if ($followup && !$this->eligible($row, $profile, $activity)) return null;
             if (!$followup && $row->deliveries()->where('kind','initial')->where('revision',$profile->revision)->where('status','sent')->exists()) {
                 throw ValidationException::withMessages(['send' => 'Esta versión ya fue enviada. Edita el presupuesto para preparar una nueva versión.']);
             }
@@ -41,14 +42,21 @@ class CrmQuoteDeliveryService
             app(ClientRestrictionService::class)->assertEmailDeliverable($snapshot['recipient_email']);
             if ($row->client) app(ClientRestrictionService::class)->assertDeliverable($row->client);
             $token = bin2hex(random_bytes(32));
-            return $row->deliveries()->create(['revision' => $profile->revision, 'kind' => $followup ? 'followup' : 'initial',
+            $automationFields=\Illuminate\Support\Facades\Schema::hasColumn('crm_quote_deliveries','trigger')
+                ? ['trigger'=>$activity?'activity':($followup?'scheduled':'initial'),'sender_account_id'=>$sellerAccount?->id] : [];
+            return $row->deliveries()->create($automationFields+['revision' => $profile->revision, 'kind' => $followup ? 'followup' : 'initial',
                 'sequence' => $followup ? $profile->followup_count + 1 : 0, 'reservation_key' => (string) Str::uuid(),
                 'token_hash' => hash('sha256', $token), 'token' => $token, 'snapshot' => $snapshot, 'recipient_email' => $snapshot['recipient_email']]);
         });
         if (!$delivery) return false;
         try {
+            if ($followup && \Illuminate\Support\Facades\Schema::hasColumn('crm_quote_deliveries','message_body')) {
+                $delivery->update(['message_body'=>app(CrmQuoteCommunicationAi::class)->summary($delivery->snapshot)]);
+            }
             $mailer = Mail::getFacadeRoot();
-            if ($delivery->quote->profile->delivery_provider === 'ses') {
+            if ($delivery->sender_account_id) {
+                $mailer=app(SellerMailAccountService::class)->mailer(\App\Models\CommunicationMailAccount::findOrFail($delivery->sender_account_id));
+            } elseif ($delivery->quote->profile->delivery_provider === 'ses') {
                 $mailer=app(\Illuminate\Mail\MailManager::class)->build(['transport'=>'app-mail','provider_override'=>'ses']);
                 $ses=app(AppMailSettings::class)->ses();
                 $mailer->alwaysFrom($ses['from_email'],$ses['from_name']??'Sefar Universal');
@@ -81,14 +89,18 @@ class CrmQuoteDeliveryService
             $profile->save();
             if ($row->status === 'draft') $row->update(['status'=>'sent']);
         });
+        try { app(CrmQuoteAutomationService::class)->sent($delivery->fresh()); } catch (\Throwable $exception) {
+            \Log::warning('Aviso del presupuesto pendiente de registrar.',['delivery_id'=>$delivery->id,'error_type'=>get_class($exception)]);
+        }
         return true;
     }
 
-    public function eligible(CrmQuote $quote, ?CrmQuoteProfile $profile = null): bool
+    public function eligible(CrmQuote $quote, ?CrmQuoteProfile $profile = null, bool $activity = false): bool
     {
         $profile ??= $quote->profile;
         if (!$profile || $quote->status !== 'sent' || $quote->isExpired() || !$profile->followups_enabled || $profile->stopped_at
-            || !$profile->next_followup_at || $profile->next_followup_at->isFuture() || $profile->followup_count >= config('crm_quotes.max_followups',3)) return false;
+            || $profile->responded_at || (!$activity && (!$profile->next_followup_at || $profile->next_followup_at->isFuture()))
+            || ($activity && $profile->followup_count>0) || $profile->followup_count >= config('crm_quotes.max_followups',3)) return false;
         // Newly edited terms must be explicitly sent before automatic follow-up resumes.
         if (!$quote->deliveries()->where('status','sent')->where('revision',$profile->revision)->exists()) return false;
         $email = $quote->client?->email ?: $quote->lead?->email ?: '';
@@ -102,16 +114,17 @@ class CrmQuoteDeliveryService
         $profile->forceFill(['stopped_at'=>now(),'stop_reason'=>$reason,'next_followup_at'=>null])->save();
     }
 
-    public function response(CrmQuote $quote, string $kind, ?string $message, ?int $revision = null): void
+    public function response(CrmQuote $quote, string $kind, ?string $message, ?int $revision = null, bool $recordCommunication = true, ?string $communicationKey = null): void
     {
         DB::transaction(function () use ($quote,$kind,$message,$revision) {
             $row = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
             $profile = app(CrmQuoteTemplates::class)->profile($row);
             abort_if($revision !== null && $revision !== $profile->revision,409,'Solicite la versión vigente del presupuesto.');
-            if (in_array($row->status,['paid','partially_paid'],true)) return;
             $profile->update(['response_kind'=>$kind,'response_message'=>$message,'responded_at'=>now()]);
+            if (in_array($row->status,['paid','partially_paid'],true)) return;
             $this->stop($profile,$kind);
             if (in_array($kind,['accepted','rejected'],true)) $row->update(['status'=>$kind]);
         });
+        if ($recordCommunication) app(CrmQuoteAutomationService::class)->formResponse($quote,$kind,$message,$communicationKey);
     }
 }

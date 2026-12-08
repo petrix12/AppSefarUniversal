@@ -76,6 +76,9 @@ class BrightbeanController extends Controller
             $row->update(['status' => $data['status'], 'external_id' => $data['external_id'] ?? null,
                 'error_code' => $data['status'] === 'failed' ? ($data['error_code'] ?? 'brightbean_rejected') : null,
                 'leased_until' => null]);
+            if (\Illuminate\Support\Facades\Schema::hasTable('communication_messages')) {
+                \App\Models\CommunicationMessage::where('brightbean_outbound_id',$row->id)->update(['status'=>$data['status'],'error_code'=>$data['error_code']??null]);
+            }
         });
 
         return response()->json(['data' => ['status' => $data['status']]])->header('Cache-Control', 'no-store, private');
@@ -120,6 +123,7 @@ class BrightbeanController extends Controller
                         $message->forceFill(['ai_reply' => null, 'ai_replied_at' => null]);
                     }
                     $message->fill($entry)->save();
+                    app(\App\Services\CommunicationService::class)->syncBrightbean($message);
                 }
                 $result[] = ['id' => $message->id, 'external_id' => $message->external_id];
             }

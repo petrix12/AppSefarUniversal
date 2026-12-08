@@ -25,6 +25,7 @@ class AuthServiceProvider extends ServiceProvider
     public function boot()
     {
         $this->registerPolicies();
+        Gate::define('communications.use', fn ($user) => app(\App\Services\CommunicationAccess::class)->allowed($user));
         Gate::define('superadmin', fn ($user) => $user->isSuperadmin());
         Gate::define('admin.user-password', fn ($user) => $user->can('administrador') || $user->isSuperadmin());
         Gate::define('client-notes.delete', fn ($user) => $user->isSuperadmin());

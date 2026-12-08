@@ -229,6 +229,7 @@ return [
     'menu' => [
         ['type' => 'darkmode-widget', 'topnav_right' => true],
         ['type' => 'sidebar-menu-search', 'text' => 'Buscar en el menú...'],
+        ['text'=>'Comunicaciones','icon'=>'fas fa-fw fa-comments','route'=>'communications.index','can'=>'communications.use'],
         [
             'key' => 'clients',
             'id' => 'menu-clients',

@@ -12,7 +12,7 @@ class AppMailServiceProvider extends ServiceProvider
     {
         $this->app->afterResolving('mail.manager', function (MailManager $manager): void {
             $manager->extend('app-mail', fn (array $config) => new AppMailTransport(
-                $config['provider_override'] ?? null, (bool) ($config['is_test'] ?? false)
+                $config['provider_override'] ?? null, (bool) ($config['is_test'] ?? false), $config['seller_account_id'] ?? null
             ));
         });
     }

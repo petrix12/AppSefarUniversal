@@ -56,6 +56,7 @@ class CrmQuotesTest extends TestCase
             'database/migrations/2026_12_01_160000_update_approved_crm_quote_templates.php',
             'database/migrations/2026_12_01_180000_allow_guest_crm_quote_payments.php',
             'database/migrations/2026_12_02_130000_add_soft_deletes_to_crm_quotes.php',
+            'database/migrations/2026_12_04_140000_create_communications_and_quote_automations.php',
         ]])->assertExitCode(0);
         $this->assertSame($userColumns,Schema::getColumnListing('users'));
         Role::findOrCreate('Administrador');
@@ -1052,7 +1053,7 @@ class CrmQuotesTest extends TestCase
         Carbon::setTestNow(now()->addDays(2)); $delivery=$this->send($quote);
         $this->assertSame(now('America/Caracas')->addDays(7)->toDateString(),$quote->fresh()->valid_until->toDateString());
         $message=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
-        $this->assertSame(config('crm_quote_approved.portugal.email_subject'),$message->getSubject());
+        $this->assertSame(config('crm_quote_approved.portugal.email_subject').' ['.$delivery->snapshot['number'].']',$message->getSubject());
         $this->assertStringContainsString('Dictamen de Evaluación Crítica Estratégica',$message->getHtmlBody());
         $this->assertStringContainsString('Conservatória',$message->getHtmlBody());
         $this->assertStringNotContainsString('Fase II',$delivery->snapshot['content']['conditions']);

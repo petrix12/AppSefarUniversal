@@ -318,7 +318,7 @@ class BrightbeanIntegrationTest extends TestCase
         $this->actingAs($this->actor('Administrador'))->post(route('admin.integrations.brightbean.send', $message),
             ['request_id' => (string) Str::uuid(), 'text' => '<script>alert(1)</script>']);
         $this->get(route('admin.integrations.brightbean.index', ['conversation' => $message->conversation_id]))
-            ->assertOk()->assertSee('Responder al cliente')->assertSee('Enviar por BrightBean')
+            ->assertOk()->assertSee('Responder al representado')->assertSee('Enviar por BrightBean')
             ->assertSee('En cola')->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)
             ->assertDontSee('<script>alert(1)</script>', false);
         $this->app['auth']->forgetGuards();

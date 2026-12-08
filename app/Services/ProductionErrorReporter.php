@@ -32,6 +32,7 @@ class ProductionErrorReporter
         'current_password',
         'password',
         'password_confirmation',
+        'imap_password',
         'token',
         'secret',
         'api_key',
