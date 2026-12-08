@@ -9,7 +9,7 @@
 @section('content')
     <div class="card card-outline card-primary"><div class="card-body">
         @if($organizationPosition ?? null)
-            <p>Crear y vincular una cuenta para <strong>{{ $organizationPosition->title }}</strong> · {{ $organizationPosition->employee_name }}.</p>
+            <p>Crear y vincular una cuenta para <strong>{{ $organizationPosition->title }}</strong> · {{ $organizationPosition->occupant_name }}.</p>
             @error('organization_position')<p class="text-danger">{{ $message }}</p>@enderror
         @endif
         <p class="text-muted">La cuenta se crea con una contraseña aleatoria. La persona recibirá un enlace para establecer la suya.</p>

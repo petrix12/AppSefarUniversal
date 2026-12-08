@@ -14,7 +14,7 @@ class OrganizationController extends Controller
 {
     public function index()
     {
-        $positions = OrganizationPosition::query()->with(['user:id,name', 'user.roles', 'secondaryManager:id,title,employee_name'])
+        $positions = OrganizationPosition::query()->with(['user:id,name', 'user.roles', 'secondaryManager.user.roles'])
             ->orderBy('sort_order')->get();
 
         return view('organization.index', [
@@ -29,7 +29,7 @@ class OrganizationController extends Controller
     public function show(Request $request, OrganizationPosition $position, EmployeeIndicators $indicators, EmployeeExternalIndicators $external)
     {
         $data = $request->validate(['days' => ['sometimes', Rule::in([7, 30, 90])]]);
-        $position->load(['user', 'manager', 'secondaryManager']);
+        $position->load(['user.roles', 'manager.user.roles', 'secondaryManager.user.roles']);
         $days = (int) ($data['days'] ?? 30);
         $account = ! $position->is_vacant && $position->user?->isInternalUser() ? $position->user : null;
 
@@ -45,7 +45,6 @@ class OrganizationController extends Controller
 
     public function update(Request $request, OrganizationPosition $position)
     {
-        $vacant = $request->boolean('is_vacant', $position->is_vacant);
         foreach (['hubspot_employee_id', 'monday_employee_id', 'teamleader_employee_id'] as $field) {
             if ($request->has($field) && is_string($request->input($field))) {
                 $request->merge([$field => strtolower(trim($request->input($field)))]);
@@ -53,8 +52,7 @@ class OrganizationController extends Controller
         }
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-            'employee_name' => [Rule::requiredIf(! $vacant), 'nullable', 'string', 'max:255'],
-            'is_vacant' => ['sometimes', 'boolean'],
+            'employee_name' => ['nullable', 'string', 'max:255'],
             'department' => ['required', 'string', 'max:255'],
             'user_id' => ['nullable', 'integer', 'exists:users,id', Rule::unique('organization_positions', 'user_id')->ignore($position->id)],
             'hubspot_employee_id' => ['nullable', 'string', 'max:64', 'regex:/^[1-9][0-9]*$/', Rule::unique('organization_positions', 'hubspot_employee_id')->ignore($position->id)],
@@ -65,8 +63,11 @@ class OrganizationController extends Controller
             throw ValidationException::withMessages(['user_id' => 'Selecciona una cuenta interna; los clientes no pueden ocupar cargos del equipo.']);
         }
         $data['user_id'] = $data['user_id'] ?? null;
-        $data['is_vacant'] = $vacant;
-        if ($vacant) {
+        $data['employee_name'] = $data['user_id']
+            ? User::findOrFail($data['user_id'])->name
+            : trim((string) ($data['employee_name'] ?? ''));
+        $data['is_vacant'] = ! $data['user_id'] && ($data['employee_name'] === '' || mb_strtolower($data['employee_name']) === 'vacante');
+        if ($data['is_vacant']) {
             $data['employee_name'] = '';
             $data['user_id'] = null;
             $data['hubspot_employee_id'] = null;

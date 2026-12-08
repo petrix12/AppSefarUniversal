@@ -9,14 +9,14 @@
 
 @section('content')
     <div class="organization-summary d-flex justify-content-between align-items-center flex-wrap mb-3">
-        <div><strong>{{ $linkedCount }} de {{ $occupiedCount }}</strong> empleados con cuenta vinculada · {{ $vacancyCount }} {{ $vacancyCount === 1 ? 'cargo vacante' : 'cargos vacantes' }}
-            <span class="d-block text-muted small">{{ $occupiedCount - $linkedCount }} pendientes de vincular. Selecciona un cargo para ver sus indicadores o completar su cuenta.</span>
+        <div><strong>{{ $linkedCount }} de {{ $occupiedCount }}</strong> empleados con perfil asociado · {{ $vacancyCount }} {{ $vacancyCount === 1 ? 'cargo vacante' : 'cargos vacantes' }}
+            <span class="d-block text-muted small">{{ $occupiedCount - $linkedCount }} pendientes de vincular. Selecciona un cargo para ver sus indicadores, vincular un perfil o cubrir una vacante.</span>
         </div>
         @can('superadmin')
             <a href="{{ route('crm.internal-users.index') }}" class="btn btn-outline-secondary mt-2">Usuarios internos</a>
         @endcan
     </div>
-    <p class="small text-muted">Azul: liderazgo · Dorado: equipo · Ventas y ATC reportan a Administración y Comunicaciones.</p>
+    <p class="small text-muted">Azul: liderazgo · Dorado: equipo · Violeta: vacante · Ventas y ATC reportan a Administración y Comunicaciones.</p>
     <div class="organization-zoom d-none d-md-flex align-items-center flex-wrap mb-2">
         <button type="button" id="organizationFit" class="btn btn-sm btn-outline-secondary mr-3">Vista completa</button>
         <label for="organizationZoom" class="small mb-0 mr-2">Ampliación</label>
@@ -31,7 +31,7 @@
                 <div class="organization-root">
                     @include('organization.partials.person', ['position' => $root, 'leadership' => true])
                 </div>
-                <div class="organization-branches" aria-label="Reportes directos a {{ $root->employee_name }}">
+                <div class="organization-branches" aria-label="Reportes directos a {{ $root->occupant_name }}">
                     @foreach($children->get($root->id, collect()) as $leader)
                         <section class="organization-branch" aria-label="{{ $leader->department }}">
                             <h2 class="organization-department">{{ $leader->department }}</h2>

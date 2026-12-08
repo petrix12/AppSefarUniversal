@@ -39,8 +39,8 @@ class RoleAiOrganizationContextTest extends TestCase
         $userId = $this->user('Ana');
         $otherId = $this->user('Bruno');
         $unlinkedId = $this->user('Erika');
-        $bossId = $this->position('Dirección Comercial', 'Clara Jefa', 'Comercial', null);
-        $secondaryBossId = $this->position('Dirección de Operaciones', 'Diana Jefa', 'Operaciones', null);
+        $bossId = $this->position('Dirección Comercial', 'Nombre anterior', 'Comercial', $this->user('Clara Jefa'));
+        $secondaryBossId = $this->position('Dirección de Operaciones', 'Nombre anterior', 'Operaciones', $this->user('Diana Jefa'));
         $positionId = $this->position('Gerente de Ventas', 'Ana', 'Ventas', $userId, $bossId);
         DB::table('organization_positions')->where('id', $positionId)->update(['secondary_reports_to_id' => $secondaryBossId]);
         $this->position('Especialista Legal', 'Bruno', 'Legal', $otherId);
@@ -67,7 +67,7 @@ class RoleAiOrganizationContextTest extends TestCase
     public function test_a_vacant_position_does_not_supply_organization_context(): void
     {
         $userId = $this->user('Vacant account');
-        $this->position('Cargo vacante', 'No asignado', 'Operaciones', $userId, null, true);
+        $this->position('Cargo vacante', 'No asignado', 'Operaciones', null, null, true);
 
         $prompt = $this->prompt($this->assistant(), $this->makeUser($userId, 'Vacant account'));
 

@@ -21,6 +21,9 @@
     .organization-account { font-size: .8rem; color: #53646d; padding: 6px 8px 12px; }
     .organization-person-leader { border-color: #075870; }
     .organization-person-leader .organization-role { background: #e6f0f3; color: #075870; border-color: #075870; }
+    .organization-person.organization-person-vacant { border-color: #75618e; border-style: dashed; background: #faf7fd; }
+    .organization-person-vacant .organization-role { background: #eee7f5; color: #594170; border-color: #75618e; }
+    .organization-person-vacant .organization-name, .organization-person-vacant .organization-account { color: #594170; }
     .organization-branch > .organization-person { min-height: 190px; }
     .organization-team { list-style: none; margin: 24px 0 0 10px; padding: 0 0 0 18px; border-left: 2px solid #819da9; }
     .organization-team > li { position: relative; margin-bottom: 22px; }

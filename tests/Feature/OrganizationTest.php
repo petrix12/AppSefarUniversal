@@ -148,10 +148,10 @@ class OrganizationTest extends TestCase
         $this->actingAs($this->user('Administrador', true));
         $position = $this->position();
         $this->get(route('crm.internal-users.create', ['organization_position' => $position->id]))
-            ->assertOk()->assertSee($position->employee_name);
+            ->assertOk()->assertSee($position->title);
         Password::shouldReceive('broker')->once()->andReturnSelf();
         Password::shouldReceive('sendResetLink')->once()->with(['email' => 'contralor@example.test'])->andReturn(Password::RESET_LINK_SENT);
-        $payload = ['name' => $position->employee_name, 'email' => 'contralor@example.test', 'roles' => ['Empleado'], 'organization_position' => $position->id];
+        $payload = ['name' => 'Nueva persona', 'email' => 'contralor@example.test', 'roles' => ['Empleado'], 'organization_position' => $position->id];
         $this->post(route('crm.internal-users.store'), $payload)->assertRedirect(route('organization.show', $position));
         $account = $position->fresh()->user;
         $this->assertTrue($account->hasRole('Empleado'));
@@ -190,7 +190,7 @@ class OrganizationTest extends TestCase
         $position = $this->position('sistemas');
         $employee = $this->user('Empleado');
         $position->update(['user_id' => $employee->id, 'hubspot_employee_id' => '88', 'monday_employee_id' => '99']);
-        $this->patch(route('organization.update', $position), $this->payload($position, ['is_vacant' => 1]))->assertRedirect();
+        $this->patch(route('organization.update', $position), $this->payload($position, ['user_id' => null, 'employee_name' => '']))->assertRedirect();
         $this->assertTrue($position->fresh()->is_vacant);
         $this->assertSame('', $position->fresh()->employee_name);
         $this->assertNull($position->fresh()->user_id);
@@ -210,6 +210,40 @@ class OrganizationTest extends TestCase
         $this->assertTrue($position->is_vacant);
         $this->assertNull($position->user_id);
         $this->assertDatabaseHas('users', ['id' => $employee->id]);
+    }
+
+
+    public function test_occupant_comes_from_profile_and_unlinked_positions_are_vacant(): void
+    {
+        $this->actingAs($this->user());
+        $position = $this->position('community-gabriela');
+        $this->get(route('organization.index'))->assertOk()->assertSee('organization-person-vacant', false);
+        $this->get(route('organization.show', $position))->assertOk()->assertSee('name="employee_name"', false);
+        $employee = $this->user('Empleado');
+        $this->patch(route('organization.update', $position), [
+            'title' => $position->title, 'department' => $position->department,
+            'user_id' => $employee->id, 'employee_name' => 'Nombre que debe ignorarse',
+        ])->assertRedirect();
+        $this->assertSame($employee->name, $position->fresh()->employee_name);
+        $employee->update(['name' => 'Nombre actualizado desde el perfil']);
+        $this->get(route('organization.show', $position))->assertOk()->assertSee('Nombre actualizado desde el perfil')->assertDontSee('Nombre que debe ignorarse');
+        $this->patch(route('organization.update', $position), [
+            'title' => $position->title, 'department' => $position->department, 'user_id' => null, 'employee_name' => '',
+        ])->assertRedirect();
+        $this->assertTrue($position->fresh()->is_vacant);
+        $this->assertDatabaseHas('users', ['id' => $employee->id]);
+    }
+
+    public function test_manual_name_identifies_person_without_account_and_blank_name_means_vacancy(): void
+    {
+        $this->actingAs($this->user());
+        $position = $this->position('community-gabriela');
+        $this->patch(route('organization.update', $position), $this->payload($position, [
+            'user_id' => null, 'employee_name' => 'Persona sin cuenta',
+        ]))->assertRedirect();
+        $this->assertFalse($position->fresh()->is_vacant);
+        $this->assertSame('Persona sin cuenta', $position->fresh()->occupant_name);
+        $this->get(route('organization.show', $position))->assertOk()->assertSee('Persona sin cuenta')->assertSee('Esta persona necesita una cuenta interna');
     }
 
     public function test_period_is_validated_and_account_deletion_marks_position_pending(): void

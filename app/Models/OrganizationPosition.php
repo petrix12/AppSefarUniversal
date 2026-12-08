@@ -14,6 +14,23 @@ class OrganizationPosition extends Model
 
     protected $casts = ['is_vacant' => 'boolean'];
 
+    public function getIsVacantAttribute($value): bool
+    {
+        if ($this->user?->isInternalUser()) {
+            return false;
+        }
+
+        return trim((string) $this->employee_name) === ''
+            || mb_strtolower(trim($this->employee_name)) === 'vacante';
+    }
+
+    public function getOccupantNameAttribute(): string
+    {
+        return $this->user?->isInternalUser()
+            ? $this->user->name
+            : ($this->is_vacant ? 'Vacante' : $this->employee_name);
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

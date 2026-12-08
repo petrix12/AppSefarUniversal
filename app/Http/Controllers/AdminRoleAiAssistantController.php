@@ -66,13 +66,9 @@ class AdminRoleAiAssistantController extends Controller
             $positions = OrganizationPosition::query()
                 ->whereIn('user_id', $accessUsers->modelKeys())
                 ->with([
-                    'manager:id,title,employee_name',
-                    'secondaryManager:id,title,employee_name',
+                    'manager.user.roles',
+                    'secondaryManager.user.roles',
                 ]);
-
-            if (Schema::hasColumn('organization_positions', 'is_vacant')) {
-                $positions->where('is_vacant', false);
-            }
 
             $positionsByUser = $positions->get([
                 'id', 'user_id', 'title', 'department', 'employee_name',

@@ -1,8 +1,8 @@
-<a class="organization-person {{ $leadership ? 'organization-person-leader' : '' }}" href="{{ route('organization.show', $position) }}">
+<a class="organization-person {{ $leadership ? 'organization-person-leader' : '' }} {{ $position->is_vacant ? 'organization-person-vacant' : '' }}" href="{{ route('organization.show', $position) }}">
     <strong class="organization-role">{{ $position->title }}</strong>
-    <span class="organization-name">{{ $position->is_vacant ? 'Vacante' : $position->employee_name }}</span>
+    <span class="organization-name">{{ $position->occupant_name }}</span>
     @if($position->secondaryManager)
-        <span class="organization-shared">Reporte compartido con {{ $position->secondaryManager->employee_name }}</span>
+        <span class="organization-shared">Reporte compartido con {{ $position->secondaryManager->occupant_name }}</span>
     @endif
     <span class="organization-account">
         @if($position->is_vacant)

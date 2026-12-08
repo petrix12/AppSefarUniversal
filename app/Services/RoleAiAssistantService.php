@@ -175,13 +175,9 @@ PROMPT);
         $query = OrganizationPosition::query()
             ->where('user_id', $user->id)
             ->with([
-                'manager:id,title,employee_name',
-                'secondaryManager:id,title,employee_name',
+                'manager.user.roles',
+                'secondaryManager.user.roles',
             ]);
-
-        if (Schema::hasColumn('organization_positions', 'is_vacant')) {
-            $query->where('is_vacant', false);
-        }
 
         $position = $query->first([
             'id', 'user_id', 'title', 'department', 'employee_name',
@@ -202,7 +198,7 @@ PROMPT);
             'Jefatura secundaria' => $position->secondaryManager,
         ] as $label => $manager) {
             if ($manager) {
-                $lines[] = $label . ': ' . $manager->employee_name . ' — ' . $manager->title;
+                $lines[] = $label . ': ' . $manager->occupant_name . ' — ' . $manager->title;
             }
         }
 

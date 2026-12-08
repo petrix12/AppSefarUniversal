@@ -5,10 +5,10 @@
 @section('content_header')
     <a href="{{ route('organization.index') }}" class="text-muted small"><i class="fas fa-arrow-left mr-1" aria-hidden="true"></i>Organigrama</a>
     <h1 class="organization-profile-title mt-2">{{ $position->title }}</h1>
-    <p class="organization-profile-name mb-1">{{ $position->is_vacant ? 'Vacante' : $position->employee_name }}</p>
+    <p class="organization-profile-name mb-1">{{ $position->occupant_name }}</p>
     <p class="text-muted mb-0">{{ $position->department }}
-        @if($position->manager) · Reporta a {{ $position->manager->employee_name }}@endif
-        @if($position->secondaryManager) y {{ $position->secondaryManager->employee_name }}@endif
+        @if($position->manager) · Reporta a {{ $position->manager->occupant_name }}@endif
+        @if($position->secondaryManager) y {{ $position->secondaryManager->occupant_name }}@endif
     </p>
 @stop
 
@@ -25,7 +25,7 @@
             <h2 class="h5">{{ $position->is_vacant ? 'Este cargo está vacante' : 'Esta persona necesita una cuenta interna' }}</h2>
             <p class="mb-0">Vincula su cuenta existente en el formulario de abajo. Si todavía no tiene una, un superadmin debe crearla con su correo corporativo y los permisos correspondientes.</p>
             @can('superadmin')
-                <a href="{{ route('crm.internal-users.create', ['organization_position' => $position->id]) }}" class="btn btn-primary mt-3">{{ $position->is_vacant ? 'Crear cuenta para cubrir la vacante' : 'Crear cuenta para '.$position->employee_name }}</a>
+                <a href="{{ route('crm.internal-users.create', ['organization_position' => $position->id]) }}" class="btn btn-primary mt-3">{{ $position->is_vacant ? 'Crear perfil para cubrir la vacante' : 'Crear perfil para '.$position->occupant_name }}</a>
             @endcan
         </div></div>
     @else
@@ -109,23 +109,18 @@
         <h2 class="h5">Cargo y cuenta del empleado</h2>
         <form method="POST" action="{{ route('organization.update', $position) }}">
             @csrf @method('PATCH')
-            <div class="form-group">
-                <label for="positionVacant">Estado del cargo</label>
-                <select id="positionVacant" name="is_vacant" class="form-control"><option value="0" @selected(! old('is_vacant', $position->is_vacant))>Ocupado</option><option value="1" @selected(old('is_vacant', $position->is_vacant))>Vacante</option></select>
-                <small class="form-text text-muted">Marcar una vacante retira al ocupante y desvincula sus indicadores; conserva su cuenta e historial. Para cubrirla, selecciona «Ocupado» y vincula la cuenta del nuevo empleado.</small>
-            </div>
             <div class="form-row">
                 <div class="form-group col-md-4"><label for="positionTitle">Cargo</label><input id="positionTitle" name="title" class="form-control" value="{{ old('title', $position->title) }}" required maxlength="255"></div>
-                <div class="form-group col-md-4"><label for="employeeName">Nombre en el organigrama</label><input id="employeeName" name="employee_name" class="form-control" value="{{ old('employee_name', $position->employee_name) }}" maxlength="255"></div>
+                <div class="form-group col-md-4"><label for="employeeName">Nombre provisional (sin cuenta)</label><input id="employeeName" name="employee_name" class="form-control" value="{{ old('employee_name', $position->employee_name) }}" maxlength="255"><small class="form-text text-muted">Se usa mientras no haya un perfil asociado. Con un perfil, se muestra siempre su nombre actualizado.</small></div>
                 <div class="form-group col-md-4"><label for="department">Área</label><input id="department" name="department" class="form-control" value="{{ old('department', $position->department) }}" required maxlength="255"></div>
             </div>
             <div class="form-group">
                 <label for="employeeAccount">Cuenta interna</label>
                 <select id="employeeAccount" name="user_id" class="form-control">
-                    <option value="">Pendiente de vincular</option>
+                    <option value="">Sin perfil asociado</option>
                     @foreach($users as $user)<option value="{{ $user->id }}" @selected((string) old('user_id', $position->user_id) === (string) $user->id)>{{ $user->name }} · {{ $user->email }}</option>@endforeach
                 </select>
-                <small class="form-text text-muted">Confirma la identidad por su correo. Cada cuenta solo puede ocupar un cargo.</small>
+                <small class="form-text text-muted">Al seleccionar un perfil, su nombre tiene prioridad. Para dejar el cargo vacante, retira el perfil y borra el nombre provisional. La cuenta y su historial se conservan. Cada perfil solo puede ocupar un cargo.</small>
             </div>
             <h3 class="h6">Identidades de empleado en las otras fuentes</h3>
             <p class="small text-muted">Usa los identificadores del usuario o responsable en cada plataforma. Los identificadores de contacto o cliente no corresponden al empleado. Al cambiar la cuenta interna se borran estas asociaciones; guárdala primero y después vincula sus fuentes.</p>
