@@ -402,7 +402,7 @@
                 return '';
             }
 
-            if (/^\/(?:admin\/integrations|admin\/role-ai-assistants|admin\/email-branding|user\/profile|user\/api-tokens)(?:\/|$)/i.test(pathname)) {
+            if (/^\/(?:admin\/integrations|admin\/role-ai-assistants|admin\/automation-webhooks|admin\/email-branding|user\/profile|user\/api-tokens)(?:\/|$)/i.test(pathname)) {
                 return '';
             }
 

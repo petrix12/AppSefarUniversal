@@ -110,4 +110,7 @@ assert.equal(collect({ texts: [text('Instrucciones del asistente', main)], pathn
 assert.equal(collect({ texts: [text('Códigos de recuperación', main)], pathname: '/%75ser/profile' }), '');
 assert.equal(collect({ texts: [text('Ruta ilegible', main)], pathname: '/%E0%A4%A' }), '');
 
+assert.equal(collect({ texts: [text('ONE-TIME-WEBHOOK-SECRET', main)], pathname: '/admin/automation-webhooks/create' }), '');
+assert.equal(collect({ texts: [text('ONE-TIME-WEBHOOK-SECRET', main)], pathname: '/%61dmin/automation-webhooks/1/edit' }), '');
+
 console.log('Screen context collector fixture checks passed.');

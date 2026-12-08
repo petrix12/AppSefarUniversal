@@ -15,7 +15,7 @@ class AutomationRuleController extends Controller
 {
     public function __construct()
     {
-        $this->middleware(['auth', 'can:administrador']);
+        $this->middleware(['auth', 'can:administrador', 'can:notCliente']);
     }
 
     public function index()
@@ -36,25 +36,21 @@ class AutomationRuleController extends Controller
         return view('automations.index', compact('rules', 'recentRuns'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
+        $event = $request->query('event');
+        $event = is_string($event) && preg_match('/^webhook\.[A-Za-z0-9]{40}\.[A-Za-z0-9._-]{1,20}$/', $event)
+            ? $event : AutomationEngine::EVENT_FIELD_CHANGED;
+
         return view('automations.form', [
             'rule' => new AutomationRule([
                 'entity_type' => 'client',
                 'trigger_type' => AutomationRule::TRIGGER_EVENT,
-                'trigger_event' => AutomationEngine::EVENT_FIELD_CHANGED,
+                'trigger_event' => $event,
                 'timezone' => config('app.timezone'),
-                'is_active' => true,
+                'is_active' => false,
             ]),
-            'actionsJson' => $this->prettyJson([[
-                'type' => AutomationAction::CREATE_TASK,
-                'delay_minutes' => 0,
-                'config' => [
-                    'assignee' => 'owner',
-                    'title' => 'Seguimiento: {{client.name}}',
-                    'description' => 'Generada por automatización.',
-                ],
-            ]]),
+            'actionsJson' => $this->prettyJson([]),
             'conditionsJson' => $this->prettyJson([]),
             'triggerConfigJson' => $this->prettyJson([]),
         ]);
@@ -75,7 +71,7 @@ class AutomationRuleController extends Controller
 
         return redirect()
             ->route('automations.index')
-            ->with('success', "Automatización “{$rule->name}” creada. Las acciones se ejecutarán según su programación.");
+            ->with('success', $rule->is_active ? "Automatización “{$rule->name}” creada y activa." : "Automatización “{$rule->name}” creada en pausa. Revisa la configuración antes de activarla.");
     }
 
     public function edit(AutomationRule $automation)

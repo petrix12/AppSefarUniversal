@@ -56,7 +56,8 @@ El contexto visible es temporal: acompaña la consulta al modelo configurado, no
 | Diseño de correos configurable | Servicio de marca, editor validado y preview separado del envío | Validar configuración y aspecto en entorno objetivo |
 | Segmentos comerciales | Filtros de leads locales por estado, etapa, origen y responsable | Comparar segmentos y exclusiones con los usados por el equipo |
 | Migración de leads de HubSpot | Backfill y revisión de identidades existentes, diagnóstico comercial local | Ejecutar carga autorizada, resolver conflictos y conciliar paridad |
-| Migración de workflows | Inventario local y análisis de exportación según comandos comerciales | Obtener definiciones reales y validar equivalencias antes de activar reglas |
+| Migración de workflows | Inventario privado de 268 workflows de HubSpot y 1.833 automatizaciones de 153 tableros de Monday | Completar filtros y parámetros de HubSpot, comprobar workflows de Monday fuera de tableros y validar equivalencias antes de activar reglas |
+| Constructor de automatizaciones y webhooks | Fuentes con firma HMAC, simulación, cola, historial y constructor de tareas/avisos | Desplegar, configurar adaptadores de proveedores y validar cada regla; no se han activado flujos externos |
 | Menú de material de ventas y email marketing | Reubicación preparada bajo CRM, con permisos existentes | Comprobar navegación en entorno objetivo |
 | Correo de días libres a Abel y María Fernanda | Envío corporativo ya confirmado en el trabajo anterior | No reenviar |
 | Treena por rol y organigrama | Instrucciones configuradas anteriormente, paquete local y contexto de cargo | Cargar conocimiento validado y evaluar respuestas con cada rol |
@@ -75,3 +76,7 @@ php artisan crm:hubspot-commercial-readiness --workflow-export=/ruta/local/workf
 El archivo opcional debe contener una lista `results` o `workflows` y no superar 10 MB. El analizador no pretende reconocer todos los formatos de exportación: las acciones desconocidas o sin definición reconocible requieren revisión. `CREATE_TASK` y `SET_PROPERTY` son solo candidatos, sin equivalencia funcional probada. Nunca se crean ni activan reglas desde este preview; el JSON original se conserva. Hace falta una exportación real para preparar los mapas de disparadores, filtros, ramas, esperas e inscripción/reinscripción.
 
 La conciliación comercial y sus limitaciones se describen en [Misión BYE HubSpot](mision-bye-hubspot-crm.md). La existencia de un comando o una prueba local aprobada no demuestra que la migración o el lanzamiento estén completos.
+
+La preparación del sistema de fuentes firmadas, simulación, cola y constructor se describe en [Automatizaciones y webhooks](automatizaciones-webhooks.md). El inventario externo obtenido es un entregable privado fuera del repositorio; no equivale a una migración activada.
+
+El inventario del 8 de diciembre abarca nueve espacios accesibles de Monday, con paginación agotada en los 153 tableros. No certifica workflows independientes de los tableros ni recursos sin acceso. La exportación de HubSpot contiene metadatos y tipos de acciones, pero no todas sus condiciones y parámetros. El informe privado distingue estas limitaciones y las diferencias con el motor de la App.

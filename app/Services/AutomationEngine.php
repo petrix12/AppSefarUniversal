@@ -16,6 +16,7 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Cron\CronExpression;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -64,6 +65,35 @@ class AutomationEngine
                 $eventKey,
                 $occurredAt,
             ));
+    }
+
+    /**
+     * Preview matching event rules without creating runs or executing actions.
+     *
+     * Includes paused rules and actions so an administrator can validate a
+     * draft configuration before enabling it.
+     */
+    public function previewTrigger(string $event, ?User $client = null, array $context = []): array
+    {
+        $context = $this->buildContext($event, $client, $context);
+
+        return AutomationRule::query()
+            ->where('trigger_type', AutomationRule::TRIGGER_EVENT)
+            ->where('trigger_event', $event)
+            ->where('entity_type', $client ? CustomFieldDefinition::ENTITY_CLIENT : 'global')
+            ->with('actions')
+            ->get()
+            ->filter(fn (AutomationRule $rule) => $this->matchesConditions((array) $rule->conditions, $context))
+            ->map(fn (AutomationRule $rule) => [
+                'rule' => $rule->name,
+                'is_active' => (bool) $rule->is_active,
+                'would_run' => (bool) $rule->is_active && $rule->actions->contains(fn (AutomationAction $action) => (bool) $action->is_active),
+                'actions' => $rule->actions->map(fn (AutomationAction $action) => [
+                    'type' => $action->action_type,
+                    'delay_minutes' => (int) $action->delay_minutes,
+                    'is_active' => (bool) $action->is_active,
+                ])->values()->all(),
+            ])->values()->all();
     }
 
     /**
@@ -125,7 +155,9 @@ class AutomationEngine
                 $run->forceFill([
                     'status' => AutomationRun::FAILED,
                     'finished_at' => now(),
-                    'error_message' => Str::limit($exception->getMessage(), 65000, ''),
+                    'error_message' => str_starts_with((string) $run->trigger_event, 'webhook.')
+                        ? get_class($exception)
+                        : Str::limit($exception->getMessage(), 65000, ''),
                 ])->save();
                 $stats['failed']++;
 
@@ -136,7 +168,9 @@ class AutomationEngine
                     'action_type' => $run->action?->action_type,
                     'entity_type' => $run->entity_type,
                     'entity_id' => $run->entity_id,
-                    'error' => $exception->getMessage(),
+                    'error' => str_starts_with((string) $run->trigger_event, 'webhook.')
+                        ? get_class($exception)
+                        : $exception->getMessage(),
                 ]);
             }
         }
@@ -301,7 +335,9 @@ class AutomationEngine
                     'trigger_event' => $event,
                     'scheduled_for' => $occurredAt->copy()->addMinutes($action->delay_minutes),
                     'status' => AutomationRun::PENDING,
-                    'context' => $context,
+                    'context' => str_starts_with($event, 'webhook.') && isset($context['webhook'])
+                        ? $this->encryptWebhookContext($context)
+                        : $context,
                 ]
             );
 
@@ -325,6 +361,16 @@ class AutomationEngine
             ? User::find($run->entity_id)
             : null;
 
+        $webhook = $this->runtimeContext($run)['webhook'] ?? [];
+        if (isset($webhook['source_id'])) {
+            $source = \App\Models\AutomationWebhookSource::find($webhook['source_id']);
+            $fingerprint = $webhook['config_hash'] ?? null;
+            if (! $source || ! $source->is_enabled || ! $client?->isCliente() || ! is_string($fingerprint)
+                || ! hash_equals($fingerprint, app(AutomationWebhookService::class)->configFingerprint($source))) {
+                return ['skipped' => true, 'reason' => 'La fuente webhook fue desactivada o cambió su configuración autorizada.'];
+            }
+        }
+
         return match ($action->action_type) {
             AutomationAction::CREATE_TASK => $this->createTask($run, $client),
             AutomationAction::NOTIFY_USER => $this->notifyUser($run, $client),
@@ -332,6 +378,29 @@ class AutomationEngine
             AutomationAction::MOVE_WORKFLOW => $this->moveWorkflow($run, $client),
             default => throw new InvalidArgumentException("Acción de automatización no soportada: {$action->action_type}"),
         };
+    }
+
+    private function encryptWebhookContext(array $context): array
+    {
+        $webhookContext = $context['webhook'];
+        unset($context['webhook']);
+        $context['encrypted_webhook_context'] = Crypt::encryptString(json_encode($webhookContext, JSON_THROW_ON_ERROR));
+        return $context;
+    }
+
+    /**
+     * Decrypts webhook context only in memory; never assigns plaintext to the
+     * model attribute, which would persist it on a later save.
+     */
+    private function runtimeContext(AutomationRun $run): array
+    {
+        $context = $run->context ?? [];
+        if (isset($context['encrypted_webhook_context'])) {
+            $webhookContext = json_decode(Crypt::decryptString($context['encrypted_webhook_context']), true, 16, JSON_THROW_ON_ERROR);
+            unset($context['encrypted_webhook_context']);
+            $context['webhook'] = $webhookContext;
+        }
+        return $context;
     }
 
     private function createTask(AutomationRun $run, ?User $client): array
@@ -352,15 +421,15 @@ class AutomationEngine
         }
 
         $dueDate = filled($config['due_date'] ?? null)
-            ? Carbon::parse($this->interpolate((string) $config['due_date'], $run->context ?? []))->toDateString()
+            ? Carbon::parse($this->interpolate((string) $config['due_date'], $this->runtimeContext($run)))->toDateString()
             : today()->addDays((int) ($config['due_in_days'] ?? 0))->toDateString();
-        $description = trim($this->interpolate((string) ($config['description'] ?? ''), $run->context ?? []));
+        $description = trim($this->interpolate((string) ($config['description'] ?? ''), $this->runtimeContext($run)));
         $description = trim($description."\n\n{$marker}");
 
         $task = Task::create([
             'user_id' => $assignee->id,
             'contact_id' => $client->id,
-            'title' => $this->interpolate((string) ($config['title'] ?? 'Tarea automática'), $run->context ?? []),
+            'title' => $this->interpolate((string) ($config['title'] ?? 'Tarea automática'), $this->runtimeContext($run)),
             'description' => $description,
             'due_date' => $dueDate,
             'status' => Task::STATUS_PENDING,
@@ -381,10 +450,10 @@ class AutomationEngine
         }
 
         $recipient->notify(new ClientAppNotification(
-            $this->interpolate((string) ($config['title'] ?? 'Notificación automática'), $run->context ?? []),
-            $this->interpolate((string) ($config['body'] ?? ''), $run->context ?? []),
-            filled($config['action_url'] ?? null) ? $this->interpolate((string) $config['action_url'], $run->context ?? []) : null,
-            filled($config['action_text'] ?? null) ? $this->interpolate((string) $config['action_text'], $run->context ?? []) : null,
+            $this->interpolate((string) ($config['title'] ?? 'Notificación automática'), $this->runtimeContext($run)),
+            $this->interpolate((string) ($config['body'] ?? ''), $this->runtimeContext($run)),
+            filled($config['action_url'] ?? null) ? $this->interpolate((string) $config['action_url'], $this->runtimeContext($run)) : null,
+            filled($config['action_text'] ?? null) ? $this->interpolate((string) $config['action_text'], $this->runtimeContext($run)) : null,
             (string) ($config['category'] ?? 'automation'),
             (bool) ($config['send_email'] ?? false),
             (bool) ($config['store_in_app'] ?? true),
@@ -405,7 +474,7 @@ class AutomationEngine
 
         $value = $config['value'] ?? null;
         if (is_string($value)) {
-            $value = $this->interpolate($value, $run->context ?? []);
+            $value = $this->interpolate($value, $this->runtimeContext($run));
         }
 
         $fieldValue = app(UnifiedClientProfileService::class)->setValue(
@@ -445,7 +514,7 @@ class AutomationEngine
             $targetBoard,
             $targetStage,
             null,
-            $this->interpolate((string) ($config['reason'] ?? 'Movimiento automático'), $run->context ?? []),
+            $this->interpolate((string) ($config['reason'] ?? 'Movimiento automático'), $this->runtimeContext($run)),
             'automation',
         );
 

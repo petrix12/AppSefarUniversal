@@ -30,6 +30,15 @@ return [
 
     'connections' => [
 
+        'automations' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => 'jobs',
+            'queue' => 'automation-webhooks',
+            'retry_after' => 120,
+            'after_commit' => true,
+        ],
+
         'crm' => [
             'driver' => 'database',
             'connection' => env('DB_QUEUE_CONNECTION'),

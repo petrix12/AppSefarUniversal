@@ -108,6 +108,12 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(35)
             ->runInBackground()
             ->appendOutputTo(storage_path('logs/monday-worker.log'));
+        $schedule->command('queue:work automations --queue=automation-webhooks --stop-when-empty --max-time=50 --timeout=60 --tries=3')
+            ->name('automation-webhook-worker')->everyMinute()->withoutOverlapping(3)->runInBackground()
+            ->when(fn () => \Illuminate\Support\Facades\Schema::hasTable('jobs')
+                && \Illuminate\Support\Facades\DB::table('jobs')->where('queue', 'automation-webhooks')->exists());
+        $schedule->command('automations:expire-webhook-payloads --write')->dailyAt('03:30')->timezone('America/Caracas')
+            ->withoutOverlapping()->when(fn () => \Illuminate\Support\Facades\Schema::hasTable('automation_webhook_deliveries'));
         $schedule->command('automations:run --limit=100')
             ->everyMinute()
             ->withoutOverlapping();

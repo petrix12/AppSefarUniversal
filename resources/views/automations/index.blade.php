@@ -6,6 +6,7 @@
     <div class="d-flex justify-content-between align-items-center">
         <h1 class="mb-0"><i class="fas fa-bolt mr-2 text-warning"></i>Automatizaciones</h1>
         <div>
+            <a href="{{ route('admin.automation-webhooks.index') }}" class="btn btn-outline-secondary">Fuentes webhook</a>
             <form action="{{ route('automations.run-due') }}" method="POST" class="d-inline">
                 @csrf
                 <button class="btn btn-outline-primary"><i class="fas fa-play mr-1"></i>Procesar pendientes</button>

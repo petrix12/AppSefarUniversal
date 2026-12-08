@@ -25,7 +25,7 @@ use App\Http\Middleware\EnsureMcpReadToken;
 |
 */
 
-// Todas las rutas de esta API requieren un usuario autenticado.
+// Las rutas de negocio requieren sesión/token; los receptores firmados se declaran aparte al final.
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/clientes/delivery-permission', [\App\Http\Controllers\Api\ClientRestrictionApiController::class, 'delivery'])
         ->middleware(EnsureInternalApiToken::class.':client-blocks:read')->name('api.client-blocks.delivery');
@@ -70,3 +70,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/chat/enviar', [ChatController::class, 'enviarMensaje'])
         ->middleware(['can:notCliente', 'throttle:10,1,legacy-chat']);
 });
+
+// Normalized HMAC webhooks are stateless; no session or Sanctum token is accepted as a substitute for the signature.
+Route::post('/webhooks/automations/{sourceKey}', \App\Http\Controllers\AutomationWebhookIngressController::class)
+    ->withoutMiddleware('auth:sanctum')
+    ->middleware('throttle:60,1')->where('sourceKey', '[A-Za-z0-9]{40}')
+    ->name('automation-webhooks.ingress');

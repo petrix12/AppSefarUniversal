@@ -236,7 +236,19 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/setup', [MarketingCampaignController::class, 'setup'])->name('setup');
         });
 
-    Route::middleware(['auth', 'can:administrador'])
+    Route::middleware(['auth', 'can:administrador', 'can:notCliente'])
+        ->prefix('admin/automation-webhooks')->name('admin.automation-webhooks.')->group(function () {
+            $controller = \App\Http\Controllers\AutomationWebhookAdminController::class;
+            Route::get('/', [$controller, 'index'])->name('index');
+            Route::get('/create', [$controller, 'create'])->name('create');
+            Route::post('/', [$controller, 'store'])->name('store');
+            Route::get('/{source}/edit', [$controller, 'edit'])->name('edit');
+            Route::patch('/{source}', [$controller, 'update'])->name('update');
+            Route::patch('/{source}/disable', [$controller, 'disable'])->name('disable');
+            Route::post('/{source}/dry-run', [$controller, 'dryRun'])->name('dry-run');
+        });
+
+    Route::middleware(['auth', 'can:administrador', 'can:notCliente'])
         ->prefix('admin/automations')
         ->name('automations.')
         ->group(function () {
