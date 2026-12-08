@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Models\Task;
+use Illuminate\Support\Carbon;
 use App\Services\EmployeeIndicators;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Schema\Blueprint;
@@ -25,13 +27,14 @@ class EmployeeIndicatorsTest extends TestCase
     protected function tearDown(): void
     {
         CarbonImmutable::setTestNow();
+        Carbon::setTestNow();
         parent::tearDown();
     }
 
     public function test_missing_sources_are_unavailable_instead_of_zero(): void
     {
         $result = app(EmployeeIndicators::class)->forUser((new User())->forceFill(['id' => 7]));
-        foreach (['tasks', 'logins', 'activities', 'quotes', 'payments', 'kanban_assigned'] as $key) {
+        foreach (['tasks', 'logins', 'activities', 'quotes', 'payments', 'kanban_assigned', 'tasks_completed_in_period', 'messages_sent'] as $key) {
             $this->assertNull($result[$key]);
         }
     }
@@ -86,4 +89,59 @@ class EmployeeIndicatorsTest extends TestCase
         $this->assertEquals(['EUR' => 100, 'USD' => 50], $result['payments']->pluck('total', 'currency')->all());
         Http::assertNothingSent();
     }
+    public function test_task_completion_is_recorded_at_transition_and_retains_original_assignee(): void
+    {
+        Schema::create('tasks', function (Blueprint $table): void {
+            $table->id(); $table->unsignedBigInteger('user_id')->nullable();
+            $table->string('title')->nullable(); $table->string('status'); $table->timestamps();
+        });
+        $migration = require database_path('migrations/2026_12_08_100000_add_task_completion_tracking.php');
+        $migration->up();
+        Carbon::setTestNow('2026-12-02 12:00:00');
+        $task = Task::create(['user_id' => 7, 'status' => Task::STATUS_PENDING]);
+        $this->assertNull($task->completed_at);
+        $task->update(['status' => Task::STATUS_COMPLETED]);
+        $this->assertSame(7, $task->fresh()->completed_by_user_id);
+        $this->assertSame('2026-12-02 12:00:00', $task->fresh()->completed_at->format('Y-m-d H:i:s'));
+        Carbon::setTestNow('2026-12-03 12:00:00');
+        $task->update(['user_id' => 8, 'title' => 'Reasignada después de completar']);
+        $this->assertSame(7, $task->fresh()->completed_by_user_id);
+        $this->assertSame(1, app(EmployeeIndicators::class)->forUser((new User())->forceFill(['id' => 7]))['tasks_completed_in_period']);
+        $this->assertSame(0, app(EmployeeIndicators::class)->forUser((new User())->forceFill(['id' => 8]))['tasks_completed_in_period']);
+        $task->update(['status' => Task::STATUS_IN_PROGRESS]);
+        $this->assertNull($task->fresh()->completed_at);
+        $this->assertNull($task->fresh()->completed_by_user_id);
+        $task->update(['status' => Task::STATUS_COMPLETED]);
+        $this->assertSame(8, $task->fresh()->completed_by_user_id);
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('tasks', 'completed_at'));
+    }
+
+    public function test_historical_completion_is_not_invented_and_sent_messages_have_separate_attribution(): void
+    {
+        Schema::create('tasks', function (Blueprint $table): void {
+            $table->id(); $table->unsignedBigInteger('user_id'); $table->string('title')->nullable();
+            $table->string('status'); $table->timestamps();
+        });
+        DB::table('tasks')->insert(['user_id' => 7, 'status' => 'completed', 'updated_at' => '2026-12-01']);
+        (require database_path('migrations/2026_12_08_100000_add_task_completion_tracking.php'))->up();
+        Task::firstOrFail()->update(['title' => 'Edición de tarea histórica']);
+        $this->assertNull(Task::firstOrFail()->completed_at);
+        Schema::create('communication_messages', function (Blueprint $table): void {
+            $table->id(); $table->unsignedBigInteger('created_by'); $table->string('direction');
+            $table->string('status'); $table->timestamp('sent_at')->nullable();
+        });
+        foreach ([[7, 'out', 'sent', '2026-12-01'], [7, 'out', 'pending', null],
+            [8, 'out', 'sent', '2026-12-01'], [7, 'in', 'sent', '2026-12-01'],
+            [7, 'out', 'sent', '2026-10-01'], [7, 'out', 'failed', '2026-12-01']] as [$author, $direction, $status, $date]) {
+            DB::table('communication_messages')->insert(['created_by' => $author, 'direction' => $direction,
+                'status' => $status, 'sent_at' => $date ? $date.' 12:00:00' : null]);
+        }
+        $result = app(EmployeeIndicators::class)->forUser((new User())->forceFill(['id' => 7]));
+        $this->assertSame(0, $result['tasks_completed_in_period']);
+        $this->assertSame(1, $result['tasks']['completed']);
+        $this->assertSame(1, $result['messages_sent']);
+        Http::assertNothingSent();
+    }
+
 }

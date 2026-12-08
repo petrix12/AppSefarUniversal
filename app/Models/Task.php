@@ -40,6 +40,8 @@ class Task extends Model
     ];
 
     protected $casts = [
+        'completed_at' => 'datetime',
+        'completed_by_user_id' => 'integer',
         'due_date'       => 'date',
         'follow_up_date' => 'date',
         'contact_methods' => 'array',
@@ -49,6 +51,22 @@ class Task extends Model
         'sales_tags'     => 'array',
         'skip_hubspot_reassignment' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $task): void {
+            if (! $task->isDirty('status')
+                || ! \Illuminate\Support\Facades\Schema::hasColumn($task->getTable(), 'completed_at')
+                || ! \Illuminate\Support\Facades\Schema::hasColumn($task->getTable(), 'completed_by_user_id')) {
+                return;
+            }
+
+            $completed = $task->status === self::STATUS_COMPLETED;
+            $task->completed_at = $completed ? now() : null;
+            // Attribute work to the assignee at completion, not a later reassignment.
+            $task->completed_by_user_id = $completed ? $task->user_id : null;
+        });
+    }
 
     // ── Constantes de estado ────────────────────────────────
     const STATUS_PENDING     = 'pending';

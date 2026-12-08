@@ -7,6 +7,7 @@ use App\Models\RoleAiKnowledgeEntry;
 use App\Models\OrganizationPosition;
 use App\Models\User;
 use App\Services\RoleAiAssistantService;
+use App\Services\TreenaKnowledgeInstaller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 
@@ -105,6 +106,19 @@ class AdminRoleAiAssistantController extends Controller
         ]);
 
         return back()->with('success', 'Contexto agregado al asistente de este rol.');
+    }
+
+    public function installBundledKnowledge(RoleAiAssistant $assistant, TreenaKnowledgeInstaller $installer)
+    {
+        $assistant->loadMissing('role');
+        abort_unless($assistant->role && $installer->supportsRole($assistant->role->name), 404);
+
+        $result = $installer->installForAssistant($assistant);
+
+        return back()->with(
+            'success',
+            sprintf('Guía verificada cargada: %d nuevas y %d actualizadas.', $result['created'], $result['updated']),
+        );
     }
 
     public function update(Request $request, RoleAiAssistant $assistant)

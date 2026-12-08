@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\RoleAiAssistant;
 use App\Models\RoleAiKnowledgeEntry;
 use App\Models\User;
+use App\Support\TreenaRoleKnowledge;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -137,6 +138,60 @@ class RoleAiAdminKnowledgeTest extends TestCase
             ->post(route('admin.role-ai-assistants.knowledge.store', $this->clientAssistant), [
                 'title' => 'Contexto', 'content' => 'Contenido suficientemente largo para validación.',
             ])
+            ->assertNotFound();
+
+        $this->assertDatabaseCount('role_ai_knowledge_entries', 0);
+        Http::assertNothingSent();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_admin_can_install_bundled_guide_for_the_current_assistant_without_replacing_assistant_settings(): void
+    {
+        $this->assistant->update(['model' => 'configured/model', 'is_active' => false, 'training_enabled' => false]);
+
+        $this->actingAs($this->admin)
+            ->from(route('admin.role-ai-assistants.show', $this->assistant))
+            ->post(route('admin.role-ai-assistants.knowledge.bundle', $this->assistant))
+            ->assertRedirect(route('admin.role-ai-assistants.show', $this->assistant))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseCount('role_ai_knowledge_entries', count(TreenaRoleKnowledge::entries()['Ventas']));
+        $this->assertDatabaseHas('role_ai_assistants', [
+            'id' => $this->assistant->id,
+            'model' => 'configured/model',
+            'is_active' => false,
+            'training_enabled' => false,
+        ]);
+        Http::assertNothingSent();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_external_client_and_mixed_accounts_cannot_install_bundled_guide(): void
+    {
+        $url = route('admin.role-ai-assistants.knowledge.bundle', $this->assistant);
+        $this->actingAs($this->client)->from('/admin/role-ai-assistants')
+            ->post($url)->assertForbidden();
+        $this->actingAs($this->mixed)->from('/admin/role-ai-assistants')
+            ->post($url)->assertRedirect();
+
+        $this->assertDatabaseCount('role_ai_knowledge_entries', 0);
+        Http::assertNothingSent();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_bundled_guide_endpoint_rejects_unknown_roles(): void
+    {
+        $unknownRole = Role::create(['name' => 'Rol sin paquete', 'guard_name' => 'web']);
+        $unknownAssistant = RoleAiAssistant::create([
+            'role_id' => $unknownRole->id,
+            'name' => 'Asistente desconocido',
+            'instructions' => 'Conservar esto.',
+            'is_active' => true,
+            'training_enabled' => true,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.role-ai-assistants.knowledge.bundle', $unknownAssistant))
             ->assertNotFound();
 
         $this->assertDatabaseCount('role_ai_knowledge_entries', 0);

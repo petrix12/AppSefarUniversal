@@ -340,6 +340,11 @@ class User extends Authenticatable
         return $this->hasMany(ClientNote::class, 'client_id');
     }
 
+    public function organizationPosition(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(OrganizationPosition::class, 'user_id');
+    }
+
     public function assignedLeads()
     {
         return $this->hasMany(Lead::class, 'user_id');

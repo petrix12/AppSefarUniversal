@@ -59,6 +59,8 @@
                         @endforeach
                     </dl>
                 @endif
+                <p class="mb-1">Completadas en el período: <strong>{{ $indicators['tasks_completed_in_period'] ?? 'No disponible' }}</strong></p>
+                <p class="small text-muted">Este conteo comienza al activar el registro de finalizaciones; no reconstruye fechas históricas.</p>
                 <p class="small text-muted">Estado actual de todas sus tareas; no representa cuántas se completaron en el período.</p>
                 <p class="mb-1">Tarjetas Kanban asignadas: <strong>{{ $indicators['kanban_assigned'] ?? 'No disponible' }}</strong></p>
                 <p class="small text-muted mb-0">Kanban todavía no registra una finalización explícita.</p>
@@ -72,7 +74,8 @@
                         @endforeach
                     </dl>
                 @endif
-                <p class="small text-muted mb-0">Actividades CRM registradas por esta cuenta, según la fecha de la actividad. No confirma entrega de mensajes ni mide redes sociales.</p>
+                <p>Mensajes enviados desde Comunicaciones en el período: <strong>{{ $indicators['messages_sent'] ?? 'No disponible' }}</strong></p>
+                <p class="small text-muted mb-0">Los mensajes enviados requieren estado de envío confirmado por la App; no confirman lectura o entrega al destinatario. Las actividades CRM son registros separados y pueden referirse al mismo mensaje. Actividades CRM registradas por esta cuenta, según la fecha de la actividad. No confirma entrega de mensajes ni mide redes sociales.</p>
             </div></section></div>
             <div class="col-lg-6 mb-3"><section class="card organization-source"><div class="card-body">
                 <h2 class="h5">Ventas y cobros en la app</h2>
@@ -133,6 +136,10 @@
                 <div class="form-group col-md-4"><label for="teamleaderEmployee">ID de usuario en Teamleader</label><input id="teamleaderEmployee" name="teamleader_employee_id" class="form-control" value="{{ old('teamleader_employee_id', $position->teamleader_employee_id) }}" maxlength="64"></div>
             </div>
             <button class="btn btn-primary">Guardar cargo y cuenta</button>
+            @if(!$position->is_vacant)
+                <button class="btn btn-outline-secondary ml-2" name="clear_occupant" value="1">Dejar cargo vacante</button>
+                <small class="form-text text-muted">Retira el perfil, el nombre provisional y sus asociaciones externas. La cuenta y su historial se conservan.</small>
+            @endif
         </form>
     </div></section>
 @stop

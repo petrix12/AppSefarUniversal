@@ -15,6 +15,7 @@
 @stop
 
 @section('content')
+    <div data-role-ai-private>
     @if(session('success'))
         <div class="alert alert-success">{{ session('success') }}</div>
     @endif
@@ -136,6 +137,23 @@
         </div>
 
         <div class="col-lg-7">
+            @php($knowledgeBundle = \App\Support\TreenaRoleKnowledge::entries()[$assistant->role?->name] ?? [])
+            @if($knowledgeBundle)
+                <section class="card"><div class="card-body">
+                    <h2 class="h5">Guía verificada de la App</h2>
+                    <p>Revisa los temas y carga la guía para compartirla con las personas de este rol. Tus aprendizajes manuales y los contenidos archivados se conservan.</p>
+                    <details class="mb-3"><summary>Ver {{ count($knowledgeBundle) }} temas disponibles</summary>
+                        @foreach($knowledgeBundle as $topic)
+                            <h3 class="h6 mt-3">{{ $topic['title'] }}</h3>
+                            <p class="small">{{ $topic['content'] }}</p>
+                        @endforeach
+                    </details>
+                    <form method="POST" action="{{ route('admin.role-ai-assistants.knowledge.bundle', $assistant) }}">
+                        @csrf
+                        <button class="btn btn-outline-primary">Cargar guía verificada para este rol</button>
+                    </form>
+                </div></section>
+            @endif
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <strong>Contexto entrenado</strong>
@@ -204,6 +222,7 @@
                 </div>
             </div>
         </div>
+    </div>
     </div>
 @stop
 

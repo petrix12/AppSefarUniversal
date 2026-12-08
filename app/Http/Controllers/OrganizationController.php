@@ -45,6 +45,12 @@ class OrganizationController extends Controller
 
     public function update(Request $request, OrganizationPosition $position)
     {
+        if ($request->boolean('clear_occupant')) {
+            $request->merge([
+                'user_id' => null, 'employee_name' => '',
+                'hubspot_employee_id' => null, 'monday_employee_id' => null, 'teamleader_employee_id' => null,
+            ]);
+        }
         foreach (['hubspot_employee_id', 'monday_employee_id', 'teamleader_employee_id'] as $field) {
             if ($request->has($field) && is_string($request->input($field))) {
                 $request->merge([$field => strtolower(trim($request->input($field)))]);

@@ -378,8 +378,12 @@
             const tagName = element.tagName.toLowerCase();
             if (['script', 'style', 'noscript', 'template', 'meta', 'link'].includes(tagName)) return false;
 
-            const style = window.getComputedStyle(element);
-            if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+            if (element.closest('[hidden], [aria-hidden="true"], [data-role-ai-private], [data-sensitive]')) return false;
+
+            for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+                const style = window.getComputedStyle(ancestor);
+                if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+            }
 
             const rect = element.getBoundingClientRect();
             if (!rect.width || !rect.height) return false;
@@ -391,6 +395,17 @@
         }
 
         function collectVisibleScreenContext() {
+            let pathname;
+            try {
+                pathname = decodeURIComponent(location.pathname);
+            } catch (_error) {
+                return '';
+            }
+
+            if (/^\/(?:admin\/integrations|admin\/role-ai-assistants|admin\/email-branding|user\/profile|user\/api-tokens)(?:\/|$)/i.test(pathname)) {
+                return '';
+            }
+
             const maxLength = 7000;
             const lines = [];
             const seen = new Set();
@@ -415,6 +430,10 @@
                             return NodeFilter.FILTER_REJECT;
                         }
 
+                        if (parent.closest('[data-role-ai-private], [data-sensitive], input, textarea, select, [contenteditable="true"]')) {
+                            return NodeFilter.FILTER_REJECT;
+                        }
+
                         return NodeFilter.FILTER_ACCEPT;
                     },
                 }
@@ -425,29 +444,6 @@
 
                 if (lines.join('\n').length >= maxLength) break;
             }
-
-            document.querySelectorAll('input, textarea, select').forEach(field => {
-                if (!elementIsVisibleInViewport(field)) return;
-
-                const type = (field.getAttribute('type') || '').toLowerCase();
-                if (['password', 'hidden', 'file'].includes(type)) return;
-
-                const label = field.labels && field.labels.length
-                    ? Array.from(field.labels).map(item => item.textContent).join(' ')
-                    : field.getAttribute('aria-label') || field.getAttribute('name') || field.getAttribute('placeholder') || '';
-
-                let value = '';
-                if (field.tagName.toLowerCase() === 'select') {
-                    value = field.options[field.selectedIndex]?.text || '';
-                } else if (['checkbox', 'radio'].includes(type)) {
-                    value = field.checked ? 'seleccionado' : 'no seleccionado';
-                } else {
-                    value = field.value || '';
-                }
-
-                const line = [label, value].map(normalizeVisibleText).filter(Boolean).join(': ');
-                pushLine(line);
-            });
 
             return lines.join('\n').slice(0, maxLength);
         }

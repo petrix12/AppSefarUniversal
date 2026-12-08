@@ -190,7 +190,7 @@ class OrganizationTest extends TestCase
         $position = $this->position('sistemas');
         $employee = $this->user('Empleado');
         $position->update(['user_id' => $employee->id, 'hubspot_employee_id' => '88', 'monday_employee_id' => '99']);
-        $this->patch(route('organization.update', $position), $this->payload($position, ['user_id' => null, 'employee_name' => '']))->assertRedirect();
+        $this->patch(route('organization.update', $position), $this->payload($position, ['clear_occupant' => 1]))->assertRedirect();
         $this->assertTrue($position->fresh()->is_vacant);
         $this->assertSame('', $position->fresh()->employee_name);
         $this->assertNull($position->fresh()->user_id);
@@ -256,4 +256,39 @@ class OrganizationTest extends TestCase
         DB::table('users')->where('id', $employee->id)->delete();
         $this->assertNull($position->fresh()->user_id);
     }
+    public function test_readiness_reports_missing_identity_and_source_schema_without_personal_data_or_mutations(): void
+    {
+        $position = $this->position('sistemas');
+        $employee = $this->user('Empleado');
+        $position->update(['user_id' => $employee->id, 'hubspot_employee_id' => '123456789']);
+        $this->assertEquals($position->id, $employee->organizationPosition->id);
+        $this->position('comunicaciones')->update(['monday_employee_id' => '998877']);
+        $exit = \Illuminate\Support\Facades\Artisan::call('organization:readiness', ['--json' => true]);
+        $output = \Illuminate\Support\Facades\Artisan::output();
+        $report = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(0, $exit);
+        $this->assertSame(['positions' => 38, 'linked' => 1, 'provisional' => 36, 'vacant' => 1, 'invalid_accounts' => 0], $report['counts']);
+        $rows = collect($report['positions'])->keyBy('position_id');
+        $this->assertSame('configured', $rows[$position->id]['identities']['hubspot']);
+        $this->assertSame('orphaned', $rows[$this->position('comunicaciones')->id]['identities']['monday']);
+        $this->assertFalse($report['source_schema']['hubspot']['negocios']);
+        $this->assertFalse($report['completion_tracking']);
+        foreach ([$employee->name, $employee->email, '123456789', '998877', 'Crisanto Bello'] as $privateValue) {
+            $this->assertStringNotContainsString($privateValue, $output);
+        }
+        $this->assertSame('123456789', $position->fresh()->hubspot_employee_id);
+        $this->assertSame(38, OrganizationPosition::count());
+        Http::assertNothingSent();
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_readiness_fails_clearly_if_organization_schema_is_missing(): void
+    {
+        Schema::drop('organization_positions');
+        $this->assertSame(1, \Illuminate\Support\Facades\Artisan::call('organization:readiness', ['--json' => true]));
+        $report = json_decode(\Illuminate\Support\Facades\Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($report['available']);
+        $this->assertContains('organization_positions', $report['missing_tables']);
+    }
+
 }

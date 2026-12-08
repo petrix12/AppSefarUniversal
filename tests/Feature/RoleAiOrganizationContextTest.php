@@ -6,6 +6,7 @@ use App\Http\Controllers\AdminRoleAiAssistantController;
 use App\Models\RoleAiAssistant;
 use App\Models\User;
 use App\Services\RoleAiAssistantService;
+use App\Models\RoleAiChatSession;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -28,7 +29,7 @@ class RoleAiOrganizationContextTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['organization_positions', 'ai_process_settings', 'role_ai_knowledge_entries', 'role_ai_assistants', 'model_has_roles', 'roles', 'users'] as $table) {
+        foreach (['role_ai_chat_sessions', 'organization_positions', 'ai_process_settings', 'role_ai_knowledge_entries', 'role_ai_assistants', 'model_has_roles', 'roles', 'users'] as $table) {
             Schema::dropIfExists($table);
         }
         parent::tearDown();
@@ -95,6 +96,35 @@ class RoleAiOrganizationContextTest extends TestCase
 
         $this->assertStringContainsString('Cargo: Analista', $prompt);
         $this->assertStringContainsString('Area: Finanzas', $prompt);
+    }
+
+    public function test_screen_context_is_sent_for_the_current_reply_but_never_saved_in_session_history(): void
+    {
+        Schema::create('role_ai_chat_sessions', function (Blueprint $table): void {
+            $table->id(); $table->unsignedBigInteger('assistant_id'); $table->unsignedBigInteger('user_id');
+            $table->string('session_id')->unique(); $table->json('messages'); $table->timestamp('expires_at')->nullable(); $table->timestamps();
+        });
+        $roleId = DB::table('roles')->insertGetId(['name' => 'Ventas', 'guard_name' => 'web']);
+        $assistantId = DB::table('role_ai_assistants')->insertGetId([
+            'role_id' => $roleId, 'name' => 'Asistente Ventas', 'instructions' => 'Ayuda al equipo.',
+            'is_active' => true, 'training_enabled' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $userId = $this->user('Ana');
+        $assistant = RoleAiAssistant::findOrFail($assistantId);
+        $session = RoleAiChatSession::create([
+            'assistant_id' => $assistantId, 'user_id' => $userId, 'session_id' => 'screen-context-test',
+            'messages' => [], 'expires_at' => now()->addHour(),
+        ]);
+        $screenMarker = 'SCREEN-ONLY-EPHEMERAL-DATA-637';
+        config(['services.openrouter.key' => 'test-key']);
+        Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => 'Respuesta de prueba.']]]], 200)]);
+
+        app(RoleAiAssistantService::class)->reply($session, $this->makeUser($userId, 'Ana'), 'Resume esta pantalla.', $screenMarker);
+
+        Http::assertSent(fn ($request) => str_contains(json_encode($request['messages']), $screenMarker));
+        $storedMessages = json_encode($session->fresh()->messages);
+        $this->assertStringNotContainsString($screenMarker, $storedMessages);
+        $this->assertSame('Resume esta pantalla.', $session->fresh()->messages[0]['content']);
     }
 
     public function test_admin_account_list_includes_position_or_clear_unlinked_status_without_n_plus_one(): void

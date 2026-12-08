@@ -7,8 +7,20 @@
 @stop
 
 @section('content')
+    @if(auth()->user()->isInternalUser() && \Illuminate\Support\Facades\Schema::hasTable('organization_positions'))
+        @php($organizationPosition = auth()->user()->organizationPosition)
+        <section class="card card-outline card-primary" aria-label="Cargo en la empresa"><div class="card-body">
+            <h2 class="h5">Cargo en Sefar Universal</h2>
+            @if($organizationPosition)
+                <p class="mb-1"><strong>{{ $organizationPosition->title }}</strong></p>
+                <p class="text-muted mb-0">{{ $organizationPosition->department }}</p>
+            @else
+                <p class="mb-0">Tu perfil aún no tiene un cargo asociado. Solicita a Administración que revise el vínculo en el organigrama.</p>
+            @endif
+        </div></section>
+    @endif
     <div>
-        <div class="max-w-7xl mx-auto py-10 sm:px-6 lg:px-8">
+        <div class="max-w-7xl mx-auto py-10 sm:px-6 lg:px-8" data-role-ai-private>
             @if (Laravel\Fortify\Features::canUpdateProfileInformation())
                 @livewire('profile.update-profile-information-form')
 

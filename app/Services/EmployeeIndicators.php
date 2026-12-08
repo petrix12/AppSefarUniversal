@@ -35,10 +35,20 @@ class EmployeeIndicators
                 ->where('payments.status', 'paid')->whereBetween('payments.paid_at', $range)
                 ->select('payments.currency')->selectRaw('SUM(payments.amount) as total')->groupBy('payments.currency')->get() : null;
 
+        $completedInPeriod = Schema::hasTable('tasks') && Schema::hasColumn('tasks', 'completed_at') && Schema::hasColumn('tasks', 'completed_by_user_id')
+            ? Task::where('completed_by_user_id', $user->id)->where('status', Task::STATUS_COMPLETED)
+                ->whereBetween('completed_at', $range)->count() : null;
+        $sentMessages = Schema::hasTable('communication_messages')
+            && Schema::hasColumn('communication_messages', 'created_by')
+            && Schema::hasColumn('communication_messages', 'sent_at')
+            ? DB::table('communication_messages')->where('created_by', $user->id)
+                ->where('direction', 'out')->where('status', 'sent')->whereBetween('sent_at', $range)->count() : null;
+
         return [
             'start' => $start, 'end' => $end,
             'logins' => $logins ? (clone $logins)->whereBetween('logged_in_at', $range)->count() : null,
             'last_login' => $logins ? (clone $logins)->max('logged_in_at') : null,
+            'tasks_completed_in_period' => $completedInPeriod, 'messages_sent' => $sentMessages,
             'tasks' => $tasks, 'activities' => $activities, 'quotes' => $quotes, 'payments' => $payments,
             // Kanban has no explicit completion state. A final-looking column
             // name cannot reliably establish that a card was completed.

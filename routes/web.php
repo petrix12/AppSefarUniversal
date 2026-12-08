@@ -142,6 +142,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/{assistant}', [AdminRoleAiAssistantController::class, 'show'])->name('show');
             Route::put('/{assistant}', [AdminRoleAiAssistantController::class, 'update'])->name('update');
             Route::post('/{assistant}/knowledge', [AdminRoleAiAssistantController::class, 'storeKnowledge'])->middleware('can:notCliente')->name('knowledge.store');
+            Route::post('/{assistant}/knowledge/bundle', [AdminRoleAiAssistantController::class, 'installBundledKnowledge'])->middleware('can:notCliente')->name('knowledge.bundle');
             Route::patch('/{assistant}/knowledge/{knowledgeEntry}/archive', [AdminRoleAiAssistantController::class, 'archiveKnowledge'])->name('knowledge.archive');
             Route::patch('/{assistant}/knowledge/{knowledgeEntry}/restore', [AdminRoleAiAssistantController::class, 'restoreKnowledge'])->name('knowledge.restore');
         });
