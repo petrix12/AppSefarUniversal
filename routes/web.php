@@ -261,7 +261,8 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         ->prefix('admin/automations')
         ->name('automations.')
         ->group(function () {
-            Route::get('/', [AutomationRuleController::class, 'index'])->name('index');
+            Route::get('/', [AutomationRuleController::class, 'listing'])->name('index');
+            Route::get('/clients', [AutomationRuleController::class, 'clients'])->middleware('throttle:30,1')->name('clients');
             Route::get('/create', [AutomationRuleController::class, 'create'])->name('create');
             Route::post('/', [AutomationRuleController::class, 'store'])->name('store');
             Route::post('/run-due', [AutomationRuleController::class, 'runDue'])->name('run-due');

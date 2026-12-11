@@ -1,34 +1,19 @@
 @extends('adminlte::page')
-
-@section('title', $rule->exists ? 'Editar automatización' : 'Nueva automatización')
-
+@section('title', 'Editor de flujos')
 @section('content_header')
-    <h1><i class="fas fa-bolt mr-2 text-warning"></i>{{ $rule->exists ? 'Editar automatización' : 'Nueva automatización' }}</h1>
+<div class="flow-heading"><div><a href="{{ route('automations.index') }}">← Todos los flujos</a><h1>Diseña lo que pasa después</h1></div><span class="flow-tag">AUTOMATIZACIONES · SEFAR</span></div>
 @stop
-
 @section('content')
-    <form method="POST" action="{{ $rule->exists ? route('automations.update', $rule) : route('automations.store') }}">
-        @csrf
-        @if($rule->exists) @method('PUT') @endif
-        <div class="card card-outline card-primary">
-            <div class="card-body">
-                <div class="row"><div class="col-md-8 form-group"><label>Nombre *</label><input name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name', $rule->name) }}" required>@error('name')<div class="invalid-feedback">{{ $message }}</div>@enderror</div>
-                    <div class="col-md-4 form-group"><label>Entidad</label><select name="entity_type" class="form-control"><option value="client" @selected(old('entity_type', $rule->entity_type) === 'client')>Representado</option><option value="global" @selected(old('entity_type', $rule->entity_type) === 'global')>Global</option></select></div></div>
-                <div class="form-group"><label>Descripción</label><textarea name="description" class="form-control" rows="2">{{ old('description', $rule->description) }}</textarea></div>
-                <div class="row"><div class="col-md-4 form-group"><label>Tipo de disparador *</label><select name="trigger_type" class="form-control"><option value="event" @selected(old('trigger_type', $rule->trigger_type) === 'event')>Evento de la App o webhook</option><option value="date_field" @selected(old('trigger_type', $rule->trigger_type) === 'date_field')>Fecha de un campo</option><option value="schedule" @selected(old('trigger_type', $rule->trigger_type) === 'schedule')>Programación cron</option></select></div>
-                    <div class="col-md-4 form-group"><label>Evento</label><input name="trigger_event" class="form-control" value="{{ old('trigger_event', $rule->trigger_event) }}" placeholder="client.field_changed"><small class="form-text text-muted">Para webhooks, usa <code>webhook.{sourcekey}.{event}</code>; confirma el nombre del evento y la forma del contexto con quien configura el webhook.</small></div>
-                    <div class="col-md-4 form-group"><label>Zona horaria *</label><input name="timezone" class="form-control" value="{{ old('timezone', $rule->timezone ?: config('app.timezone')) }}" required></div></div>
-                <div class="form-group"><label>Expresión cron</label><input name="cron_expression" class="form-control" value="{{ old('cron_expression', $rule->cron_expression) }}" placeholder="0 9 * * 1-5"><small class="form-text text-muted">Solo para “Programación cron”. Ejemplo: <code>0 9 * * 1-5</code> ejecuta de lunes a viernes a las 9:00.</small></div>
-                <details class="form-group" @if($errors->has('trigger_config_json') || $errors->has('conditions_json')) open @endif><summary class="font-weight-bold mb-2">Condiciones y datos del disparador (avanzado)</summary>
-                <div class="form-group"><label>Configuración del disparador (JSON)</label><textarea name="trigger_config_json" class="form-control font-monospace @error('trigger_config_json') is-invalid @enderror" rows="5">{{ old('trigger_config_json', $triggerConfigJson) }}</textarea>@error('trigger_config_json')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    <small class="form-text text-muted">Fecha: <code>{"field_key":"fecha_vencimiento","offset_minutes":-43200,"catch_up":false}</code>. Cron para representado específico: <code>{"client_id":123}</code>.</small></div>
-                <div class="form-group"><label>Condiciones (JSON)</label><textarea name="conditions_json" class="form-control font-monospace @error('conditions_json') is-invalid @enderror" rows="5">{{ old('conditions_json', $conditionsJson) }}</textarea>@error('conditions_json')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    <small class="form-text text-muted">Ejemplo: <code>{"all":[{"path":"field.new_value","operator":"equals","value":"Pendiente"}]}</code></small></div>
-                </details>
-                @include('automations.partials.guided-builder')
-                <div class="custom-control custom-switch"><input type="checkbox" class="custom-control-input" id="is_active" name="is_active" value="1" @checked(old('is_active', $rule->exists ? $rule->is_active : false))><label class="custom-control-label" for="is_active">Regla activa</label></div>
-            </div>
-            <div class="card-footer d-flex justify-content-between"><a href="{{ route('automations.index') }}" class="btn btn-outline-secondary">Cancelar</a><button class="btn btn-primary"><i class="fas fa-save mr-1"></i>Guardar automatización</button></div>
-        </div>
-    </form>
+@if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
+<form id="flow-form" data-clients="{{ route('automations.clients') }}" method="POST" action="{{ $rule->exists ? route('automations.update', $rule) : route('automations.store') }}">
+@csrf
+@if($rule->exists) @method('PUT') @endif
+<div class="flow-toolbar"><input aria-label="Nombre del flujo" name="name" value="{{ old('name', $rule->name) }}" placeholder="Ponle un nombre al flujo" required maxlength="255"><label class="flow-state"><input id="is_active" name="is_active" type="checkbox" value="1" @checked(old('is_active', $rule->exists ? $rule->is_active : false))> Activo</label><button class="flow-primary" type="submit">Guardar flujo</button></div>
+<p id="flow-error" class="text-danger" role="alert"></p>
+<div class="flow-workspace"><section class="flow-canvas" aria-label="Lienzo del flujo"><div class="flow-canvas-tools"><span>Selecciona un bloque para editarlo</span><div><button type="button" id="flow-out" aria-label="Alejar">−</button><button type="button" id="flow-fit">Encajar</button><button type="button" id="flow-in" aria-label="Acercar">+</button></div></div><div class="flow-scroll"><div id="flow-world"><svg id="flow-lines" aria-hidden="true"></svg><div class="flow-column"><span class="flow-step">01 · CUANDO OCURRE</span><button type="button" class="flow-node trigger-node" id="flow-trigger"></button></div><div class="flow-column"><span class="flow-step">02 · SI SE CUMPLE</span><button type="button" class="flow-node filter-node" id="flow-filter"></button><span class="flow-stop">No cumple → termina</span></div><div class="flow-column"><span class="flow-step">03 · ENTONCES</span><div id="flow-actions"></div><button type="button" class="flow-add" id="flow-add">＋ Añadir acción</button></div></div></div><p class="flow-footnote">Cada acción parte del disparador y tiene su propia espera. Las acciones se ejecutan de forma independiente.</p></section><aside class="flow-inspector" aria-label="Configuración del bloque"><div id="flow-panel"></div></aside></div>
+<details class="flow-advanced" id="flow-advanced"><summary>Opciones avanzadas</summary><p>Para configuraciones personalizadas. Los cambios se reflejan en el lienzo.</p><label>Descripción<textarea class="form-control" name="description">{{ old('description', $rule->description) }}</textarea></label><label>Ámbito<select name="entity_type" class="form-control"><option value="client" @selected(old('entity_type',$rule->entity_type)==='client')>Representado</option><option value="global" @selected(old('entity_type',$rule->entity_type)==='global')>Global</option></select></label><label>Tipo<select name="trigger_type" class="form-control">@foreach(['event'=>'Evento','date_field'=>'Fecha','schedule'=>'Horario'] as $value=>$label)<option value="{{ $value }}" @selected(old('trigger_type',$rule->trigger_type)===$value)>{{ $label }}</option>@endforeach</select></label><label>Evento<input name="trigger_event" class="form-control" value="{{ old('trigger_event',$rule->trigger_event) }}"></label><label>Horario cron<input name="cron_expression" class="form-control" value="{{ old('cron_expression',$rule->cron_expression) }}"></label><label>Zona horaria<input name="timezone" class="form-control" required value="{{ old('timezone',$rule->timezone ?: config('app.timezone')) }}"></label><label>Datos del disparador<textarea name="trigger_config_json" class="form-control" data-role-ai-private>{{ old('trigger_config_json',$triggerConfigJson) }}</textarea></label><label>Condiciones<textarea name="conditions_json" class="form-control" data-role-ai-private>{{ old('conditions_json',$conditionsJson) }}</textarea></label><label>Acciones<textarea id="actions-json" name="actions_json" class="form-control" data-role-ai-private>{{ old('actions_json',$actionsJson) }}</textarea></label></details>
+</form>
+<script id="flow-catalog" type="application/json">{!! json_encode($catalog, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 @stop
+@section('css')<link rel="stylesheet" href="{{ asset('css/automation-flow.css') }}">@stop
+@section('js')<script src="{{ asset('js/automation-flow-core.js') }}"></script><script src="{{ asset('js/automation-flow-editor.js') }}"></script>@stop

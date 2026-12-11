@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use JsonException;
+use App\Support\AutomationFlowCatalog;
+use App\Models\User;
 
 class AutomationRuleController extends Controller
 {
@@ -18,22 +20,27 @@ class AutomationRuleController extends Controller
         $this->middleware(['auth', 'can:administrador', 'can:notCliente']);
     }
 
-    public function index()
+    public function listing(Request $request)
     {
+        $filters=$request->validate(['q'=>'nullable|string|max:150','state'=>'nullable|in:all,active,paused']);
         $rules = AutomationRule::query()
+            ->when($filters['q']??null,fn ($q,$term)=>$q->where('name','like','%'.addcslashes($term,'%_\\').'%'))
+            ->when(($filters['state']??'all')!=='all',fn ($q)=>$q->where('is_active',($filters['state']??'')==='active'))
+            ->with(['actions'=>fn ($query)=>$query->where('is_active',true)])
             ->withCount([
                 'actions' => fn ($query) => $query->where('is_active', true),
                 'runs',
             ])
             ->latest()
-            ->paginate(20);
+            ->paginate(12)->withQueryString();
+        $totals=['all'=>AutomationRule::count(),'active'=>AutomationRule::active()->count(),'paused'=>AutomationRule::where('is_active',false)->count()];
         $recentRuns = AutomationRun::query()
             ->with(['rule:id,name', 'action:id,action_type'])
             ->latest()
             ->limit(15)
             ->get();
 
-        return view('automations.index', compact('rules', 'recentRuns'));
+        return view('automations.index', compact('rules', 'recentRuns','filters','totals'));
     }
 
     public function create(Request $request)
@@ -42,15 +49,25 @@ class AutomationRuleController extends Controller
         $event = is_string($event) && preg_match('/^webhook\.[A-Za-z0-9]{40}\.[A-Za-z0-9._-]{1,20}$/', $event)
             ? $event : AutomationEngine::EVENT_FIELD_CHANGED;
 
-        return view('automations.form', [
-            'rule' => new AutomationRule([
+        $rule = new AutomationRule([
                 'entity_type' => 'client',
                 'trigger_type' => AutomationRule::TRIGGER_EVENT,
                 'trigger_event' => $event,
                 'timezone' => config('app.timezone'),
                 'is_active' => false,
-            ]),
-            'actionsJson' => $this->prettyJson([]),
+            ]);
+        $actions=[];
+        if ($request->query('preset')==='stage-followup') {
+            $rule->trigger_event=AutomationEngine::EVENT_WORKFLOW_TRANSITIONED;
+            $actions=[['type'=>'create_task','delay_minutes'=>0,'config'=>['title'=>'Revisar avance de {{client.name}}','description'=>'Revisar el cambio de etapa y el siguiente paso.','assignee'=>'owner']]];
+        } elseif ($request->query('preset')==='date-reminder') {
+            $rule->trigger_type=AutomationRule::TRIGGER_DATE_FIELD;
+            $actions=[['type'=>'notify_user','delay_minutes'=>0,'config'=>['title'=>'Revisar una fecha de {{client.name}}','body'=>'Hay una fecha del expediente que requiere atención.','recipient'=>'owner','send_email'=>false]]];
+        }
+        return view('automations.form', [
+            'rule'=>$rule,
+            'catalog'=>(new AutomationFlowCatalog)->forEditor($rule),
+            'actionsJson' => $this->prettyJson($actions),
             'conditionsJson' => $this->prettyJson([]),
             'triggerConfigJson' => $this->prettyJson([]),
         ]);
@@ -80,6 +97,7 @@ class AutomationRuleController extends Controller
 
         return view('automations.form', [
             'rule' => $automation,
+            'catalog'=>(new AutomationFlowCatalog)->forEditor($automation),
             'actionsJson' => $this->prettyJson($automation->actions->map(fn (AutomationAction $action) => [
                 'type' => $action->action_type,
                 'delay_minutes' => $action->delay_minutes,
@@ -88,6 +106,16 @@ class AutomationRuleController extends Controller
             'conditionsJson' => $this->prettyJson($automation->conditions ?? []),
             'triggerConfigJson' => $this->prettyJson($automation->trigger_config ?? []),
         ]);
+    }
+
+    public function clients(Request $request)
+    {
+        $data=$request->validate(['q'=>['required','string','min:2','max:100']]);
+        $term='%'.addcslashes($data['q'],'%_\\').'%';
+        $clients=User::whereHas('roles',fn ($q)=>$q->where('name','Cliente'))
+            ->where(fn ($q)=>$q->where('name','like',$term)->orWhere('email','like',$term))
+            ->orderBy('name')->limit(12)->get(['id','name'])->map(fn ($user)=>['id'=>$user->id,'name'=>$user->name]);
+        return response()->json(['data'=>$clients])->header('Cache-Control','private, no-store');
     }
 
     public function update(Request $request, AutomationRule $automation)

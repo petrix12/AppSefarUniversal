@@ -1,0 +1,299 @@
+.flow-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    color: #093143;
+}
+.flow-heading h1 {
+    font-size: 26px;
+    font-weight: 700;
+    margin-top: 8px;
+}
+.flow-heading a {
+    color: #0b5970;
+}
+.flow-tag,
+.flow-step {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: #657983;
+}
+.flow-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 18px 22px;
+    background: #fff;
+    border: 1px solid #dce5e8;
+    border-radius: 14px 14px 0 0;
+}
+.flow-toolbar > input {
+    flex: 1;
+    min-width: 100px;
+    border: 0;
+    font-size: 21px;
+    font-weight: 700;
+    color: #093143;
+}
+.flow-state {
+    margin: 0;
+    white-space: nowrap;
+    font-size: 14px;
+}
+.flow-primary {
+    background: #0b5970;
+    color: white;
+    border: 0;
+    border-radius: 7px;
+    padding: 11px 18px;
+    font-weight: 700;
+}
+.flow-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    border: 1px solid #dce5e8;
+    border-top: 0;
+    border-radius: 0 0 14px 14px;
+    overflow: hidden;
+    min-height: 570px;
+}
+.flow-canvas {
+    background-color: #f3f7f8;
+    background-image: radial-gradient(#cedce1 1px, transparent 1px);
+    background-size: 18px 18px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.flow-canvas-tools {
+    padding: 17px;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: #617883;
+}
+.flow-canvas-tools button {
+    background: white;
+    border: 1px solid #dce5e8;
+    border-radius: 5px;
+    padding: 4px 9px;
+    color: #093143;
+}
+.flow-scroll {
+    overflow: auto;
+    flex: 1;
+    min-height: 420px;
+}
+#flow-world {
+    position: relative;
+    width: 910px;
+    min-height: 400px;
+    padding: 36px 25px;
+    display: grid;
+    grid-template-columns: 240px 240px 260px;
+    gap: 60px;
+    transform-origin: top left;
+}
+.flow-column {
+    position: relative;
+    z-index: 1;
+}
+.flow-step {
+    display: block;
+    margin-bottom: 22px;
+}
+.flow-node {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 1px solid #cfdee3;
+    background: #fff;
+    border-radius: 12px;
+    padding: 19px 17px;
+    color: #093143;
+    box-shadow: 0 5px 12px #09314308;
+    position: relative;
+    margin-bottom: 14px;
+}
+.flow-node.selected {
+    outline: 2px solid #0b5970;
+    outline-offset: 3px;
+}
+.flow-node strong {
+    display: block;
+    font-size: 16px;
+    line-height: 1.4;
+}
+.flow-node small {
+    display: block;
+    color: #6a7d86;
+    margin-top: 8px;
+    line-height: 1.5;
+}
+.flow-icon {
+    display: block;
+    color: #a17f48;
+    font-size: 21px;
+    margin-bottom: 9px;
+}
+.flow-node .flow-delay {
+    display: inline-block;
+    background: #f8f0e3;
+    color: #83622c;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    margin-top: 13px;
+}
+.flow-add {
+    width: 100%;
+    border: 1px dashed #7296a5;
+    border-radius: 10px;
+    padding: 14px;
+    background: #ffffff99;
+    color: #0b5970;
+    font-weight: 700;
+}
+.flow-stop {
+    display: block;
+    margin-top: 18px;
+    color: #7e8e96;
+    font-size: 12px;
+    text-align: center;
+}
+.flow-footnote {
+    font-size: 12px;
+    color: #617883;
+    padding: 14px 20px;
+    margin: 0;
+    border-top: 1px solid #dce5e8;
+    background: #f3f7f8;
+}
+#flow-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+.flow-inspector {
+    background: #fff;
+    border-left: 1px solid #dce5e8;
+    padding: 24px;
+    max-height: 740px;
+    overflow: auto;
+}
+.flow-inspector h2 {
+    font-size: 21px;
+    font-weight: 700;
+    color: #093143;
+}
+.flow-inspector p {
+    color: #657983;
+    font-size: 13px;
+}
+.flow-inspector label {
+    display: block;
+    font-size: 13px;
+    color: #294956;
+    margin: 18px 0 0;
+}
+.flow-inspector input:not([type="checkbox"]),
+.flow-inspector textarea,
+.flow-inspector select {
+    display: block;
+    width: 100%;
+    border: 1px solid #ccdbe1;
+    border-radius: 6px;
+    padding: 9px;
+    margin-top: 7px;
+    background: #fff;
+    color: #193f50;
+}
+.flow-inspector button {
+    border: 1px solid #ccdade;
+    border-radius: 6px;
+    background: #fff;
+    color: #0b5970;
+    padding: 8px 11px;
+    margin: 10px 5px 0 0;
+}
+.flow-inspector button.flow-palette {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 16px;
+}
+.flow-inspector .flow-remove {
+    color: #a74444;
+}
+.flow-condition {
+    border-top: 1px solid #e4ebed;
+    margin-top: 20px;
+    padding-top: 5px;
+}
+.flow-advanced {
+    margin: 22px 0;
+    background: white;
+    padding: 18px;
+    border-radius: 10px;
+    border: 1px solid #dce5e8;
+}
+.flow-advanced > label {
+    display: block;
+    margin-top: 15px;
+}
+.flow-advanced summary {
+    cursor: pointer;
+    color: #506b77;
+    font-weight: 600;
+}
+.flow-advanced textarea {
+    font-family: monospace;
+    font-size: 12px;
+    min-height: 90px;
+}
+.flow-node:focus-visible,
+.flow-add:focus-visible,
+button:focus-visible {
+    outline: 3px solid #dbba72;
+    outline-offset: 3px;
+}
+@media (max-width: 1100px) {
+    .flow-workspace {
+        grid-template-columns: minmax(0, 1fr) 300px;
+    }
+}
+@media (max-width: 760px) {
+    .flow-workspace {
+        display: block;
+    }
+    .flow-inspector {
+        border-left: 0;
+        border-top: 1px solid #dce5e8;
+        max-height: none;
+    }
+    .flow-heading {
+        display: block;
+    }
+    .flow-tag {
+        display: none;
+    }
+    .flow-toolbar {
+        flex-wrap: wrap;
+        padding: 15px;
+    }
+    .flow-toolbar > input {
+        flex-basis: 100%;
+    }
+    .flow-canvas-tools > span {
+        max-width: 155px;
+    }
+    .flow-heading h1 {
+        font-size: 23px;
+    }
+}

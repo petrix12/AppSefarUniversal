@@ -231,4 +231,78 @@ class AutomationWebhookAdminTest extends TestCase
         $this->assertSame(0, $xpath->query('//input[@id="is_active"]/@checked')->length);
         $this->assertSame('[]', trim($document->getElementById('actions-json')->textContent));
     }
+    public function test_visual_templates_and_catalog_do_not_activate_or_expose_secrets(): void
+    {
+        $admin = $this->user('Administrador');
+        $source = $this->source($this->user('Cliente'));
+        foreach (['stage-followup', 'date-reminder'] as $preset) {
+            $this->actingAs($admin)->get(route('automations.create', ['preset' => $preset]))
+                ->assertOk()->assertSee('flow-world')->assertSee('flow-panel')
+                ->assertDontSee('admin-test-secret');
+        }
+        $this->assertSame(0, AutomationRule::count());
+        $this->assertFalse($source->fresh()->is_enabled);
+    }
+
+    public function test_visual_editor_preserves_advanced_values_and_listing_filters(): void
+    {
+        $admin = $this->user('Administrador');
+        $conditions = ['all' => [['path'=>'field.new_value','operator'=>'in','value'=>[false, 0, '0']]]];
+        $config = ['title'=>'Legacy notice','recipient'=>'user','user_id'=>$admin->id,'send_email'=>true,'store_in_app'=>false,'category'=>'custom','extra'=>['keep'=>true]];
+        $rule = AutomationRule::create(['name'=>'Existing flow','entity_type'=>'client','trigger_type'=>'event','trigger_event'=>'client.field_changed','timezone'=>'America/Caracas','conditions'=>$conditions,'is_active'=>false]);
+        AutomationAction::create(['automation_rule_id'=>$rule->id,'position'=>0,'action_type'=>'notify_user','delay_minutes'=>120,'config'=>$config,'is_active'=>true]);
+        $response = $this->actingAs($admin)->get(route('automations.edit',$rule))->assertOk();
+        $doc = new \DOMDocument();
+        @$doc->loadHTML($response->getContent());
+        $this->assertSame($config, json_decode($doc->getElementById('actions-json')->textContent,true)[0]['config']);
+        $this->put(route('automations.update', $rule), [
+            'name'=>'Existing flow', 'entity_type'=>'client', 'trigger_type'=>'event',
+            'trigger_event'=>'client.field_changed', 'timezone'=>'America/Caracas',
+            'trigger_config_json'=>'{}', 'conditions_json'=>json_encode($conditions),
+            'actions_json'=>json_encode([['type'=>'notify_user','delay_minutes'=>120,'config'=>$config]]),
+        ])->assertRedirect();
+        $this->assertSame($conditions, $rule->fresh()->conditions);
+        $this->assertSame($config, $rule->actions()->where('is_active', true)->first()->config);
+        $this->get(route('automations.index',['state'=>'paused','q'=>'Existing']))->assertOk()->assertSee('Existing flow')->assertSee('Abrir flujo')->assertDontSee('Eliminar');
+        $this->get(route('automations.index',['state'=>'active']))->assertOk()->assertDontSee('Existing flow');
+    }
+
+    public function test_client_picker_only_exposes_names_to_internal_admins(): void
+    {
+        $admin = $this->user('Administrador');
+        $client = $this->user('Cliente');
+        $this->actingAs($admin)->getJson(route('automations.clients',['q'=>'Test']))->assertOk()
+            ->assertExactJson(['data'=>[['id'=>$client->id,'name'=>$client->name]]]);
+        $this->actingAs($this->user('Empleado'))->getJson(route('automations.clients',['q'=>'Test']))->assertForbidden();
+        $client->givePermissionTo('administrador');
+        $this->actingAs($client)->getJson(route('automations.clients',['q'=>'Test']))->assertForbidden();
+    }
+
+    public function test_editor_catalog_loads_real_field_and_workflow_options(): void
+    {
+        Schema::create('custom_field_definitions', function (Blueprint $table): void {
+            $table->id(); $table->string('entity_type'); $table->string('key'); $table->string('label');
+            $table->string('data_type'); $table->text('options')->nullable();
+            $table->boolean('is_active')->default(true); $table->integer('sort_order')->default(0);
+        });
+        Schema::create('workflow_boards', function (Blueprint $table): void {
+            $table->id(); $table->string('name'); $table->boolean('is_active')->default(true);
+        });
+        Schema::create('workflow_stages', function (Blueprint $table): void {
+            $table->id(); $table->unsignedBigInteger('workflow_board_id'); $table->string('name');
+            $table->boolean('is_active')->default(true); $table->integer('sort_order')->default(0);
+        });
+        try {
+            DB::table('custom_field_definitions')->insert(['entity_type'=>'client','key'=>'deadline','label'=>'Vencimiento','data_type'=>'date']);
+            $boardId = DB::table('workflow_boards')->insertGetId(['name'=>'Seguimiento']);
+            DB::table('workflow_stages')->insert(['workflow_board_id'=>$boardId,'name'=>'Revisión']);
+            $this->actingAs($this->user('Administrador'))->get(route('automations.create'))->assertOk()
+                ->assertViewHas('catalog', fn ($catalog) => $catalog['fields'][0]['label'] === 'Vencimiento' && $catalog['boards'][0]['name'] === 'Seguimiento' && $catalog['boards'][0]['stages'][0]['name'] === 'Revisión');
+        } finally {
+            Schema::drop('workflow_stages');
+            Schema::drop('workflow_boards');
+            Schema::drop('custom_field_definitions');
+        }
+    }
+
 }
