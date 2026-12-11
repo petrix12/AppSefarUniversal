@@ -27,6 +27,9 @@ use App\Http\Middleware\EnsureMcpReadToken;
 
 // Las rutas de negocio requieren sesión/token; los receptores firmados se declaran aparte al final.
 Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/v1/communications/external', \App\Http\Controllers\Api\ExternalCommunicationController::class)
+        ->middleware([EnsureInternalApiToken::class.':communications:ingest','throttle:60,1'])
+        ->name('api.communications.external');
     Route::post('/v1/clientes/delivery-permission', [\App\Http\Controllers\Api\ClientRestrictionApiController::class, 'delivery'])
         ->middleware(EnsureInternalApiToken::class.':client-blocks:read')->name('api.client-blocks.delivery');
     Route::post('/v1/clientes/reconcile-retirement', [\App\Http\Controllers\Api\ClientRestrictionApiController::class, 'refresh'])

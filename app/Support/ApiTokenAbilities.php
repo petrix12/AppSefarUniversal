@@ -14,6 +14,7 @@ class ApiTokenAbilities
         'client-blocks:sync' => 'Comprobar retiro de representados desde HubSpot',
         'brightbean:sync' => 'BrightBean: sincronizar mensajes',
         'brightbean:ai' => 'BrightBean: generar respuestas con IA',
+        'communications:ingest' => 'Comunicaciones: registrar historial externo',
         'delete' => 'Eliminar',
         'whatsapp:read' => 'WhatsApp: consultar mensajes pendientes',
         'whatsapp:update' => 'WhatsApp: registrar envíos y errores',

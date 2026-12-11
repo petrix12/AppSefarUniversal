@@ -13,6 +13,7 @@ class RestrictClientRoutes
         'inicio', 'client-access-blocked', 'adminlte.darkmode.toggle',
         'clientes.tree', 'clientes.google-review', 'clientes.salir', 'clientes.procesar',
         'clientes.getinfo', 'clientes.pay', 'clientes.pagospendientes', 'clientes.status',
+        'clientes.form001-native', 'clientes.form001-native.store', 'clientes.form001-native.file',
         'clientes.meeting', 'clientes.meeting.availability', 'clientes.meeting.book',
         'clientes.meetings', 'clientes.consultations', 'clientes.consultations.purchase', 'clientes.consultations.checkout',
         'kalendia.timezone',

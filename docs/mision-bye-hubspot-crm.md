@@ -97,6 +97,16 @@ Hay formularios de registro, componentes heredados de Monday/HubSpot y un motor 
 
 **Propuesta:** formulario → envío versionado → validación → evento interno → automatización. Cada envío debe conservar versión, consentimiento, origen y relación con lead/cliente. Las acciones deben usar cola e idempotencia para no crear duplicados ni bucles.
 
+#### Captura nativa del formulario 001
+
+La preparación del 10–11 de diciembre añade `/formulario-001` como captura autenticada del propio representado, con cinco esquemas públicos versionados bajo `resources/form001`. Los esquemas se obtuvieron del formulario publicado de HubSpot y contienen campos, opciones, obligatoriedad y condiciones. No son respuestas de clientes. El servicio sigue resolviendo las variantes aplicables por servicios usando el catálogo local; esa selección no consulta la API remota.
+
+La captura conserva el primer registro y no sustituye automáticamente `/getinfo`. La revisión administrativa se abre desde la pestaña 001 del COS. Cada entrega guarda usuario, origen, esquema presentado, hash, respuestas y metadatos de documentos; las respuestas, el esquema y los metadatos de archivos se cifran. El hash mostrado debe coincidir al enviar o la App exige recargar. El correo y el servicio ocultos proceden del perfil y activan las condiciones correspondientes sin aceptar que el navegador los suplante. Un reintento con la misma clave y otros datos devuelve conflicto; una nueva entrega conserva las anteriores.
+
+Los archivos se guardan en el disco local privado y solo los descarga su titular o Administración interna. Se admiten PDF, JPG y PNG hasta 10 MB por campo. Se deben comprobar los límites del servidor PHP y el respaldo del almacenamiento antes de publicar. Las pantallas se excluyen del contexto de Treena. La tabla se instala con `2026_12_10_180000_create_form001_submissions_table.php`.
+
+Esta fase no cambia `pay`, `cerocerouno`, permisos, árbol genealógico ni dispara sincronización de Monday/HubSpot o automatizaciones al recibir una entrega. Para reemplazar el paso actual hay que validar los recorridos por servicio, documentos, condiciones y mapeo al árbol, así como las acciones posteriores al registro. Todavía no es un constructor general de formularios ni una migración de todas las respuestas históricas de HubSpot.
+
 ## Arquitectura de datos propuesta
 
 La App debe conservar una separación estricta:

@@ -45,6 +45,8 @@ class CommunicationsTest extends TestCase
             'database/migrations/2026_11_04_120000_create_brightbean_integration_tables.php',
             'database/migrations/2026_11_05_170000_create_brightbean_outbound_messages_table.php',
             'database/migrations/2026_12_04_140000_create_communications_and_quote_automations.php',
+            'database/migrations/2026_12_10_190000_add_external_source_to_communication_threads.php',
+            'database/migrations/2026_12_11_010000_create_whatsapp_qr_accounts.php',
         ]])->assertExitCode(0);
         $this->assertSame($userColumns,Schema::getColumnListing('users'));
         foreach (['Administrador','Ventas'] as $role) Role::findOrCreate($role);
@@ -347,6 +349,54 @@ class CommunicationsTest extends TestCase
         $task=CrmQuoteAutomationTask::where('kind','reply')->sole(); app(CrmQuoteAutomationService::class)->process($task->id);
         $this->assertSame(1,CommunicationMessage::where('kind','negative_alert')->count());
         $this->assertStringContainsString('Sistemas',CommunicationMessage::where('kind','negative_alert')->sole()->body);
+    }
+    public function test_quote_reply_list_previews_the_customer_answer_instead_of_a_later_outgoing_message(): void
+    {
+        $delivery=$this->sent();
+        $reply=$this->inbox($delivery,'Necesito aclarar el alcance antes de pagar.');
+        $reply->update(['classification'=>'help']);
+        CommunicationMessage::create(['thread_id'=>$reply->thread_id,'direction'=>'out','kind'=>'manual','status'=>'sent',
+            'body'=>'Último aviso del vendedor','source_key'=>'later-outgoing','recipients'=>[],'sent_at'=>now()]);
+        CommunicationMessage::create(['thread_id'=>$reply->thread_id,'direction'=>'in','kind'=>'manual','status'=>'deleted',
+            'quote_id'=>$delivery->crm_quote_id,'body'=>'Respuesta eliminada','source_key'=>'deleted-reply','recipients'=>[]]);
+        $other=User::factory()->create(['email'=>'bounce-only@example.test','owner_id'=>$this->seller->id])->syncRoles('Cliente');
+        $bounced=$this->sent($this->quote($other)); $bounced->mailLog->update(['status'=>'bounced','bounced_at'=>now()]);
+        $page=$this->actingAs($this->admin)->get(route('communications.index',['folder'=>'replies']))->assertOk();
+        $threads=$page->viewData('threads');
+        $this->assertSame(1,$threads->total());
+        $this->assertSame($reply->id,$threads->first()->latestQuoteReply->id);
+        $this->assertStringContainsString('Necesito aclarar el alcance',$threads->first()->latestQuoteReply->body);
+        $page->assertSee('Necesita ayuda')->assertSee('Sin atender')->assertDontSee('bounce-only@example.test');
+        $outsider=User::factory()->create()->syncRoles('Ventas');
+        $hidden=$this->actingAs($outsider)->get(route('communications.index',['folder'=>'replies']));
+        if ($hidden->status()===200) $this->assertSame(0,$hidden->viewData('threads')->total());
+        else $hidden->assertForbidden();
+    }
+    public function test_multiple_whatsapp_numbers_keep_separate_filters_aliases_and_contact_tabs(): void
+    {
+        $workspace=(string)Str::uuid(); $connection=(string)Str::uuid();
+        $first=CommunicationThread::create(['identity'=>'multi-number-one','channel'=>'whatsapp','client_id'=>$this->person->id,
+            'workspace_id'=>$workspace,'connection_id'=>$connection,'conversation_id'=>(string)Str::uuid(),'last_message_at'=>now()]);
+        $second=CommunicationThread::create(['identity'=>'multi-number-two','channel'=>'whatsapp','client_id'=>$this->person->id,
+            'workspace_id'=>$workspace,'connection_id'=>(string)Str::uuid(),'conversation_id'=>(string)Str::uuid(),'last_message_at'=>now()]);
+        $otherPerson=User::factory()->create(['owner_id'=>$this->admin->id])->syncRoles('Cliente');
+        $other=CommunicationThread::create(['identity'=>'multi-number-other-workspace','channel'=>'whatsapp','client_id'=>$otherPerson->id,
+            'workspace_id'=>(string)Str::uuid(),'connection_id'=>$connection,'conversation_id'=>(string)Str::uuid(),'last_message_at'=>now()]);
+        $accounts=app(\App\Services\CommunicationChannelAccounts::class);
+        $key=$accounts->key($workspace,$connection,'whatsapp');
+        $this->actingAs($this->admin)->get(route('communications.channel-accounts'))->assertOk()->assertSee('Números y redes sociales');
+        $this->put(route('communications.channel-accounts.update',$key),['label'=>'WhatsApp Ventas'])->assertRedirect();
+        $this->assertStringNotContainsString('WhatsApp Ventas',\App\Models\Setting::get('communications.channel_label.'.$key));
+        $page=$this->get(route('communications.index',['account'=>$key,'thread'=>$first->id]))->assertOk()->assertSee('WhatsApp Ventas');
+        $this->assertSame([$first->id],$page->viewData('threads')->getCollection()->modelKeys());
+        $this->assertCount(2,$page->viewData('channels')->get('whatsapp'));
+        $this->assertCount(3,$page->viewData('channelAccounts'));
+        $this->get(route('communications.index',['account'=>$key,'thread'=>$second->id]))->assertStatus(422);
+        $this->actingAs($this->seller);
+        $visible=$accounts->forUser($this->seller); $this->assertCount(2,$visible);
+        $this->assertFalse($visible->has($accounts->key($other->workspace_id,$connection,'whatsapp')));
+        $this->put(route('communications.channel-accounts.update',$key),['label'=>'Intento de cambio'])->assertForbidden();
+        $this->get(route('communications.index',['account'=>$accounts->key($other->workspace_id,$connection,'whatsapp')]))->assertNotFound();
     }
     public function test_historical_responses_are_imported_during_migration_without_creating_automation_tasks(): void
     {

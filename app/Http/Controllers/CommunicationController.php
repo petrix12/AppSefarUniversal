@@ -35,8 +35,14 @@ class CommunicationController extends Controller
     {
         abort_unless($this->communications->ready(),503,'Aplica la migración de comunicaciones para abrir la bandeja.');
         $data=$request->validate(['thread'=>'nullable|integer|min:1','client'=>'nullable|integer|min:1','lead'=>'nullable|integer|min:1',
-            'q'=>'nullable|string|max:100','channel'=>'nullable|in:email,whatsapp,instagram,facebook,telegram','folder'=>'nullable|in:all,replies,unread,negative,review,sent','quote'=>'nullable|integer|min:1','nuevo'=>'nullable|boolean']);
+            'q'=>'nullable|string|max:100','channel'=>'nullable|in:email,whatsapp,instagram,facebook,telegram','account'=>'nullable|string|regex:/^[a-f0-9]{64}$/D','folder'=>'nullable|in:all,replies,unread,negative,review,sent','quote'=>'nullable|integer|min:1','nuevo'=>'nullable|boolean']);
+        $channelAccounts=app(\App\Services\CommunicationChannelAccounts::class)->forUser($request->user());
         $query=$this->access->scope(CommunicationThread::query(),$request->user());
+        if (!empty($data['account'])) {
+            $channelAccount=$channelAccounts->get($data['account']);
+            abort_unless($channelAccount,404);
+            $query->where('workspace_id',$channelAccount['workspace_id'])->where('connection_id',$channelAccount['connection_id'])->where('channel',$channelAccount['channel']);
+        }
         if (!empty($data['q'])) $query->where(fn ($q)=>$q->where('contact_name','like','%'.addcslashes($data['q'],'%_\\').'%')->orWhere('contact_email','like','%'.addcslashes($data['q'],'%_\\').'%'));
         if (!empty($data['channel'])) $query->where('channel',$data['channel']);
         if (!empty($data['quote'])) $query->whereHas('messages',fn ($m)=>$m->where('quote_id',$data['quote']));
@@ -50,9 +56,11 @@ class CommunicationController extends Controller
                 if ($folder==='review') $m->whereNull('handled_at')->where(fn ($c)=>$c->whereNull('classification')->orWhere('classification','unknown')->orWhere('confidence','<',config('communications.ai_min_confidence',85)));
             }
         });
+        if ($folder==='replies') $query->with('latestQuoteReply.quote:id,quote_number');
         $threads=$query->with('client:id,name,email,owner_id','lead:id,nombre,email,user_id','latestMessage')->withCount(['messages as pending_count'=>fn ($m)=>$m->where('direction','in')->whereNull('handled_at')->where('status','!=','deleted')->where(fn ($m)=>$m->whereNull('classification')->orWhere('classification','!=','automatic'))])
             ->orderByDesc('last_message_at')->paginate(25, ['*'], 'threads_page')->withQueryString();
         $selected=!empty($data['thread'])?$this->access->scope(CommunicationThread::whereKey($data['thread']),$request->user())->with('client','lead')->firstOrFail():null;
+        if ($selected && !empty($data['account']) && ($selected->workspace_id!==$channelAccount['workspace_id'] || $selected->connection_id!==$channelAccount['connection_id'] || $selected->channel!==$channelAccount['channel'])) abort(422,'La conversación pertenece a otra cuenta.');
         if ($selected && ((!empty($data['client']) && (int)$selected->client_id!==(int)$data['client']) || (!empty($data['lead']) && (int)$selected->lead_id!==(int)$data['lead']))) abort(422,'La conversación pertenece a otro contacto.');
         $client=!empty($data['client'])?$this->contact($request,'client',(int)$data['client']):$selected?->client;
         $lead=!empty($data['lead'])?$this->contact($request,'lead',(int)$data['lead']):$selected?->lead;
@@ -60,8 +68,8 @@ class CommunicationController extends Controller
         $client??=$selected?->client; $lead??=$selected?->lead;
         $messages=$selected?$selected->messages()->with('quote:id,quote_number','senderAccount:id,email,display_name','mailLog')->latest('id')->paginate(50,['*'],'messages_page')->withQueryString():null;
         $channels=($client || $lead)?$this->access->scope(CommunicationThread::query(),$request->user())
-            ->when($client,fn ($t)=>$t->where('client_id',$client->id),fn ($t)=>$t->where('lead_id',$lead?->id))->latest('last_message_at')->get()->unique('channel')->keyBy('channel'):collect();
-        return response()->view('communications.index',compact('threads','selected','messages','client','lead','channels','folder')+[
+            ->when($client,fn ($t)=>$t->where('client_id',$client->id),fn ($t)=>$t->where('lead_id',$lead?->id))->latest('last_message_at')->get()->groupBy('channel'):collect();
+        return response()->view('communications.index',compact('threads','selected','messages','client','lead','channels','folder','channelAccounts')+[
             'mailAccount'=>CommunicationMailAccount::where('user_id',$request->user()->id)->first(),'requestId'=>(string)Str::uuid(),'isAdministrator'=>$this->access->administrator($request->user()),
         ])->header('Cache-Control','private, no-store');
     }
@@ -75,6 +83,8 @@ class CommunicationController extends Controller
             $contact=$this->contact($request,!empty($data['client_id'])?'client':'lead',(int)($data['client_id']??$data['lead_id']));
             $thread=$this->communications->emailThread($contact instanceof User?$contact:null,$contact instanceof Lead?$contact:null);
         }
+        abort_if(filled($thread->external_source),422,'Este historial se importa desde una plataforma externa. Responde desde su plataforma de origen.');
+        if ($thread->whatsapp_qr_account_id) abort_unless(app(\App\Services\WhatsappQrGateway::class)->ready() && \App\Models\WhatsappQrAccount::whereKey($thread->whatsapp_qr_account_id)->where('enabled',true)->exists(),422,'Este número QR está pausado o todavía no está habilitado.');
         $account=null;
         if ($thread->channel==='email') {
             $account=CommunicationMailAccount::where('user_id',$request->user()->id)->first();

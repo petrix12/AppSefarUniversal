@@ -57,6 +57,7 @@ class CommunicationService
                 $actor=User::findOrFail($claimed->created_by); app(CommunicationAccess::class)->thread($actor,$thread);
             }
             if (!$internal && $thread->client) app(ClientRestrictionService::class)->assertDeliverable($thread->client);
+            if ($thread->whatsapp_qr_account_id) return app(WhatsappQrMessaging::class)->send($claimed);
             if ($thread->channel!=='email') {
                 $target=BrightbeanMessage::where('workspace_id',$thread->workspace_id)->where('conversation_id',$thread->conversation_id)
                     ->where('connection_id',$thread->connection_id)->where('contact_id',$thread->contact_id)

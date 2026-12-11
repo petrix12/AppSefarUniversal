@@ -1,0 +1,16 @@
+{
+  "name": "sefar-whatsapp-qr-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.16.0" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "baileys": "7.2.0",
+    "pino": "9.7.0",
+    "qrcode": "1.5.4"
+  }
+}

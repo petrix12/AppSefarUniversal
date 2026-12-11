@@ -118,6 +118,7 @@ class ClientRouteAccessTest extends TestCase
             Cache::flush();
             // Provider detail routes need a valid ID to reach the permission check.
             $parameters = ['provider' => 'stripe', 'account' => 'main'];
+            if ($route->getName() === 'communications.channel-accounts.update') $parameters['account'] = str_repeat('a',64);
             if ($route->getName() === 'admin.stripe.detail') $parameters['id'] = 'pi_test';
             $uri = '/'.preg_replace_callback('/\{([^}]+)\}/',
                 fn ($parameter) => $parameters[$parameter[1]] ?? '999999', $route->uri());

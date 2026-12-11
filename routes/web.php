@@ -104,6 +104,15 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         Route::post('/mensajes/{message}/atendido', [\App\Http\Controllers\CommunicationController::class,'handled'])->whereNumber('message')->name('handled');
         Route::post('/conversaciones/{thread}/vincular', [\App\Http\Controllers\CommunicationController::class,'associate'])->whereNumber('thread')->name('associate');
         Route::get('/configuracion', [\App\Http\Controllers\CommunicationSettingsController::class,'settings'])->name('settings');
+        Route::get('/numeros-y-redes', [\App\Http\Controllers\CommunicationChannelAccountController::class,'overview'])->name('channel-accounts');
+        Route::put('/numeros-y-redes/{account}', [\App\Http\Controllers\CommunicationChannelAccountController::class,'update'])
+            ->where('account','[a-f0-9]{64}')->middleware('throttle:20,1')->name('channel-accounts.update');
+        Route::get('/whatsapp-qr', [\App\Http\Controllers\WhatsappQrAccountController::class,'overview'])->name('whatsapp-qr');
+        Route::post('/whatsapp-qr', [\App\Http\Controllers\WhatsappQrAccountController::class,'store'])->middleware('throttle:10,1')->name('whatsapp-qr.store');
+        Route::get('/whatsapp-qr/{qrAccount}/estado', [\App\Http\Controllers\WhatsappQrAccountController::class,'state'])
+            ->whereNumber('qrAccount')->middleware('throttle:60,1')->name('whatsapp-qr.state');
+        Route::post('/whatsapp-qr/{qrAccount}/accion', [\App\Http\Controllers\WhatsappQrAccountController::class,'action'])
+            ->whereNumber('qrAccount')->middleware('throttle:10,1')->name('whatsapp-qr.action');
         Route::post('/configuracion/cuenta', [\App\Http\Controllers\CommunicationSettingsController::class,'account'])->middleware('throttle:5,1')->name('account');
         Route::put('/configuracion/automatizacion', [\App\Http\Controllers\CommunicationSettingsController::class,'automation'])->name('automation');
     });
@@ -1085,6 +1094,12 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         Route::post('procesar', [ClienteController::class, 'procesar'])->name('procesar');
         Route::get('getinfo', [ClienteController::class, 'getinfo'])->name('getinfo')
             ->middleware('can:cliente');
+        Route::get('formulario-001', [\App\Http\Controllers\NativeForm001Controller::class, 'show'])
+            ->name('form001-native')->middleware('can:cliente');
+        Route::post('formulario-001', [\App\Http\Controllers\NativeForm001Controller::class, 'store'])
+            ->name('form001-native.store')->middleware(['can:cliente','throttle:6,1']);
+        Route::get('formulario-001/archivos/{submission}/{field}', [\App\Http\Controllers\NativeForm001Controller::class, 'download'])
+            ->whereNumber('submission')->where('field','[a-zA-Z0-9_]+')->name('form001-native.file');
         Route::get('pay', [ClienteController::class, 'pay'])->name('pay')
             ->middleware('can:cliente');
         Route::get('pagospendientes', [ClienteController::class, 'pagospendientes'])->name('pagospendientes')
@@ -1110,6 +1125,8 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
     Route::post('testcorreos', [CorreoController::class, 'sendcorreo'])->name('sendcorreo')->middleware('can:administrador');
 
     Route::middleware(['auth', 'can:administrador'])->group(function () {
+        Route::get('admin/clientes/{user}/formulario-001', [\App\Http\Controllers\NativeForm001Controller::class, 'review'])
+            ->whereNumber('user')->middleware('can:notCliente')->name('admin.form001-native.review');
         Route::get('admin/support-ticket-test', [SupportTicketController::class, 'adminTestCreate'])
             ->name('admin.support-ticket-test.create');
         Route::post('admin/support-ticket-test', [SupportTicketController::class, 'adminTestStore'])

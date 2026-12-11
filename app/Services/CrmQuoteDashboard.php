@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 class CrmQuoteDashboard
 {
     public const FOCUSES = ['all'=>'Todos los presupuestos','sent'=>'Enviados','delivered'=>'Entregados','undelivered'=>'Correos no entregados','responded'=>'Con respuesta','attention'=>'Necesitan atención','visited'=>'Propuestas visitadas',
-        'with_payments'=>'Con pagos confirmados','followup_due'=>'Recordatorios vencidos',
+        'with_payments'=>'Con pagos confirmados','fully_paid'=>'Pagados completos','followup_due'=>'Recordatorios vencidos',
         'viewed'=>'Propuesta visitada sin respuesta','partially_paid'=>'Con abonos pendientes','mail_issue'=>'Incidencias de correo',
         'payment_issue'=>'Pagos por comprobar','expired'=>'Propuestas vencidas'];
 
@@ -80,11 +80,15 @@ class CrmQuoteDashboard
             ->groupBy('stage')->pluck('total','stage')->all();
         $hasPayments=(clone $base)->whereHas('paymentOrders',fn ($p)=>$p->where('status','paid'));
         $paidQuotes=(clone $hasPayments)->count();
+        $fullyPaid=CrmQuotePaymentOrder::where('status','paid')->select('crm_quote_id')
+            ->selectRaw('SUM(ROUND(amount * 100)) AS paid_cents')->groupBy('crm_quote_id');
+        $fullyPaidQuotes=(clone $base)->joinSub($fullyPaid,'dashboard_fully_paid',fn ($join)=>$join->on('dashboard_fully_paid.crm_quote_id','=','crm_quotes.id'))
+            ->where('crm_quotes.status','paid')->whereRaw('dashboard_fully_paid.paid_cents >= ROUND(crm_quotes.total * 100)');
         $stats=['total'=>(clone $base)->count(),'sent'=>(int)$activity->sent,'opened'=>(int)$activity->opened,'viewed'=>(int)$activity->viewed,
             'delivered'=>(clone $base)->whereIn('crm_quotes.id',clone $deliveredIds)->count(),
             'undelivered'=>(clone $base)->whereIn('crm_quotes.id',clone $undeliveredIds)->count(),
             'downloaded'=>(int)$activity->downloaded,'responded'=>(clone $base)->whereHas('profile',fn ($p)=>$p->whereNotNull('responded_at'))->count(),
-            'with_payments'=>$paidQuotes,'awaiting'=>(clone $awaiting)->count(),'due'=>(clone $due)->count(),'attention'=>(clone $attention)->count(),
+            'with_payments'=>$paidQuotes,'fully_paid'=>$fullyPaidQuotes->count(),'awaiting'=>(clone $awaiting)->count(),'due'=>(clone $due)->count(),'attention'=>(clone $attention)->count(),
             'mail_issues'=>(clone $base)->whereIn('crm_quotes.id',clone $mailIssueIds)->count(),
             'payment_issues'=>(clone $base)->whereIn('crm_quotes.id',clone $paymentIssueIds)->count()];
         $focus=$filters['focus']??'all';
@@ -94,7 +98,7 @@ class CrmQuoteDashboard
             'undelivered'=>(clone $base)->whereIn('crm_quotes.id',clone $undeliveredIds),
             'responded'=>(clone $base)->whereHas('profile',fn ($p)=>$p->whereNotNull('responded_at')),
             'attention'=>clone $attention,'followup_due'=>clone $due,'viewed'=>clone $viewedAwaiting,
-            'visited'=>(clone $base)->whereIn('crm_quotes.id',clone $viewedIds),'with_payments'=>clone $hasPayments,
+            'visited'=>(clone $base)->whereIn('crm_quotes.id',clone $viewedIds),'with_payments'=>clone $hasPayments,'fully_paid'=>clone $fullyPaidQuotes,
             'partially_paid'=>(clone $base)->where('crm_quotes.status','partially_paid'),
             'mail_issue'=>(clone $base)->whereIn('crm_quotes.id',clone $mailIssueIds),
             'payment_issue'=>(clone $base)->whereIn('crm_quotes.id',clone $paymentIssueIds),'expired'=>clone $expired,

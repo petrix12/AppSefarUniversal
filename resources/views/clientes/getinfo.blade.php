@@ -9,6 +9,14 @@
 
 @section('content')
 
+    @if(\Illuminate\Support\Facades\Schema::hasTable('form001_submissions'))
+        <div class="alert alert-info">
+            <strong>Formulario 001 en la App.</strong> Puedes registrar tus respuestas y documentos directamente aquí.
+            Esta captura está en validación y todavía no sustituye el paso de registro que aparece abajo.
+            <a class="btn btn-sm btn-outline-primary mt-2" href="{{ route('clientes.form001-native') }}">Abrir formulario en la App</a>
+        </div>
+    @endif
+
     @if(session('info'))
         <div class="alert alert-info" role="alert">
             {{ session('info') }}

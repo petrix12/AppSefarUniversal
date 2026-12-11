@@ -79,6 +79,10 @@ class Kernel extends ConsoleKernel
         $schedule->command('followups:crm-quotes')->dailyAt('09:30')->timezone('America/Caracas')->withoutOverlapping();
         $schedule->command('communications:process --sync-mailbox --limit=20')->everyMinute()->withoutOverlapping(10)->runInBackground()
             ->appendOutputTo(storage_path('logs/communications.log'));
+        if (config('whatsapp_qr.enabled')) {
+            $schedule->command('whatsapp-qr:sync --write --limit=50')->everyMinute()->withoutOverlapping(5)->runInBackground()
+                ->appendOutputTo(storage_path('logs/whatsapp-qr.log'));
+        }
         $schedule->command('quotes:reconcile-payments')->everyTenMinutes()->withoutOverlapping();
         $schedule->command('quotes:send-batches')->everyMinute()->withoutOverlapping(15);
         $schedule->command('cos:refresh-active-clients')

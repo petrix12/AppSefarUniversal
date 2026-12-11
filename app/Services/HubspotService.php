@@ -178,7 +178,7 @@ class HubspotService
     private function makeHubspotClient()
     {
         return Factory::createWithAccessToken(
-            config('services.hubspot.key'),
+            (string) config('services.hubspot.key'),
             $this->makeHttpClient()
         );
     }

@@ -80,3 +80,21 @@ La conciliación comercial y sus limitaciones se describen en [Misión BYE HubSp
 La preparación del sistema de fuentes firmadas, simulación, cola y constructor se describe en [Automatizaciones y webhooks](automatizaciones-webhooks.md). El inventario externo obtenido es un entregable privado fuera del repositorio; no equivale a una migración activada.
 
 El inventario del 8 de diciembre abarca nueve espacios accesibles de Monday, con paginación agotada en los 153 tableros. No certifica workflows independientes de los tableros ni recursos sin acceso. La exportación de HubSpot contiene metadatos y tipos de acciones, pero no todas sus condiciones y parámetros. El informe privado distingue estas limitaciones y las diferencias con el motor de la App.
+
+## Solicitudes de los audios del 10 de diciembre
+
+Los audios son evidencia de los cambios solicitados, no autorización para contratar la plataforma mencionada, difundir credenciales ni ampliar permisos. El proveedor se identificó posteriormente como Respondly; el usuario descartó contratarlo y priorizó operar varias cuentas desde la App. La fecha de febrero mencionada para retirar HubSpot no se considera una baja programada: depende de la conciliación de datos y la validación de los recorridos operativos.
+
+| Solicitud | Resultado y siguiente cierre |
+| --- | --- |
+| Cinco estados de presupuestos, con listado al pulsar cada contador | Filtros existentes revisados; pagos completos separados de abonos y cubiertos por pruebas |
+| Ver qué respondió el cliente sin abrir cada presupuesto | Previsualización de la respuesta en la carpeta propia, clasificación, número y estado de atención; rebotes separados |
+| Prioridad a migrar el formulario 001, conservando el primer registro App | Esquemas públicos de las cinco variantes obtenidos el 10 de diciembre; captura nativa y almacenamiento privado implementados localmente, con validación de equivalencia y cambio de onboarding pendientes |
+| Seguir desarrollando marketing mientras se utiliza una plataforma externa | Se conserva el módulo de campañas, segmentos, plantillas, programación y bajas; las pruebas locales no certifican entregabilidad real ni autorizan envíos masivos |
+| Unificar info, presupuestos, documentos, WhatsApp y redes; registrar comunicaciones externas en COS | API normalizada para importar historial y selector por cuenta preparados; BrightBean conserva Cloud API y redes. IMAP usa un buzón central; los otros buzones necesitan enrutamiento autorizado o conectores específicos |
+| Manejar varios números con Cloud API y QR, sin contratar Respondly | Catálogo de cuentas, alias, filtros y sesiones QR independientes preparados localmente; adaptador Node cifrado y apagado por defecto. Faltan despliegue y prueba con un teléfono; no se conectaron números ni se contrataron servicios |
+| Consultar si la plataforma admite llamadas de WhatsApp | La App y el adaptador nuevo no incorporan llamadas WhatsApp |
+| Respaldo sobre código, operación y responsables de acceso | Código y despliegue se revisan con Sistemas; documentación operativa enlazada abajo. No se copian contraseñas del archivo mencionado en el audio a Git, documentos o mensajes |
+| Completar CRM, propiedades e histórico de HubSpot | Continúa el inventario y la conciliación descritos en la misión BYE HubSpot; no se retira HubSpot ni se activan escrituras remotas por esta revisión |
+
+Referencias operativas: [comunicaciones y presupuestos](comunicaciones-y-automatizacion-presupuestos.md), [puente BrightBean](brightbean.md), [migración comercial](mision-bye-hubspot-crm.md) y [fuentes webhook](automatizaciones-webhooks.md). Los accesos se conceden por cuenta nominativa y permisos existentes; el custodio técnico debe verificar el repositorio, despliegue, copias y recuperación mediante los procedimientos de la empresa, sin publicar los secretos.

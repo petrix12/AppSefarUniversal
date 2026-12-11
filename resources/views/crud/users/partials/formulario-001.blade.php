@@ -4,6 +4,13 @@
         $usingDefault = $formulario001['using_default'] ?? false;
     @endphp
 
+    @if(auth()->user() && !auth()->user()->hasRole('Cliente') && auth()->user()->can('administrador') && \Illuminate\Support\Facades\Schema::hasTable('form001_submissions'))
+        <div class="alert alert-info mt-3">
+            <a href="{{ route('admin.form001-native.review',$user) }}">Revisar respuestas y documentos del Formulario 001 recibidos en la App</a>.
+            La información histórica de HubSpot se conserva a continuación.
+        </div>
+    @endif
+
     @if($formulario001Status === 'missing_contact')
         <div class="alert alert-warning mt-3">El solicitante no tiene un contacto de HubSpot asociado.</div>
     @elseif($formulario001Status !== 'ok')
