@@ -104,6 +104,10 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         Route::post('/mensajes/{message}/atendido', [\App\Http\Controllers\CommunicationController::class,'handled'])->whereNumber('message')->name('handled');
         Route::post('/conversaciones/{thread}/vincular', [\App\Http\Controllers\CommunicationController::class,'associate'])->whereNumber('thread')->name('associate');
         Route::get('/configuracion', [\App\Http\Controllers\CommunicationSettingsController::class,'settings'])->name('settings');
+        Route::get('/configuracion/google', [\App\Http\Controllers\CommunicationGoogleMailController::class, 'redirect'])->middleware('throttle:10,1')->name('google.redirect');
+        Route::get('/configuracion/google/callback', [\App\Http\Controllers\CommunicationGoogleMailController::class, 'callback'])->middleware('throttle:10,1')->name('google.callback');
+        Route::post('/configuracion/google/desconectar', [\App\Http\Controllers\CommunicationGoogleMailController::class, 'disconnect'])->middleware('throttle:10,1')->name('google.disconnect');
+
         Route::get('/numeros-y-redes', [\App\Http\Controllers\CommunicationChannelAccountController::class,'overview'])->name('channel-accounts');
         Route::put('/numeros-y-redes/{account}', [\App\Http\Controllers\CommunicationChannelAccountController::class,'update'])
             ->where('account','[a-f0-9]{64}')->middleware('throttle:20,1')->name('channel-accounts.update');
@@ -118,6 +122,12 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
     });
     Route::post('/adminlte/darkmode/toggle', [DarkModeController::class, 'toggle'])
         ->name('adminlte.darkmode.toggle');
+
+    Route::middleware(['can:crud.users.index', 'can:communications.use'])->prefix('users/{user}/communications')->whereNumber('user')->name('crud.users.communications.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\ClientCommunicationController::class, 'listing'])->name('index');
+        Route::post('/', [\App\Http\Controllers\ClientCommunicationController::class, 'send'])->middleware('throttle:20,1')->name('send');
+        Route::post('/{message}/handled', [\App\Http\Controllers\ClientCommunicationController::class, 'handled'])->whereNumber('message')->name('handled');
+    });
 
     Route::post('/users/{user}/sync-deals', [UserSyncController::class, 'sync'])
         ->name('users.sync-deals')
@@ -244,6 +254,11 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::post('/templates/images', [MarketingCampaignController::class, 'uploadTemplateImage'])->name('templates.images.store');
             Route::get('/setup', [MarketingCampaignController::class, 'setup'])->name('setup');
         });
+
+    Route::middleware(['auth', 'can:administrador', 'can:notCliente'])->prefix('admin/navigation')->name('admin.navigation.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\AdminNavigationController::class, 'listing'])->name('index');
+        Route::put('/', [\App\Http\Controllers\AdminNavigationController::class, 'update'])->name('update');
+    });
 
     Route::middleware(['auth', 'can:administrador', 'can:notCliente'])
         ->prefix('admin/automation-webhooks')->name('admin.automation-webhooks.')->group(function () {

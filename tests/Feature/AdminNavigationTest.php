@@ -168,7 +168,7 @@ class AdminNavigationTest extends TestCase
         $this->assertContains('crm.leads.index',$this->destinations($this->menu($this->actor(['administrador'],'Administrador'))));
         $this->assertContains('crud/lists',$this->destinations($this->menu($this->actor([]))));
         $work=collect(config('adminlte.menu'))->firstWhere('key','work');
-        $this->assertSame(['tableros','tasks','tasks/admin','automations.index','unification-map.index',
+        $this->assertSame(['organization.index','tableros','tasks','tasks/admin','automations.index','admin.automation-webhooks.index','unification-map.index',
             'tasks/admin/summary','tasks/admin/reports'],$this->destinations([$work]));
     }
 }

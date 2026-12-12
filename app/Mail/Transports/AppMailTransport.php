@@ -34,7 +34,7 @@ class AppMailTransport implements TransportInterface
         if ($this->sellerAccountId) {
             $account = \App\Models\CommunicationMailAccount::findOrFail($this->sellerAccountId);
             if (!$this->isTest && !$account->ready()) throw new TransportException('Configure y pruebe el correo del vendedor antes de enviar.');
-            $provider = 'seller_smtp';
+            $provider = filled($account->google_refresh_token) ? 'google_gmail' : 'seller_smtp';
         }
         $message = clone $message;
         $delivery = app(\App\Services\EmailDeliveryPolicy::class);

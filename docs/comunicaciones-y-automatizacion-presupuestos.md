@@ -48,7 +48,7 @@ Los mensajes manuales requieren una cuenta probada. Los presupuestos y sus respu
 
 Se admiten SMTP con STARTTLS o SSL/TLS y puertos 587, 465 y 2525. Un cambio de identidad, credenciales o servidor invalida la prueba. La contraseña se guarda cifrada y nunca se muestra de vuelta ni se incluye en los registros de error. Una dirección o asignación que cambie durante un envío manual pendiente se comprueba de nuevo antes de enviarlo.
 
-Para cuentas Google Workspace puede ser necesaria una contraseña de aplicación, si la política de la organización la permite. Esta versión no añade OAuth de Gmail. Consultar la [ayuda de contraseñas de aplicación de Google](https://support.google.com/accounts/answer/185833?hl=es).
+Para Google Workspace, la opción principal es **Conectar con Google** (ver configuración OAuth al final). SMTP con contraseña de aplicación sigue disponible como alternativa, si la política de la organización la permite.
 
 ## Respuestas sincronizadas desde el correo
 
@@ -132,3 +132,16 @@ La primera orden solo previsualiza. Las otras copian hasta el límite indicado y
 ## Validación
 
 Las pruebas de Comunicaciones cubren alcance por asignación, identidad real del vendedor, credenciales cifradas, deduplicación, respuestas automáticas, adjuntos, negativas, importación de historial sin envíos, confirmaciones de BrightBean, límite compartido de recordatorios, vistas de personal y formularios. Las pruebas utilizan SQLite en memoria y transportes falsos: no envían correos reales ni conectan el buzón. Las capturas de escritorio, móvil y modo oscuro se generan con datos ficticios en `outputs/communications-2026-12-04`.
+## Conexión de correo Google
+
+El personal puede conectar su propia cuenta Google desde **Comunicaciones → Configuración → Conectar con Google**. La app usa Google Gmail API para enviar desde esa cuenta y guarda cifrado únicamente el refresh token, asociado a la cuenta de usuario. La cuenta se debe autorizar con el mismo correo que figura en el perfil. La contraseña de aplicación SMTP sigue disponible como alternativa.
+
+Antes de habilitar la opción, el administrador técnico debe activar Gmail API en el proyecto de Google Cloud OAuth existente y registrar una URI de redirección adicional:
+
+```text
+https://<dominio-de-la-app>/comunicaciones/configuracion/google/callback
+```
+
+Configurar `GOOGLE_MAIL_REDIRECT_URI` con esa URI exacta (por defecto se deriva de `APP_URL`) y desplegar la migración `2026_12_11_100000_add_google_oauth_to_communication_mail_accounts`. El consentimiento solicita los scopes `openid`, `email` y `https://www.googleapis.com/auth/gmail.send`; no solicita lectura de la bandeja. Google puede exigir publicar/verificar el cliente OAuth antes de permitir conexiones fuera de su lista de prueba.
+
+La recepción sigue usando el buzón compartido IMAP de Comunicaciones. La app no lee la bandeja personal Google de cada vendedor. Para respuestas entrantes, mantener configurado ese buzón central como hasta ahora.

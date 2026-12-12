@@ -1839,6 +1839,26 @@ class UserController extends Controller
         ->get();
     $timing?->checkpoint('history', 'Historial de cambios');
 
+    // Apply the same per-client communication authorization before loading any inbox data.
+    $cosCommunicationsAllowed = app(\App\Services\CommunicationAccess::class)->client(auth()->user(), $user)
+        && auth()->user()->can('crud.users.index');
+    $cosCommunicationThreads = $cosCommunicationsAllowed && \Illuminate\Support\Facades\Schema::hasTable('communication_threads')
+        ? \App\Models\CommunicationThread::where('client_id', $user->id)
+            ->with('latestMessage')
+            ->withCount(['messages as pending_count' => fn ($query) => $query->where('direction', 'in')->whereNull('handled_at')->where('status', '!=', 'deleted')])
+            ->orderByDesc('last_message_at')->get()
+        : collect();
+    $cosCommunicationThread = request()->filled('comms_thread')
+        ? $cosCommunicationThreads->firstWhere('id', (int) request('comms_thread'))
+        : $cosCommunicationThreads->first();
+    $cosCommunicationMessages = $cosCommunicationThread
+        ? $cosCommunicationThread->messages()->with('senderAccount:id,email,display_name')->orderBy('id')->get()
+        : collect();
+    $cosCommunicationAccount = $cosCommunicationsAllowed && \Illuminate\Support\Facades\Schema::hasTable('communication_mail_accounts')
+        ? \App\Models\CommunicationMailAccount::where('user_id', auth()->id())->first()
+        : null;
+    $timing?->checkpoint('communications', 'Historial de comunicaciones del representado');
+
     $teamleaderMigration = $this->getTeamleaderMigrationData($user);
     $timing?->checkpoint('teamleader', 'Datos locales de Teamleader');
     $processGrouping = app(\App\Services\CosProcessGroupingService::class)->forClient(
@@ -2258,6 +2278,11 @@ class UserController extends Controller
         'clientTasks',
         'clientChatMessages',
         'userChangeAudits',
+        'cosCommunicationsAllowed',
+        'cosCommunicationThreads',
+        'cosCommunicationThread',
+        'cosCommunicationMessages',
+        'cosCommunicationAccount',
         'teamleaderMigration',
         'teamleaderStatusMigration',
         'teamleaderProjectPayments',

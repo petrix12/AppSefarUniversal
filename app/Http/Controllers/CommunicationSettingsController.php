@@ -15,6 +15,8 @@ class CommunicationSettingsController extends Controller
         $mailbox=app(CommunicationMailbox::class)->settings(); unset($mailbox['password']);
         return response()->view('communications.settings',[
             'account'=>CommunicationMailAccount::where('user_id',$request->user()->id)->first(),'isAdministrator'=>$admin,
+            'googleConnected'=>filled(CommunicationMailAccount::where('user_id',$request->user()->id)->value('google_refresh_token')),
+            'googleConfigured'=>app(\App\Services\GoogleMailAccountService::class)->configured(),
             'mailbox'=>$mailbox,'mailboxReady'=>app(CommunicationMailbox::class)->ready(),
             'lastSync'=>\App\Models\Setting::get('communications.imap_last_sync'),
             'lastSyncError'=>\App\Models\Setting::get('communications.imap_last_error_at'),
@@ -27,7 +29,7 @@ class CommunicationSettingsController extends Controller
             'smtp_port'=>'required|integer|in:465,587,2525','encryption'=>'required|in:tls,ssl','username'=>'required|string|max:254',
             'password'=>'nullable|string|max:1000','action'=>'required|in:save,test,disconnect']);
         $account=CommunicationMailAccount::firstOrNew(['user_id'=>$request->user()->id]);
-        if ($data['action']==='disconnect') { if ($account->exists) $account->update(['enabled'=>false]); return back()->with('success','Cuenta de correo desconectada.'); }
+        if ($data['action']==='disconnect') { if ($account->exists) $account->update(['enabled'=>false,'google_refresh_token'=>null,'tested_at'=>null,'tested_fingerprint'=>null]); return back()->with('success','Cuenta de correo desconectada.'); }
         if (empty($data['password']) && !$account->exists) throw ValidationException::withMessages(['password'=>'Introduce la contraseña de aplicación o las credenciales SMTP autorizadas.']);
         $account->fill(array_intersect_key($data,array_flip(['display_name','smtp_host','smtp_port','encryption','username'])));
         $account->email=$request->user()->email; $account->enabled=true;

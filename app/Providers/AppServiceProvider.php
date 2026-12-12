@@ -20,7 +20,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        //
+        $this->app->singleton(\JeroenNoten\LaravelAdminLte\AdminLte::class, fn () => new \App\Support\SefarAdminLte(config('adminlte.filters', [])));
     }
 
     /**

@@ -7,6 +7,9 @@ class SellerMailAccountService
 {
     public function transport(CommunicationMailAccount $account)
     {
+        if (filled($account->google_refresh_token)) {
+            return new \App\Mail\Transports\GoogleMailTransport($account);
+        }
         $transport = app(MailManager::class)->build(['transport'=>'smtp','scheme'=>$account->encryption==='ssl'?'smtps':'smtp',
             'host'=>$account->smtp_host,'port'=>$account->smtp_port,'username'=>$account->username,'password'=>$account->password,
             'timeout'=>30,'require_tls'=>true])->getSymfonyTransport();

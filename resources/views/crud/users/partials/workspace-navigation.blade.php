@@ -5,6 +5,9 @@
         <button type="button" class="cos-area-button" data-cos-area="case" aria-pressed="false"><i class="far fa-folder-open" aria-hidden="true"></i><span>Expediente</span></button>
         <button type="button" class="cos-area-button" data-cos-area="finance" aria-pressed="false"><i class="fas fa-receipt" aria-hidden="true"></i><span>Finanzas</span></button>
         <button type="button" class="cos-area-button" data-cos-area="meetings" aria-pressed="false"><i class="far fa-calendar-alt" aria-hidden="true"></i><span>Mi agenda</span></button>
+        @if($cosCommunicationsAllowed ?? false)
+        <button type="button" class="cos-area-button" data-cos-area="communications" aria-pressed="false"><i class="far fa-comments" aria-hidden="true"></i><span>Comunicaciones</span></button>
+        @endif
         <button type="button" class="cos-area-button" data-cos-area="internal" aria-pressed="false"><i class="fas fa-briefcase" aria-hidden="true"></i><span>Gestión interna</span></button>
     </nav>
     <p class="cos-workspace-area-label" data-cos-area-label hidden></p>
@@ -134,6 +137,11 @@
                         <span id="clientInternalChatBadge" class="badge bg-danger ms-1 d-none">0</span>
                     </button>
                 </li>
+                @if($cosCommunicationsAllowed ?? false)
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="client-communications-tab" data-bs-toggle="tab" data-bs-target="#client-communications-panel" type="button" role="tab" aria-controls="client-communications-panel" aria-selected="false">Comunicaciones</button>
+                </li>
+                @endif
                 @if(!auth()->user()->hasRole('Cliente') && $user->hasRole('Cliente'))
                 <li class="nav-item" role="presentation">
                     <button class="nav-link" id="client-notes-tab" data-bs-toggle="tab" data-bs-target="#client-notes"

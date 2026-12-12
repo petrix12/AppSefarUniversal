@@ -42,6 +42,16 @@ class CosWorkspacePresentationTest extends TestCase
         $this->assertCount(0, $xpath->query('//a[@id="client-notes-link"]'));
         Http::assertNothingSent();
     }
+    public function test_communications_area_requires_an_explicit_per_client_authorization(): void
+    {
+        $data = $this->data(true);
+        $html = view('crud.users.partials.workspace-navigation', $data + ['cosCommunicationsAllowed'=>false])->render();
+        $this->assertStringNotContainsString('id="client-communications-tab"', $html);
+        $html = view('crud.users.partials.workspace-navigation', $data + ['cosCommunicationsAllowed'=>true])->render();
+        $this->assertStringContainsString('id="client-communications-tab"', $html);
+        $this->assertStringContainsString('data-cos-area="communications"', $html);
+    }
+
     public function test_clients_only_receive_their_original_options_without_internal_controls(): void
     {
         $html=view('crud.users.partials.workspace-navigation',$this->data(false) + ['basicCosEditor' => ['roles' => []]])->render(); $xpath=$this->document($html);

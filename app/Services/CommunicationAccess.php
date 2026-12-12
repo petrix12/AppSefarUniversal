@@ -10,6 +10,12 @@ class CommunicationAccess
         return !$user->hasRole('Cliente') && ($this->administrator($user) || $user->can('crud.users.index') || $user->can('users.viewlist')
             || (Schema::hasColumn('users','owner_id') && $user->customers()->exists()) || (Schema::hasTable('leads') && $user->assignedLeads()->exists()));
     }
+    public function client(User $actor, User $client): bool
+    {
+        return $client->hasRole('Cliente') && $this->allowed($actor)
+            && ($this->administrator($actor) || (int) $client->owner_id === (int) $actor->id);
+    }
+
     public function scope($query, User $actor)
     {
         if ($this->administrator($actor)) return $query;

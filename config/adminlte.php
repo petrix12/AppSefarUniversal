@@ -486,6 +486,7 @@ return [
             'text' => 'Configuración',
             'icon' => 'fas fa-fw fa-sliders-h',
             'submenu' => [
+                ['text' => 'Organizar menú', 'route' => 'admin.navigation.index', 'icon' => 'fas fa-fw fa-sort', 'can' => 'administrador'],
                 [
                     'key' => 'access',
                     'id' => 'menu-access',

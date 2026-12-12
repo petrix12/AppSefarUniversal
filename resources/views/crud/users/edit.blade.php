@@ -2533,6 +2533,11 @@
                         </form>
                     </div>
                 </div>
+                @if($cosCommunicationsAllowed ?? false)
+                <div class="tab-pane fade cos-workspace-panel" id="client-communications-panel" role="tabpanel" aria-labelledby="client-communications-tab">
+                    @include('crud.users.partials.communications-inbox')
+                </div>
+                @endif
                 @endif
 
                 <div class="tab-pane fade cos-workspace-panel" id="admin-req" role="tabpanel" aria-labelledby="admin-req-tab">

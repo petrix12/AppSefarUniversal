@@ -100,6 +100,46 @@ class CommunicationsTest extends TestCase
         $this->actingAs($this->person)->get(route('communications.index'))->assertForbidden();
         $this->actingAs($this->admin)->get(route('communications.index',['thread'=>$hidden->id]))->assertOk();
     }
+
+    public function test_cos_communication_actions_are_bound_to_the_exact_client(): void
+    {
+        $ownThread = app(CommunicationService::class)->emailThread($this->person);
+        $ownMessage = CommunicationMessage::create(['thread_id'=>$ownThread->id,'source_key'=>hash('sha256','cos-own-message'),'direction'=>'in','kind'=>'manual','status'=>'received','body'=>'Mensaje de este representado.','recipients'=>[]]);
+        $otherClient = User::factory()->create(['owner_id'=>$this->seller->id])->syncRoles('Cliente');
+        $otherThread = app(CommunicationService::class)->emailThread($otherClient);
+        $otherMessage = CommunicationMessage::create(['thread_id'=>$otherThread->id,'source_key'=>hash('sha256','cos-other-message'),'direction'=>'in','kind'=>'manual','status'=>'received','body'=>'Mensaje de otro representado.','recipients'=>[]]);
+
+        $this->actingAs($this->seller)
+            ->get(route('crud.users.communications.index', [$this->person, 'thread'=>$ownThread->id]))
+            ->assertOk()->assertSee('Mensaje de este representado.')->assertDontSee('Mensaje de otro representado.');
+        $this->get(route('crud.users.communications.index', [$this->person, 'thread'=>$otherThread->id]))
+            ->assertNotFound();
+        $this
+            ->post(route('crud.users.communications.handled', [$this->person, $otherMessage]))
+            ->assertNotFound();
+        $this->assertNull($otherMessage->fresh()->handled_at);
+        $this->post(route('crud.users.communications.handled', [$this->person, $ownMessage]))
+            ->assertRedirect();
+        $this->assertNotNull($ownMessage->fresh()->handled_at);
+
+        $this->account();
+        $this->post(route('crud.users.communications.send', $this->person), [
+            'request_id'=>(string)Str::uuid(), 'thread_id'=>$otherThread->id, 'subject'=>'Consulta', 'body'=>'Hola',
+        ])->assertNotFound();
+        $this->assertSame(2, CommunicationMessage::count());
+    }
+    public function test_cos_access_uses_the_same_owner_scope_as_the_global_inbox(): void
+    {
+        $access = app(\App\Services\CommunicationAccess::class);
+        $other = User::factory()->create(['owner_id'=>$this->admin->id])->syncRoles('Cliente');
+        $this->assertTrue($access->client($this->seller, $this->person));
+        $this->assertFalse($access->client($this->seller, $other));
+        $this->assertTrue($access->client($this->admin, $other));
+        $this->assertFalse($access->client($this->person, $this->person));
+        $this->assertFalse($access->client($this->seller, $this->admin));
+        $this->actingAs($this->seller)->get(route('crud.users.communications.index', $other))->assertNotFound();
+    }
+
     public function test_manual_mail_uses_the_actual_seller_address_and_branding_and_is_not_duplicated(): void
     {
         $account=$this->account(); $this->actingAs($this->seller);

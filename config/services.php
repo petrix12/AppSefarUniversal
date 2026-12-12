@@ -34,6 +34,7 @@ return [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect' => env('GOOGLE_REDIRECT_URI', rtrim((string) env('APP_URL'), '/') . '/registerv2/google/callback'),
+        'mail_redirect' => env('GOOGLE_MAIL_REDIRECT_URI', rtrim((string) env('APP_URL'), '/') . '/comunicaciones/configuracion/google/callback'),
     ],
 
     'teamleader' => [
