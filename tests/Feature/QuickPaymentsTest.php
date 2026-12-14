@@ -165,11 +165,13 @@ class QuickPaymentsTest extends TestCase
         $this->get('/banca-online-2026')->assertOk()->assertSee('Banca Online 2026')->assertSee('name="amount"',false)->assertSee('css/sefar.css');
         $this->get('/pago-rapido')->assertRedirect(route('quick-payments.create'));
         $token=str_repeat('a',64);
-        $this->get('/pago-rapido/'.$token)->assertRedirect(route('quick-payments.status',$token))->assertHeader('Referrer-Policy','no-referrer');
+        $this->assertSame('/pago-rapido/'.$token,route('quick-payments.status',$token,false));
+        foreach ([$token, 'pago/old-payment-token', 'gracias/old-payment-token', 'espana/plan/extra', 'desconocido'] as $path) {
+            $this->get('/banca-online-2026/'.$path.'?origen=antiguo')->assertStatus(303)->assertRedirect(route('quick-payments.create'))->assertHeader('Referrer-Policy','no-referrer');
+        }
+        $this->post('/banca-online-2026/pago/old-payment-token/stripe')->assertStatus(303)->assertRedirect(route('quick-payments.create'));
         $this->assertSame('/banca-online-2026-anterior',route('banca-online.index',[],false));
         $this->assertSame('/admin/banca-online-2026-anterior',route('admin.banca-online.index',[],false));
-        $this->get('/banca-online-2026/pago/old-payment-token')->assertRedirect(route('banca-online.payment','old-payment-token'));
-        $this->get('/banca-online-2026/gracias/old-payment-token')->assertRedirect(route('banca-online.thank-you','old-payment-token'));
         $this->actingAs($this->actor('Administrador'))->get('/admin/banca-online-2026')->assertRedirect(route('quick-payments.admin.index'));
     }
 

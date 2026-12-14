@@ -27,8 +27,8 @@ class QuickPaymentCheckout
             'metadata'=>['sefar_flow'=>'quick_payment','quick_payment'=>$payment->uuid],
             'payment_intent_data'=>['metadata'=>['sefar_flow'=>'quick_payment','quick_payment'=>$payment->uuid],'receipt_email'=>$payment->payer_email],
             'line_items'=>[['quantity'=>1,'price_data'=>['currency'=>'eur','unit_amount'=>$payment->amount_minor,'product_data'=>array_filter(['name'=>'Pago a Sefar Universal','description'=>$payment->payment_concept],fn($value)=>$value!==null)]]],
-            'success_url'=>route('quick-payments.alias.status',$data['request_key']),
-            'cancel_url'=>route('quick-payments.alias.status',$data['request_key']),
+            'success_url'=>route('quick-payments.status',$data['request_key']),
+            'cancel_url'=>route('quick-payments.status',$data['request_key']),
         ],'quick-payment:'.$payment->uuid);
         abort_unless(preg_match('/^cs_(?:test_|live_)?[A-Za-z0-9]+$/D',(string)($session['id']??'')) && ($session['livemode']??null)===($payment->stripe_mode==='live')
             && str_starts_with((string)($session['url']??''),'https://checkout.stripe.com/'),502,'No se pudo preparar el pago.');
