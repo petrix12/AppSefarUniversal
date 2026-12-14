@@ -23,7 +23,7 @@ class QuickPaymentCheckout
         if($payment->checkout_session_id||$payment->status==='paid')return $payment;
         abort_if($payment->checkout_started_at->lt(now()->subHours(23)),409,'Este intento necesita revisión antes de volver a cobrar.');
         $session=$this->stripe->create([
-            'mode'=>'payment','payment_method_types'=>['card'],'customer_email'=>$payment->payer_email,'client_reference_id'=>$payment->uuid,
+            'mode'=>'payment','allowed_payment_method_types'=>['card'],'customer_email'=>$payment->payer_email,'client_reference_id'=>$payment->uuid,
             'metadata'=>['sefar_flow'=>'quick_payment','quick_payment'=>$payment->uuid],
             'payment_intent_data'=>['metadata'=>['sefar_flow'=>'quick_payment','quick_payment'=>$payment->uuid],'receipt_email'=>$payment->payer_email],
             'line_items'=>[['quantity'=>1,'price_data'=>['currency'=>'eur','unit_amount'=>$payment->amount_minor,'product_data'=>array_filter(['name'=>'Pago a Sefar Universal','description'=>$payment->payment_concept],fn($value)=>$value!==null)]]],

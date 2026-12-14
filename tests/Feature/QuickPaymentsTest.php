@@ -100,6 +100,31 @@ class QuickPaymentsTest extends TestCase
         $this->assertSame('pending',QuickPayment::sole()->status);
     }
 
+    public function test_checkout_sends_the_supported_card_filter_through_the_stripe_sdk(): void
+    {
+        $original=(new \ReflectionProperty(\Stripe\ApiRequestor::class,'_httpClient'))->getValue();
+        $transport=\Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $transport->shouldReceive('request')->once()->andReturnUsing(function($method,$url,$headers,$params){
+            $this->assertSame('post',strtolower($method));
+            $this->assertSame('/v1/checkout/sessions',parse_url($url,PHP_URL_PATH));
+            $this->assertArrayNotHasKey('payment_method_types',$params);
+            $this->assertSame(['card'],$params['allowed_payment_method_types']);
+            $this->assertSame(12300,$params['line_items'][0]['price_data']['unit_amount']);
+            $this->assertSame('eur',$params['line_items'][0]['price_data']['currency']);
+            return [json_encode(['id'=>'cs_test_supported','object'=>'checkout.session','livemode'=>false,
+                'url'=>'https://checkout.stripe.com/c/pay/supported']),200,[]];
+        });
+        \Stripe\ApiRequestor::setHttpClient($transport);
+        try {
+            $this->post(route('quick-payments.store'),['request_key'=>str_repeat('f',64),
+                'payment_concept'=>'Consulta','payer_name'=>'Guest','payer_email'=>'guest@example.test','amount'=>'123.00'])
+                ->assertRedirect('https://checkout.stripe.com/c/pay/supported');
+            $this->assertSame('cs_test_supported',QuickPayment::sole()->checkout_session_id);
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient($original);
+        }
+    }
+
     public function test_only_signed_matching_confirmed_stripe_events_mark_paid_and_notify_once(): void
     {
         $p=$this->payment();$session=$this->stripeSession($p);

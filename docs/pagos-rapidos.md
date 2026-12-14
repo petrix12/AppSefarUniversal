@@ -31,6 +31,8 @@ Solo después de la confirmación se avisa a los destinatarios administrativos e
 
 ## Diagnóstico de creación del enlace
 
+Checkout usa `allowed_payment_method_types: ['card']`, compatible con la API Endive que utiliza producción. `payment_method_types` fue retirado como parámetro de creación: [cambio de Stripe del 30 de septiembre de 2026](https://docs.stripe.com/changelog/endive/2026-09-30/remove-payment-method-types-checkout-sessions). No se cambia la clave de idempotencia al reintentar ni se recrean sesiones ya guardadas. Los rechazos de validación de Stripe no guardan un resultado idempotente, por lo que el intento que falló por este parámetro puede reintentarse tras desplegar la corrección.
+
 Si Stripe rechaza crear la sesión, el formulario muestra una referencia de soporte. Buscar esa referencia en el registro Laravel bajo `Quick payment Stripe checkout failed`: contiene `stripe_request_id`, `stripe_code`, `stripe_param`, estado HTTP y modo, sin mensajes crudos, claves, datos personales ni enlaces privados. La solicitud también puede localizarse por `stripe_request_id` en los registros de Stripe Workbench. Los fallos de conexión, límites y errores 5xx permiten reintentar el mismo formulario y conservan la clave de idempotencia; los demás rechazos requieren revisar el motivo antes de insistir. Un rechazo al crear la sesión no confirma un pago.
 
 ## Conciliación
