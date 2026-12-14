@@ -66,7 +66,7 @@ class NavigationLayout
             $name = $route->getName();
             if (! $this->navigable($route) || isset($known[$name])) continue;
             $id = 'link:'.hash('sha256', json_encode(['route', $name]));
-            $nodes[$id] = ['id' => $id, 'text' => Str::headline(str_replace('.', ' ', $name)), 'parent' => self::UNCATEGORIZED,
+            $nodes[$id] = ['id' => $id, 'text' => $route->defaults['navigation_title'] ?? Str::headline(str_replace('.', ' ', $name)), 'parent' => self::UNCATEGORIZED,
                 'position' => count($nodes), 'group' => false, 'roles' => null, 'original' => ['text' => $name, 'route' => $name, 'icon' => 'far fa-fw fa-circle', 'can' => 'administrador'],
                 'gates' => [['abilities' => 'administrador', 'model' => []]], 'destination' => $name];
         }

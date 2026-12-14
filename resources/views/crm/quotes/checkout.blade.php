@@ -24,11 +24,13 @@
 @csrf<input type="hidden" name="payment_key" value="{{ $pending?->checkout_key ?: (string)\Illuminate\Support\Str::uuid() }}">
 <div class="row">
 <div class="col-md-6 mb-3"><label class="qw-amount-choice"><input type="radio" name="payment_option" value="full" @checked(!$installment) @disabled($pending)>Pagar {{ $progress['paid_cents']?'el saldo':'el total' }}<small>{{ $money($progress['balance_cents']) }}</small></label></div>
-@if($progress['balance_cents']>$progress['minimum_cents'])
-<div class="col-md-6 mb-3"><label class="qw-amount-choice"><input type="radio" name="payment_option" value="installment" @checked($installment) @disabled($pending)>Realizar un abono<small>Desde {{ $money($progress['minimum_cents']) }} · mínimo 20 % del presupuesto</small></label></div>
+@if($progress['installment_allowed'] && $progress['balance_cents']>$progress['minimum_cents'])
+<div class="col-md-6 mb-3"><label class="qw-amount-choice"><input type="radio" name="payment_option" value="installment" @checked($installment) @disabled($pending)>Realizar un abono<small>Desde {{ $money($progress['minimum_cents']) }} · mínimo {{ $progress['total_cents']<600000?'50 % entre 2.000 y 5.999,99 EUR':'20 % desde 6.000 EUR' }}</small></label></div>
+@elseif(!$progress['installment_allowed'])
+<p class="small text-muted">Las cotizaciones inferiores a 2.000 EUR se pagan en un solo pago.</p>
 @endif
 </div>
-<div id="quote-installment-fields" class="form-group" @if(!$installment) hidden @endif><label for="quote-installment-amount">¿Cuánto desea abonar? ({{ $quote->currency }})</label><input class="form-control" style="max-width:320px" id="quote-installment-amount" type="number" name="installment_amount" min="{{ \App\Support\QuoteMoney::decimal($progress['minimum_cents']) }}" max="{{ \App\Support\QuoteMoney::decimal($progress['balance_cents']) }}" step="0.01" value="{{ $installment?$pending->amount:\App\Support\QuoteMoney::decimal($progress['minimum_cents']) }}" @readonly($pending)><small class="form-text text-muted">Cada abono debe cubrir al menos el 20 % del total original. El último puede ser el saldo restante. Cada pago genera su comprobante.</small></div>
+<div id="quote-installment-fields" class="form-group" @if(!$installment) hidden @endif><label for="quote-installment-amount">¿Cuánto desea abonar? ({{ $quote->currency }})</label><input class="form-control" style="max-width:320px" id="quote-installment-amount" type="number" name="installment_amount" min="{{ \App\Support\QuoteMoney::decimal($progress['minimum_cents']) }}" max="{{ \App\Support\QuoteMoney::decimal($progress['balance_cents']) }}" step="0.01" value="{{ $installment?$pending->amount:\App\Support\QuoteMoney::decimal($progress['minimum_cents']) }}" @readonly($pending)><small class="form-text text-muted">El abono mínimo es {{ $progress['total_cents']<600000?'50':'20' }} % del total original. El último puede ser el saldo restante. Cada pago genera su comprobante.</small></div>
 <p class="small text-muted">Usted decide cuándo realizar cada pago. Los abonos no generan cargos automáticos en su tarjeta.</p>
 <button type="button" class="btn btn-primary btn-lg" id="quote-pay-now">Pagar ahora</button>
 <button type="button" class="btn btn-outline-secondary" id="quote-change-amount" @if(!$pending) hidden @endif>Cambiar importe</button>
@@ -39,7 +41,7 @@
 <button type="button" class="btn btn-link mt-2" id="quote-payment-check">Comprobar mi pago</button>
 </div></div></div></div>
 </form>
-@else<div class="alert alert-info">{{ $quote->isExpired()?'El presupuesto venció. Solicite su actualización.':'Contacte con Atención al Representado para continuar con esta propuesta.' }}</div>@endif
+@else<div class="alert alert-info">@if($quote->currency!=='EUR')Esta cotización conserva su moneda original. La app procesa pagos en EUR; solicite una nueva propuesta en euros. No se convertirá automáticamente.@elseif($quote->isExpired())El presupuesto venció. Solicite su actualización.@else Contacte con Atención al Representado para continuar con esta propuesta.@endif</div>@endif
 </div>
 @if($payments->isNotEmpty())
 <div class="qw-panel"><h2 class="h5">Mis pagos y comprobantes</h2><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Pago</th><th>Fecha</th><th>Importe</th><th>Saldo después del pago</th><th></th></tr></thead><tbody>@foreach($payments as $payment)<tr><td>{{ $payment->payment_summary['number']??$loop->iteration }}</td><td>{{ $payment->paid_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</td><td>{{ number_format((float)$payment->amount,2,',','.') }} {{ $payment->currency }}</td><td>{{ $money($payment->payment_summary['balance_cents']??0) }}</td><td><a href="{{ route($paymentRoutes.'receipt',$receiptParameters+['payment'=>$payment->id]) }}" class="btn btn-sm btn-outline-primary">Descargar mi comprobante</a></td></tr>@endforeach</tbody></table></div></div>

@@ -149,7 +149,7 @@ class CrmQuotesTest extends TestCase
         $copy=$link->fresh()->replicate();
         $copy->forceFill(['kind'=>'followup','sequence'=>1,'reservation_key'=>(string)Str::uuid(),'token'=>$token,'token_hash'=>hash('sha256',$token)])->save();
         $waiting->profile()->update(['next_followup_at'=>now()->subHour()]);
-        $partial=$this->quote($person); $this->send($partial); $this->abono($partial,'441.00'); $this->abono($partial,'441.00');
+        $partial=$this->quote($person); $partial->update(['subtotal'=>3000,'total'=>3000]); $this->send($partial); $this->abono($partial,'1500.00');
         $paid=$this->quote($person); $this->send($paid); $this->abono($paid,'2205.00');
         $dollars=$this->quote($person); $dollars->update(['currency'=>'USD','total'=>1000,'subtotal'=>1000]);
         $before=CrmQuoteDelivery::count();
@@ -160,7 +160,7 @@ class CrmQuotesTest extends TestCase
             $this->assertSame($value,$dashboard['stats'][$key],$key);
         }
         $eur=$dashboard['money']->firstWhere('currency','EUR'); $usd=$dashboard['money']->firstWhere('currency','USD');
-        $this->assertSame(6615.0,(float)$eur->quoted); $this->assertSame(3087.0,(float)$eur->collected); $this->assertSame(3528.0,(float)$eur->balance);
+        $this->assertSame(7410.0,(float)$eur->quoted); $this->assertSame(3705.0,(float)$eur->collected); $this->assertSame(3705.0,(float)$eur->balance);
         $this->assertSame(1000.0,(float)$usd->quoted); $this->assertSame(0.0,(float)$usd->collected); $this->assertSame(0.0,(float)$usd->balance);
         $this->assertSame([$waiting->id],$dashboard['upcoming']->modelKeys());
         $this->assertNotNull($dashboard['quotes']->getCollection()->firstWhere('id',$waiting->id)->last_viewed_at);
@@ -168,7 +168,7 @@ class CrmQuotesTest extends TestCase
         $this->assertSame([$waiting->id],$focused['quotes']->getCollection()->modelKeys());
         $filtered=$this->get(route('crm.quotes.dashboard',['currency'=>'USD']))->assertOk()->viewData('dashboard');
         $this->assertSame(1,$filtered['stats']['total']); $this->assertSame(['USD'],$filtered['money']->pluck('currency')->all());
-        $this->assertSame($before,CrmQuoteDelivery::count()); $this->assertDatabaseCount('compras',3);
+        $this->assertSame($before,CrmQuoteDelivery::count()); $this->assertDatabaseCount('compras',2);
     }
 
     public function test_dashboard_uses_current_revision_and_displays_mail_and_payment_incidents(): void
@@ -458,15 +458,15 @@ class CrmQuotesTest extends TestCase
         $quote=$this->quote(); $lead=Lead::create(['nombre'=>'Ana Sin Cuenta','email'=>'lead@example.test']);
         $quote->update(['client_id'=>null,'lead_id'=>$lead->id]); $delivery=$this->send($quote); $count=User::count();
         $key=(string)Str::uuid();
-        $selection=['payment_option'=>'installment','installment_amount'=>'600.00','payment_key'=>$key];
+        $selection=['payment_option'=>'installment','installment_amount'=>'1200.00','payment_key'=>$key];
         $this->postJson(route('quotes.public.intent',$delivery->token),$selection)->assertOk();
         $first=$quote->fresh()->activePaymentOrder; $this->assertNull($first->user_id);
-        $intent=$this->stripe->intents[$first->payment_intent_id]; $intent['status']='succeeded'; $intent['amount_received']=60000;
+        $intent=$this->stripe->intents[$first->payment_intent_id]; $intent['status']='succeeded'; $intent['amount_received']=120000;
         unset($intent['metadata']['user_id']);
         $this->stripe->intents[$first->payment_intent_id]=$intent;
         $this->webhook($intent)->assertOk(); $this->webhook($intent)->assertOk();
         $this->getJson(route('quotes.public.complete',['token'=>$delivery->token,'payment_reference'=>$first->uuid]))->assertOk()
-            ->assertJsonPath('payment_confirmed',true)->assertJsonPath('balance','1605.00');
+            ->assertJsonPath('payment_confirmed',true)->assertJsonPath('balance','1005.00');
         $this->postJson(route('quotes.public.intent',$delivery->token),$selection)->assertOk()->assertJsonPath('payment_confirmed',true);
         $this->assertCount(1,$this->stripe->creates); $this->assertNull(DB::table('facturas')->value('id_cliente'));
         $this->get(route('quotes.public.receipt',['token'=>$delivery->token,'payment'=>$first->id]))->assertOk();
@@ -476,8 +476,8 @@ class CrmQuotesTest extends TestCase
         $this->assertStringContainsString('Ana Sin Cuenta',$email->getHtmlBody());
         $this->assertStringContainsString(route('quotes.public.pay',$delivery->token),$email->getHtmlBody());
         $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'full','payment_key'=>(string)Str::uuid()])->assertOk();
-        $last=$quote->fresh()->activePaymentOrder; $this->assertSame('1605.00',$last->amount);
-        $this->stripe->intents[$last->payment_intent_id]['status']='succeeded'; $this->stripe->intents[$last->payment_intent_id]['amount_received']=160500;
+        $last=$quote->fresh()->activePaymentOrder; $this->assertSame('1005.00',$last->amount);
+        $this->stripe->intents[$last->payment_intent_id]['status']='succeeded'; $this->stripe->intents[$last->payment_intent_id]['amount_received']=100500;
         $this->getJson(route('quotes.public.complete',['token'=>$delivery->token,'payment_reference'=>$last->uuid]))->assertOk()->assertJsonPath('paid',true);
         $this->assertSame('paid',$quote->fresh()->status); $this->assertDatabaseCount('facturas',2); $this->assertDatabaseCount('compras',2);
         $this->assertDatabaseCount('users',$count); $this->assertGuest();
@@ -486,7 +486,7 @@ class CrmQuotesTest extends TestCase
     public function test_guest_payment_and_receipt_references_cannot_cross_quotes_or_reuse_old_versions(): void
     {
         $person=$this->person(); $one=$this->quote($person); $two=$this->quote($person);
-        $link=$this->send($one); $other=$this->send($two); $payment=$this->abono($one,'441.00');
+        $link=$this->send($one); $other=$this->send($two); $payment=$this->abono($one,'1102.50');
         $this->getJson(route('quotes.public.complete',['token'=>$other->token,'payment_reference'=>$payment->uuid]))->assertNotFound();
         $this->get(route('quotes.public.receipt',['token'=>$other->token,'payment'=>$payment->id]))->assertNotFound();
         foreach (['intent'=>'postJson','cancel-payment'=>'postJson','complete'=>'getJson','receipt'=>'get'] as $route=>$method) {
@@ -502,11 +502,11 @@ class CrmQuotesTest extends TestCase
     {
         $quote=$this->quote(); $delivery=$this->send($quote);
         $this->actingAs($this->person(['email'=>'other-session@example.test']));
-        $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'installment','installment_amount'=>'441.00','payment_key'=>(string)Str::uuid()])->assertOk();
+        $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'installment','installment_amount'=>'1102.50','payment_key'=>(string)Str::uuid()])->assertOk();
         $order=$quote->fresh()->activePaymentOrder;
         $this->postJson(route('quotes.public.cancel-payment',$delivery->token))->assertOk()->assertJsonPath('payment_status','canceled');
-        $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'installment','installment_amount'=>'882.00','payment_key'=>(string)Str::uuid()])->assertOk();
-        $this->assertSame('canceled',$order->fresh()->status); $this->assertSame('882.00',$quote->fresh()->activePaymentOrder->amount);
+        $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'installment','installment_amount'=>'1200.00','payment_key'=>(string)Str::uuid()])->assertOk();
+        $this->assertSame('canceled',$order->fresh()->status); $this->assertSame('1200.00',$quote->fresh()->activePaymentOrder->amount);
         $this->assertSame((int)$quote->client_id,(int)$quote->fresh()->activePaymentOrder->user_id);
         $this->assertDatabaseCount('compras',0);
     }
@@ -942,11 +942,11 @@ class CrmQuotesTest extends TestCase
     public function test_multiple_browser_keys_for_one_abono_remain_bound_after_confirmation(): void
     {
         $quote=$this->quote(); $this->send($quote); $checkout=app(CrmQuoteCheckout::class);
-        $first=['payment_option'=>'installment','installment_amount'=>'441.00','payment_key'=>(string)Str::uuid()];
+        $first=['payment_option'=>'installment','installment_amount'=>'1102.50','payment_key'=>(string)Str::uuid()];
         $second=array_replace($first,['payment_key'=>(string)Str::uuid()]);
         $checkout->begin($quote,$quote->client,$first); $result=$checkout->begin($quote->fresh(),$quote->client,$second);
         $order=$quote->fresh()->activePaymentOrder;
-        $intent=array_replace($this->stripe->intents[$order->payment_intent_id],['status'=>'succeeded','amount_received'=>44100]);
+        $intent=array_replace($this->stripe->intents[$order->payment_intent_id],['status'=>'succeeded','amount_received'=>110250]);
         $checkout->confirm($order,$intent);
         $replayed=$checkout->begin($quote->fresh(),$quote->client,$second);
         $this->assertSame($result['payment_reference'],$replayed['payment_reference']); $this->assertTrue($replayed['payment_confirmed']);
@@ -991,22 +991,26 @@ class CrmQuotesTest extends TestCase
 
     public function test_a_single_abono_prevents_a_rollback_that_cannot_represent_the_remaining_balance(): void
     {
-        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'441.00');
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
         $migration=require database_path('migrations/2026_12_01_140000_allow_installments_for_crm_quotes.php');
         try { $migration->down(); $this->fail('Rollback lost installment support'); }
         catch (\RuntimeException) {
             $this->assertTrue(Schema::hasColumn('crm_quote_payment_orders','payment_summary'));
-            $this->assertSame(176400,$quote->fresh()->balanceCents()); $this->assertDatabaseCount('facturas',1);
+            $this->assertSame(110250,$quote->fresh()->balanceCents()); $this->assertDatabaseCount('facturas',1);
         }
     }
 
-    public function test_portugal_can_be_paid_in_five_twenty_percent_installments_without_rounding_drift(): void
+    public function test_portugal_quote_below_two_thousand_requires_one_full_payment(): void
     {
         $person=$this->person(); $this->actingAs($this->admin()); $service=Servicio::where('nombre','Auditoría de Expedientes')->first();
         $this->post(route('crm.quotes.store'),['client_id'=>$person->id,'servicio_id'=>$service->id])->assertRedirect();
         $quote=CrmQuote::sole(); $this->send($quote);
-        for($number=1;$number<=5;$number++) { $this->abono($quote,'119.80'); $this->assertSame(59900-$number*11980,$quote->fresh()->balanceCents()); }
-        $this->assertSame('paid',$quote->fresh()->status); $this->assertDatabaseCount('compras',5);
+        $this->actingAs($person)->postJson(route('quotes.client.intent',$quote),['payment_option'=>'installment',
+            'installment_amount'=>'119.80','payment_key'=>(string)Str::uuid()])->assertUnprocessable();
+        $this->assertDatabaseCount('crm_quote_payment_orders',0);
+        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'full','payment_key'=>(string)Str::uuid()])->assertOk()
+            ->assertJsonPath('amount','599.00');
+        $this->assertDatabaseCount('crm_quote_payment_orders',1);
     }
 
     public function test_approved_templates_migrate_with_a_config_cache_that_predates_the_new_file(): void
@@ -1061,13 +1065,13 @@ class CrmQuotesTest extends TestCase
 
     public function test_twenty_percent_abonos_have_separate_receipts_and_finish_only_at_the_full_total(): void
     {
-        $quote=$this->quote(); $this->send($quote);
+        $quote=$this->quote(); $quote->update(['subtotal'=>6000,'total'=>6000]); $this->send($quote);
         for($number=1;$number<=5;$number++) {
-            $order=$this->abono($quote,'441.00');
+            $order=$this->abono($quote,'1200.00');
             $this->assertSame($number,$order->payment_summary['number']);
-            $this->assertSame(220500-$number*44100,$order->payment_summary['balance_cents']);
+            $this->assertSame(600000-$number*120000,$order->payment_summary['balance_cents']);
             $this->assertSame($number<5?'partially_paid':'paid',$quote->fresh()->status);
-            $this->assertSame($number*44100,$quote->fresh()->paidCents());
+            $this->assertSame($number*120000,$quote->fresh()->paidCents());
             $this->assertNull($quote->fresh()->activePaymentOrder);
         }
         $this->assertDatabaseCount('compras',5); $this->assertDatabaseCount('facturas',5);
@@ -1077,6 +1081,56 @@ class CrmQuotesTest extends TestCase
         $this->mock(CrmQuotePdf::class)->shouldReceive('receipt')->twice()->with(\Mockery::on(fn ($paid)=>$paid->id===$lastId))->andReturn('%PDF-1.4 last payment');
         $this->actingAs($quote->client)->get(route('quotes.client.receipt',$quote))->assertOk();
         $this->actingAs($this->admin())->get(route('crm.quotes.receipt',$quote))->assertOk();
+    }
+
+    public function test_quote_payment_tiers_use_full_payment_below_two_thousand_and_exact_deposit_boundaries(): void
+    {
+        $checkout=app(CrmQuoteCheckout::class);
+        $quote=$this->quote();
+
+        $quote->update(['total'=>1999.99]);
+        $progress=$checkout->progress($quote->fresh());
+        $this->assertFalse($progress['installment_allowed']);
+        $this->assertSame(199999,$progress['minimum_cents']);
+        $this->send($quote->fresh());
+        $this->actingAs($quote->client)->postJson(route('quotes.client.intent',$quote),[
+            'payment_option'=>'installment','installment_amount'=>'1999.99','payment_key'=>(string)Str::uuid(),
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('crm_quote_payment_orders',0);
+
+        foreach ([[2000.00,100000],[5999.99,300000],[6000.00,120000]] as [$total,$minimum]) {
+            $quote->update(['total'=>$total]);
+            $progress=$checkout->progress($quote->fresh());
+            $this->assertTrue($progress['installment_allowed']);
+            $this->assertSame($minimum,$progress['minimum_cents']);
+        }
+    }
+
+    public function test_new_quotes_are_eur_only_and_legacy_quotes_keep_their_recorded_currency(): void
+    {
+        $person=$this->person(); $this->actingAs($this->admin());
+        $payload=$this->payload($person); $payload['currency']='USD';
+        $this->post(route('crm.quotes.store'),$payload)->assertSessionHasErrors('currency');
+        $this->assertDatabaseCount('crm_quotes',0);
+
+        $legacy=$this->quote($person); $legacy->update(['currency'=>'USD']);
+        $this->put(route('crm.quotes.update',$legacy),$this->payload($person))->assertConflict();
+        $this->assertSame('USD',$legacy->fresh()->currency);
+        $this->get(route('crm.quotes.edit',$legacy))->assertConflict();
+    }
+
+    public function test_an_unpaid_legacy_installment_below_the_new_minimum_cannot_be_resumed(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote);
+        $quote->paymentOrders()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$quote->client_id,
+            'active_quote_id'=>$quote->id,'checkout_key'=>(string)Str::uuid(),'sequence'=>1,'revision'=>1,
+            'amount'=>'441.00','currency'=>'EUR','status'=>'pending','stripe_mode'=>'test',
+            'snapshot'=>$delivery->snapshot,'payment_started_at'=>now(),'payment_intent_id'=>'pi_legacy_under_minimum']);
+
+        $this->actingAs($quote->client)->postJson(route('quotes.client.intent',$quote),[
+            'payment_option'=>'installment','installment_amount'=>'1102.50','payment_key'=>(string)Str::uuid(),
+        ])->assertUnprocessable()->assertJsonValidationErrors('payment');
+        $this->assertSame([],$this->stripe->creates);
     }
 
     public function test_a_greater_abono_leaves_a_final_balance_under_twenty_percent_payable_in_full(): void
@@ -1100,12 +1154,12 @@ class CrmQuotesTest extends TestCase
             'installment_amount'=>$amount,'payment_key'=>(string)Str::uuid()])->assertUnprocessable();
         $this->assertDatabaseCount('crm_quote_payment_orders',0); $this->assertSame([],$this->stripe->creates);
     }
-    public static function invalidInstallments(): array { return [['440.99'],['2205.01'],['2204.99'],['-441'],['1e3'],['441.001'],['441,00']]; }
+    public static function invalidInstallments(): array { return [['440.99'],['2205.01'],['2204.99'],['-441'],['1e3'],['1102.49'],['441,00']]; }
 
     public function test_replaying_a_confirmed_abono_does_not_create_the_next_payment(): void
     {
-        $quote=$this->quote(); $this->send($quote); $key=(string)Str::uuid(); $order=$this->abono($quote,'441.00',$key);
-        $response=app(CrmQuoteCheckout::class)->begin($quote->fresh(),$quote->client,['payment_option'=>'installment','installment_amount'=>'441.00','payment_key'=>$key]);
+        $quote=$this->quote(); $this->send($quote); $key=(string)Str::uuid(); $order=$this->abono($quote,'1102.50',$key);
+        $response=app(CrmQuoteCheckout::class)->begin($quote->fresh(),$quote->client,['payment_option'=>'installment','installment_amount'=>'1102.50','payment_key'=>$key]);
         $this->assertFalse($response['paid']); $this->assertTrue($response['payment_confirmed']);
         $this->assertSame($order->uuid,$response['payment_reference']); $this->assertDatabaseCount('crm_quote_payment_orders',1);
         $this->assertCount(1,$this->stripe->creates);
@@ -1114,23 +1168,23 @@ class CrmQuotesTest extends TestCase
 
     public function test_a_paid_abono_stops_sales_followups_and_keeps_the_original_terms_after_expiry(): void
     {
-        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'441.00');
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
         $this->assertSame('partial_payment',$quote->fresh()->profile->stop_reason);
         Carbon::setTestNow(now()->addMonths(4)); $this->artisan('followups:crm-quotes')->assertExitCode(0);
         $this->assertDatabaseCount('crm_quote_deliveries',1);
         $this->actingAs($quote->client)->get(route('quotes.client.show',$quote))->assertOk()->assertSee('id="quote-pay-now"',false);
-        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'full','payment_key'=>(string)Str::uuid()])->assertOk()->assertJsonPath('amount','1764.00');
+        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'full','payment_key'=>(string)Str::uuid()])->assertOk()->assertJsonPath('amount','1102.50');
     }
 
     public function test_changing_an_unpaid_amount_cancels_only_that_intent_and_then_creates_a_new_one(): void
     {
         $quote=$this->quote(); $this->send($quote); $checkout=app(CrmQuoteCheckout::class);
-        $checkout->begin($quote,$quote->client,['payment_option'=>'installment','installment_amount'=>'441.00','payment_key'=>(string)Str::uuid()]);
+        $checkout->begin($quote,$quote->client,['payment_option'=>'installment','installment_amount'=>'1102.50','payment_key'=>(string)Str::uuid()]);
         $old=$quote->fresh()->activePaymentOrder;
         $this->actingAs($quote->client)->postJson(route('quotes.client.cancel-payment',$quote))->assertOk()->assertJsonPath('payment_status','canceled');
         $this->assertSame('canceled',$old->fresh()->status); $this->assertDatabaseCount('compras',0); $this->assertCount(1,$this->stripe->cancels);
-        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'installment','installment_amount'=>'600.00','payment_key'=>(string)Str::uuid()])->assertOk()->assertJsonPath('amount','600.00');
-        $this->assertDatabaseCount('crm_quote_payment_orders',2); $this->assertSame(60000,$this->stripe->creates[1]['payload']['amount']);
+        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'installment','installment_amount'=>'1200.00','payment_key'=>(string)Str::uuid()])->assertOk()->assertJsonPath('amount','1200.00');
+        $this->assertDatabaseCount('crm_quote_payment_orders',2); $this->assertSame(120000,$this->stripe->creates[1]['payload']['amount']);
     }
 
     public function test_a_processing_payment_cannot_be_replaced_with_another_charge(): void
@@ -1153,7 +1207,7 @@ class CrmQuotesTest extends TestCase
 
     public function test_a_client_cannot_cancel_or_download_receipts_for_another_account(): void
     {
-        $quote=$this->quote(); $this->send($quote); $order=$this->abono($quote,'441.00');
+        $quote=$this->quote(); $this->send($quote); $order=$this->abono($quote,'1102.50');
         $this->actingAs($this->person(['email'=>'different@example.test']));
         $this->postJson(route('quotes.client.cancel-payment',$quote))->assertNotFound();
         $this->get(route('quotes.client.receipt',['quote'=>$quote,'payment'=>$order->id]))->assertNotFound();
@@ -1162,7 +1216,7 @@ class CrmQuotesTest extends TestCase
     public function test_receipts_are_scoped_to_their_quote_even_for_the_same_account(): void
     {
         $person=$this->person(); $one=$this->quote($person); $two=$this->quote($person); $this->send($one); $this->send($two);
-        $first=$this->abono($one,'441.00'); $second=$this->abono($two,'441.00');
+        $first=$this->abono($one,'1102.50'); $second=$this->abono($two,'1102.50');
         $this->actingAs($person)->get(route('quotes.client.receipt',['quote'=>$one,'payment'=>$first->id]))->assertOk();
         $this->get(route('quotes.client.receipt',['quote'=>$one,'payment'=>$second->id]))->assertNotFound();
         $this->getJson(route('quotes.client.complete',['quote'=>$one,'payment_reference'=>$second->uuid]))->assertNotFound();
@@ -1171,18 +1225,18 @@ class CrmQuotesTest extends TestCase
     public function test_a_new_amount_does_not_replace_an_existing_unpaid_abono(): void
     {
         $quote=$this->quote(); $this->send($quote); $this->actingAs($quote->client);
-        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'installment','installment_amount'=>'441.00','payment_key'=>(string)Str::uuid()])->assertOk();
-        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'installment','installment_amount'=>'600.00','payment_key'=>(string)Str::uuid()])->assertUnprocessable();
+        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'installment','installment_amount'=>'1102.50','payment_key'=>(string)Str::uuid()])->assertOk();
+        $this->postJson(route('quotes.client.intent',$quote),['payment_option'=>'installment','installment_amount'=>'1200.00','payment_key'=>(string)Str::uuid()])->assertUnprocessable();
         $this->assertDatabaseCount('crm_quote_payment_orders',1); $this->assertCount(1,$this->stripe->creates);
     }
 
     public function test_reconciliation_confirms_the_correct_second_installment_when_the_browser_is_closed(): void
     {
-        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'441.00');
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
         app(CrmQuoteCheckout::class)->begin($quote->fresh(),$quote->client,['payment_option'=>'full','payment_key'=>(string)Str::uuid()]);
         $order=$quote->fresh()->activePaymentOrder;
         $this->stripe->intents[$order->payment_intent_id]['status']='succeeded';
-        $this->stripe->intents[$order->payment_intent_id]['amount_received']=176400;
+        $this->stripe->intents[$order->payment_intent_id]['amount_received']=110250;
         $this->artisan('quotes:reconcile-payments')->assertExitCode(0); $this->artisan('quotes:reconcile-payments')->assertExitCode(0);
         $this->assertSame('paid',$quote->fresh()->status); $this->assertDatabaseCount('compras',2); $this->assertDatabaseCount('facturas',2);
     }

@@ -45,22 +45,23 @@ class RouteAuthenticationCoverageTest extends TestCase
             'two-factor-challenge', 'sanctum/csrf-cookie', 'terms-of-service', 'privacy-policy',
             'registerv2', 'registerv2/google', 'registerv2/google/callback', 'registerv2/google/cancelar', 'auth/google', 'registro-coordinador',
             'api/user/check-email', 'gracias', 'noservices',
-            'banca-online-2026', 'banca-online-2026/cliente', 'banca-online-2026/pago/{token}',
-            'banca-online-2026/pago/{token}/stripe', 'banca-online-2026/gracias/{token}',
-            'banca-online-2026/{country}', 'banca-online-2026/{country}/{plan}', 'banca-online-2026/{plan}',
+            'banca-online-2026', 'banca-online-2026/{path}', 'pago-rapido', 'pago-rapido/{token}',
+            'banca-online-2026-anterior', 'banca-online-2026-anterior/cliente', 'banca-online-2026-anterior/pago/{token}',
+            'banca-online-2026-anterior/pago/{token}/stripe', 'banca-online-2026-anterior/gracias/{token}',
+            'banca-online-2026-anterior/{country}', 'banca-online-2026-anterior/{country}/{plan}', 'banca-online-2026-anterior/{plan}',
             'email/t/{recipient}/open', 'email/t/{recipient}/click/{url}', 'email/unsubscribe/{recipient}',
             // Random, 256-bit delivery capabilities authorize only their quote and its payments.
             'presupuesto/{token}', 'presupuesto/{token}/apertura.gif', 'presupuesto/{token}/pdf',
             'presupuesto/{token}/respuesta', 'presupuesto/{token}/pagar',
             'presupuesto/{token}/pago', 'presupuesto/{token}/confirmar',
             'presupuesto/{token}/cambiar-importe', 'presupuesto/{token}/comprobante',
-            'livewire/livewire.js', 'livewire/livewire.min.js.map',
+            'livewire/livewire.js', 'livewire/livewire.min.js', 'livewire/livewire.min.js.map',
         ];
         // These handlers verify provider signatures or existing integration tokens.
         $providerAuthenticated = [
             'api/marketing/ses-events', 'api/stripe/banca-online/webhook', 'api/webhooks/monday', 'api/webhooks/kalendia/stripe', 'api/webhooks/kalendia',
             'api/webhooks/{provider}', 'api/webhooks/stripe/admin/{account}',
-            'api/stripe/quotes/webhook',
+            'api/stripe/quotes/webhook', 'api/stripe/quick-payments/webhook',
         ];
         $unprotected = [];
 
@@ -97,6 +98,13 @@ class RouteAuthenticationCoverageTest extends TestCase
                 $this->assertGreaterThan(0, count(Route::getRoutes()));
 
                 foreach (Route::getRoutes() as $route) {
+                    if ($file === 'api.php' && $route->getName() === 'automation-webhooks.ingress') {
+                        $this->assertSame('webhooks/automations/{sourceKey}', $route->uri());
+                        $this->assertSame(['POST'], $route->methods());
+                        $this->assertSame(\App\Http\Controllers\AutomationWebhookIngressController::class, explode('@', $route->getActionName())[0]);
+                        $this->assertContains('throttle:60,1', $route->gatherMiddleware());
+                        continue; // This existing machine endpoint validates its own HMAC signature.
+                    }
                     $this->assertContains($required, $route->gatherMiddleware(), $file.': '.$route->uri());
                 }
             }
