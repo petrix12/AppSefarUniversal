@@ -62,6 +62,10 @@ class CrmQuoteCheckout
         // Quote currencies are preserved as entered; no implicit FX conversion is applied.
         $installmentAllowed=$total>=200000;
         $minimum=$total<200000 ? $total : ($total<600000 ? intdiv($total+1,2) : intdiv($total+4,5));
+        $offerMinimum=CrmQuoteSefardiOffer::minimumInitialPayment(
+            $quote->profile?->content ?? [], QuoteMoney::cents($quote->subtotal), $paid
+        );
+        if ($offerMinimum !== null) $minimum=max($minimum,$offerMinimum);
         // After a prior payment, the final residual may be smaller than the required deposit.
         $minimum=min($balance,max(100,$minimum));
         return ['total_cents'=>$total,'paid_cents'=>$paid,'balance_cents'=>$balance,'minimum_cents'=>$minimum,

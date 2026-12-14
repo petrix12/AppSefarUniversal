@@ -36,7 +36,7 @@ class CrmQuoteTemplates
     {
         $rules = [];
         foreach (self::FIELDS as $key => $label) $rules[$key] = ['nullable', 'string', 'max:'.(in_array($key, ['introduction','benefits','conditions','authority','closing','email_body']) ? 12000 : 1200)];
-        $rules['layout']=['nullable',\Illuminate\Validation\Rule::in(['strategy_spain','audit_portugal'])];
+        $rules['layout']=['nullable',\Illuminate\Validation\Rule::in(['strategy_spain','audit_portugal',CrmQuoteSefardiOffer::LAYOUT,CrmQuoteSefardiOffer::GENERAL_LAYOUT])];
         $rules['validity_days']=['nullable','integer','min:1','max:3650'];
         foreach (['headline','introduction','email_subject','email_body','item_description'] as $key) $rules[$key][0] = 'required';
         $rules['unit_price'] = ['required', 'numeric', 'min:0', 'max:9999999'];

@@ -2,7 +2,11 @@
     $heroSrc = isset($message) ? $message->embed($hero['path']) : 'data:'.mime_content_type($hero['path']).';base64,'.base64_encode(file_get_contents($hero['path']));
     $logoSrc = isset($message) ? $message->embed($logoPath) : 'data:image/png;base64,'.base64_encode(file_get_contents($logoPath));
     $totalLabel = number_format((float)$snapshot['total'], 2, ',', '.').' '.$snapshot['currency'];
-    $minimumCents = min(\App\Support\QuoteMoney::cents($snapshot['total']), max(100, (int)ceil(\App\Support\QuoteMoney::cents($snapshot['total']) / 5)));
+    $sefardiOffer = \App\Services\CrmQuoteSefardiOffer::applies($snapshot['content'] ?? []);
+    $sefardiDesign = \App\Services\CrmQuoteSefardiOffer::usesDesign($snapshot['content'] ?? []);
+    $minimumCents = $sefardiOffer
+        ? \App\Services\CrmQuoteSefardiOffer::minimumForSnapshot($snapshot)
+        : min(\App\Support\QuoteMoney::cents($snapshot['total']), max(100, (int)ceil(\App\Support\QuoteMoney::cents($snapshot['total']) / 5)));
 @endphp
 @component('mail.layouts.base', ['title'=>$snapshot['title'], 'preheader'=>'Su propuesta de '.$snapshot['service_name'].' está disponible.', 'contentRows'=>true, 'logoUrl'=>$logoSrc, 'logoWidth'=>80, 'badge'=>$followup?'SEGUIMIENTO DE SU PROPUESTA':'PRESUPUESTO PERSONALIZADO'])
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">
@@ -12,6 +16,7 @@
     <tr><td class="sefar-email-header" style="padding:30px 32px 24px;border-bottom:1px solid {{ $theme['primary-soft'] }};">
         <p style="margin:0 0 10px;font-size:11px;line-height:1.4;letter-spacing:1.5px;font-weight:800;text-transform:uppercase;color:{{ $theme['accent'] }};">SEFAR UNIVERSAL · DERECHO GENEALOGISTA</p>
         <h1 style="margin:0 0 12px;font-size:29px;line-height:1.18;font-weight:800;color:{{ $theme['primary'] }};">{{ $followup?'Su siguiente paso sigue disponible':$snapshot['title'] }}</h1>
+        @if($sefardiDesign && !$followup && !empty($snapshot['content']['subtitle']))<p style="margin:0 0 12px;font-size:17px;line-height:1.5;font-weight:700;color:{{ $theme['accent'] }};">{{ $snapshot['content']['subtitle'] }}</p>@endif
         <p style="margin:0;font-size:13px;line-height:1.6;color:{{ $theme['muted'] }};"><strong>{{ $snapshot['number'] }}</strong> · {{ $snapshot['service_name'] }}@if($snapshot['valid_until'])<br>Válido hasta el {{ \Carbon\Carbon::parse($snapshot['valid_until'])->format('d/m/Y') }}@endif</p>
     </td></tr>
     <tr><td class="sefar-email-header" style="padding:28px 32px 8px;font-size:16px;line-height:1.75;">

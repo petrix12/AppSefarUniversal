@@ -1024,6 +1024,120 @@ class CrmQuotesTest extends TestCase
         $this->assertSame('599.00',$content['unit_price']);
     }
 
+    private function sefardiService(): Servicio
+    {
+        $service=Servicio::create(['nombre'=>'Nacionalidad Española por origen Sefardí','id_hubspot'=>'Española Sefardi','precio'=>299]);
+        $migration=require database_path('migrations/2026_12_14_180000_add_sefardi_2026_quote_template.php');
+        $migration->up();
+        return $service;
+    }
+
+    public function test_sefardi_offer_is_associated_without_changing_catalog_or_discarding_an_older_template(): void
+    {
+        $service=Servicio::create(['nombre'=>'Nacionalidad Española por origen Sefardí','id_hubspot'=>'Española Sefardi','precio'=>299]);
+        $old=CrmQuoteTemplate::create(['name'=>'Anterior','slug'=>'anterior-sefardi','servicio_id'=>$service->id,
+            'content'=>['headline'=>'Condiciones anteriores'],'revision'=>3]);
+        $migration=require database_path('migrations/2026_12_14_180000_add_sefardi_2026_quote_template.php');
+        $migration->up();
+
+        $new=CrmQuoteTemplate::where('servicio_id',$service->id)->firstOrFail();
+        $this->assertSame('sefardi_2026',$new->content['layout']);
+        $this->assertSame('8311.00',$new->content['unit_price']);
+        $this->assertSame(299,$service->fresh()->precio);
+        $this->assertNull($old->fresh()->servicio_id);
+        $this->assertSame('Condiciones anteriores',$old->fresh()->content['headline']);
+        $this->assertSame(3,$old->fresh()->revision);
+    }
+
+    public function test_sefardi_offer_sends_the_requested_copy_caps_validity_and_requires_thirty_percent_initially(): void
+    {
+        $service=$this->sefardiService(); $person=$this->person();
+        $this->actingAs($this->admin())->post(route('crm.quotes.store'),['client_id'=>$person->id,'servicio_id'=>$service->id])->assertRedirect();
+        $quote=CrmQuote::sole();
+        $this->assertSame('8311.00',$quote->subtotal);
+        $this->assertStringContainsString('4.302 sefardíes',$quote->profile->content['email_body']);
+        $this->assertStringContainsString('FCJE 546 €',$quote->profile->content['conditions']);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-27T15:00:00Z'));
+        $delivery=$this->send($quote);
+        $this->assertSame('2026-12-31',$quote->fresh()->valid_until->toDateString());
+        $message=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+        $this->assertStringContainsString('2.493,30 EUR',$message->getHtmlBody());
+        $this->assertStringContainsString('2.493,30 EUR',$message->getTextBody());
+        $this->assertStringContainsString('4.302 sefardíes',$message->getHtmlBody());
+        $this->assertSame(249330,app(CrmQuoteCheckout::class)->progress($quote->fresh())['minimum_cents']);
+
+        $this->actingAs($person)->postJson(route('quotes.client.intent',$quote),[
+            'payment_option'=>'installment','installment_amount'=>'2493.29','payment_key'=>(string)Str::uuid(),
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('crm_quote_payment_orders',0);
+        $this->abono($quote,'2493.30');
+        $this->assertSame('partially_paid',$quote->fresh()->status);
+        Carbon::setTestNow(Carbon::parse('2027-01-02T15:00:00Z'));
+        app(CrmQuoteCheckout::class)->assertPayable($quote->fresh());
+        $this->assertSame(581770,$quote->fresh()->balanceCents());
+    }
+
+    public function test_sefardi_offer_is_not_sent_after_2026_or_with_a_different_fee(): void
+    {
+        $service=$this->sefardiService(); $person=$this->person();
+        $this->actingAs($this->admin())->post(route('crm.quotes.store'),['client_id'=>$person->id,'servicio_id'=>$service->id])->assertRedirect();
+        $quote=CrmQuote::sole();
+
+        $quote->update(['subtotal'=>8300,'total'=>8300]);
+        try {
+            app(CrmQuoteDeliveryService::class)->send($quote->fresh());
+            $this->fail('La oferta no debe enviarse con honorarios distintos.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('send',$e->errors());
+        }
+        $this->assertDatabaseCount('crm_quote_deliveries',0);
+
+        $quote->update(['subtotal'=>8311,'total'=>8311]);
+        Carbon::setTestNow(Carbon::parse('2027-01-01T15:00:00Z'));
+        try {
+            app(CrmQuoteDeliveryService::class)->send($quote->fresh());
+            $this->fail('La oferta vencida no debe enviarse en 2027.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('venció',$e->errors()['send'][0]);
+        }
+        $this->assertDatabaseCount('crm_quote_deliveries',0);
+    }
+
+    public function test_sefardi_budget_renders_as_a_two_page_pdf_with_a_payment_link(): void
+    {
+        $service=$this->sefardiService(); $person=$this->person();
+        $this->actingAs($this->admin())->post(route('crm.quotes.store'),['client_id'=>$person->id,'servicio_id'=>$service->id])->assertRedirect();
+        $snapshot=app(CrmQuoteTemplates::class)->snapshot(CrmQuote::sole());
+        $pdf=(new CrmQuotePdf)->render($snapshot,'https://app.example.test/mis-presupuestos/1');
+        $this->assertStringStartsWith('%PDF-',$pdf);
+        $this->assertSame(2,preg_match_all('/\/Type\s*\/Page\b/',$pdf));
+        $this->assertStringContainsString('/URI (https://app.example.test/mis-presupuestos/1)',$pdf);
+    }
+
+    public function test_updated_sefardi_design_can_be_used_in_2027_without_the_expired_offer(): void
+    {
+        $service=$this->sefardiService(); $person=$this->person();
+        $this->actingAs($this->admin())->post(route('crm.quotes.store'),['client_id'=>$person->id,'servicio_id'=>$service->id])->assertRedirect();
+        $quote=CrmQuote::sole();
+        $content=array_replace($quote->profile->content,[
+            'layout'=>'sefardi_general','unit_price'=>'11311.00',
+            'email_body'=>'Respetado/a {{nombre}}, le presentamos sus honorarios vigentes de 11.311 €.',
+            'conditions'=>'Condiciones vigentes para 2027.',
+        ]);
+        $quote->profile->update(['content'=>$content]);
+        $quote->update(['subtotal'=>11311,'total'=>11311]);
+        $quote->items()->update(['unit_price'=>11311,'amount'=>11311]);
+        Carbon::setTestNow(Carbon::parse('2027-01-02T15:00:00Z'));
+
+        $this->send($quote);
+        $this->assertSame('2027-01-09',$quote->fresh()->valid_until->toDateString());
+        $this->assertSame(226220,app(CrmQuoteCheckout::class)->progress($quote->fresh())['minimum_cents']);
+        $this->assertSame('naturaleza-sefardi.png',basename(app(\App\Services\CrmQuoteEmail::class)->data(
+            app(CrmQuoteTemplates::class)->snapshot($quote->fresh())
+        )['hero']['path']));
+    }
+
     private function abono(CrmQuote $quote,string $amount,?string $key=null): CrmQuotePaymentOrder
     {
         $selection=['payment_option'=>'installment','installment_amount'=>$amount,'payment_key'=>$key??(string)Str::uuid()];

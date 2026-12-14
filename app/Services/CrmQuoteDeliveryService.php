@@ -16,7 +16,19 @@ class CrmQuoteDeliveryService
             $row = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
             $profile = $row->profile()->lockForUpdate()->firstOrFail();
             if (in_array($row->status, ['paid','partially_paid','rejected','accepted','expired'], true)) return null;
-            if (!$followup && !empty($profile->content['validity_from_send']) && !$row->deliveries()->where('revision',$profile->revision)->where('kind','initial')->where('status','sent')->exists()) {
+            $firstDelivery = !$followup && !$row->deliveries()->where('revision',$profile->revision)->where('kind','initial')->where('status','sent')->exists();
+            if ($firstDelivery && CrmQuoteSefardiOffer::applies($profile->content)) {
+                $today=now('America/Caracas');
+                if ($today->toDateString()>CrmQuoteSefardiOffer::LAST_DAY) {
+                    throw ValidationException::withMessages(['send'=>'La oferta de 2026 venció. Seleccione el diseño sefardí sin oferta y actualice los textos y honorarios antes de enviar un presupuesto para 2027.']);
+                }
+                if ($row->currency!=='EUR' || \App\Support\QuoteMoney::cents($row->subtotal)!==831100) {
+                    throw ValidationException::withMessages(['send'=>'La oferta de 2026 requiere honorarios de 8.311 EUR. Revise el presupuesto antes de enviarlo.']);
+                }
+                $validUntil=min($today->copy()->addDays(7)->toDateString(), CrmQuoteSefardiOffer::LAST_DAY);
+                if ($row->valid_until) $validUntil=min($validUntil,$row->valid_until->toDateString());
+                $row->update(['valid_until'=>$validUntil]);
+            } elseif ($firstDelivery && !empty($profile->content['validity_from_send'])) {
                 $row->update(['valid_until'=>now('America/Caracas')->addDays((int)$profile->content['validity_days'])->toDateString()]);
             }
             if ($row->isExpired()) return null;
