@@ -51,7 +51,7 @@ Route::get('/email/t/{recipient}/click/{url}', [MarketingTrackingController::cla
 Route::get('/email/unsubscribe/{recipient}', [MarketingTrackingController::class, 'unsubscribeForm'])->name('marketing.unsubscribe.show');
 Route::post('/email/unsubscribe/{recipient}', [MarketingTrackingController::class, 'unsubscribe'])->name('marketing.unsubscribe');
 
-Route::prefix('banca-online-2026')
+Route::prefix('banca-online-2026-anterior')
     ->name('banca-online.')
     ->group(function () {
         Route::get('/', [BancaOnlineController::class, 'landing'])->name('index');
@@ -77,6 +77,16 @@ Route::get('/noservices', function () {
 })->name('noservices');
 
 // Guest payments use a random capability, never an account lookup or a login.
-Route::get('/pago-rapido', [\App\Http\Controllers\QuickPaymentController::class, 'create'])->middleware('throttle:30,1')->name('quick-payments.create');
-Route::post('/pago-rapido', [\App\Http\Controllers\QuickPaymentController::class, 'store'])->middleware('throttle:6,1')->name('quick-payments.store');
-Route::get('/pago-rapido/{token}', [\App\Http\Controllers\QuickPaymentController::class, 'status'])->where('token','[a-f0-9]{64}')->middleware('throttle:20,1')->name('quick-payments.status');
+Route::get('/banca-online-2026', [\App\Http\Controllers\QuickPaymentController::class, 'create'])->middleware('throttle:30,1')->name('quick-payments.create');
+Route::post('/banca-online-2026', [\App\Http\Controllers\QuickPaymentController::class, 'store'])->middleware('throttle:6,1')->name('quick-payments.store');
+Route::get('/banca-online-2026/{token}', [\App\Http\Controllers\QuickPaymentController::class, 'status'])->where('token','[a-f0-9]{64}')->middleware('throttle:20,1')->name('quick-payments.status');
+
+// Temporary aliases preserve previously shared payment links and Stripe return URLs.
+Route::get('/pago-rapido', fn () => redirect()->route('quick-payments.create'))->name('quick-payments.alias.create');
+Route::post('/pago-rapido', [\App\Http\Controllers\QuickPaymentController::class, 'store'])->middleware('throttle:6,1')->name('quick-payments.alias.store');
+Route::get('/pago-rapido/{token}', fn (string $token) => redirect()->route('quick-payments.status', $token)
+    ->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow'))
+    ->where('token','[a-f0-9]{64}')->middleware('throttle:20,1')->name('quick-payments.alias.status');
+Route::get('/banca-online-2026/pago/{token}', fn (string $token) => redirect()->route('banca-online.payment', $token))->name('banca-online.previous.payment');
+Route::post('/banca-online-2026/pago/{token}/stripe', [BancaOnlineController::class, 'processPayment'])->name('banca-online.previous.payment.process');
+Route::get('/banca-online-2026/gracias/{token}', fn (string $token) => redirect()->route('banca-online.thank-you', $token))->name('banca-online.previous.thank-you');

@@ -18,6 +18,15 @@ class QuickPaymentsTest extends TestCase
         Schema::create('users',function(Blueprint $t):void{$t->id();$t->string('name');$t->string('email');$t->string('password')->nullable();$t->timestamps();});
         require_once database_path('migrations/2021_03_08_173429_create_permission_tables.php');(new \CreatePermissionTables)->up();
         (require database_path('migrations/2026_12_14_100000_create_quick_payments_table.php'))->up();
+        (require database_path('migrations/2026_12_14_110000_add_invoice_details_to_quick_payments.php'))->up();
+        Schema::create('facturas',function(Blueprint $t):void {
+            $t->id();$t->unsignedBigInteger('id_cliente')->nullable();$t->string('hash_factura');$t->string('met');$t->string('idcharge')->nullable();$t->string('idcus')->nullable();$t->timestamps();
+        });
+        Schema::create('compras',function(Blueprint $t):void {
+            $t->id();$t->unsignedBigInteger('id_user');$t->unsignedBigInteger('servicio_id')->nullable();$t->string('source')->nullable();$t->string('servicio_hs_id');
+            $t->text('descripcion')->nullable();$t->integer('pagado')->default(0);$t->decimal('monto',12,2);$t->string('hash_factura')->nullable();
+            $t->decimal('montooriginal',12,2)->nullable();$t->integer('porcentajedescuento')->nullable();$t->unsignedBigInteger('deal_id')->nullable();$t->integer('phasenum')->nullable();$t->json('metadata')->nullable();$t->timestamp('paid_at')->nullable();$t->timestamps();
+        });
         Permission::findOrCreate('admin.payments');Role::findOrCreate('Administrador')->givePermissionTo('admin.payments');Role::findOrCreate('Cliente');Role::findOrCreate('Empleado');
     }
     private function actor(string $role): User
@@ -27,7 +36,7 @@ class QuickPaymentsTest extends TestCase
     private function payment(array $attributes=[]): QuickPayment
     {
         return QuickPayment::create(array_merge(['uuid'=>(string)\Illuminate\Support\Str::uuid(),'token_hash'=>hash('sha256',str_repeat('a',64)),
-            'payer_name'=>'Invitado de prueba','payer_email'=>'guest@example.test','amount_minor'=>50000,'currency'=>'EUR','stripe_mode'=>'test','checkout_session_id'=>'cs_test_fixture'],$attributes));
+            'payment_concept'=>'Investigación genealógica','payer_name'=>'Invitado de prueba','payer_email'=>'guest@example.test','amount_minor'=>50000,'currency'=>'EUR','stripe_mode'=>'test','checkout_session_id'=>'cs_test_fixture'],$attributes));
     }
     private function stripeSession(QuickPayment $p,array $changes=[]): array
     {
@@ -43,13 +52,16 @@ class QuickPaymentsTest extends TestCase
     public function test_guest_can_start_a_payment_without_creating_a_user_and_same_reference_is_idempotent(): void
     {
         $this->get(route('quick-payments.create'))->assertOk()->assertSee('Nombre')->assertSee('css/sefar.css')->assertSee('sefar-form')->assertDontSee('name="password"',false);
-        $token=str_repeat('b',64);$payload=['request_key'=>$token,'payer_name'=>'Persona pagadora','payer_email'=>'payer@example.test','amount'=>'500.00','currency'=>'USD'];
-        $this->mock(QuickPaymentStripeGateway::class)->shouldReceive('create')->once()->withArgs(fn($data,$key)=>$data['line_items'][0]['price_data']['unit_amount']===50000&&$data['line_items'][0]['price_data']['currency']==='eur'&&$data['customer_email']==='payer@example.test')
+        $token=str_repeat('b',64);$payload=['request_key'=>$token,'payment_concept'=>'Inicial de investigación','payer_name'=>'Persona pagadora','payer_email'=>'payer@example.test','amount'=>'500.00','currency'=>'USD'];
+        $this->mock(QuickPaymentStripeGateway::class)->shouldReceive('create')->once()->withArgs(fn($data,$key)=>$data['line_items'][0]['price_data']['unit_amount']===50000&&$data['line_items'][0]['price_data']['currency']==='eur'&&$data['customer_email']==='payer@example.test'&&str_contains($data['success_url'],'/pago-rapido/'.$token))
             ->andReturn(['id'=>'cs_test_checkout','livemode'=>false,'url'=>'https://checkout.stripe.com/c/pay/test']);
         $this->post(route('quick-payments.store'),$payload)->assertRedirect('https://checkout.stripe.com/c/pay/test');
         $this->post(route('quick-payments.store'),$payload)->assertRedirect('https://checkout.stripe.com/c/pay/test');
         $this->assertDatabaseCount('quick_payments',1);$this->assertDatabaseCount('users',0);Mail::assertNothingSent();
         $p=QuickPayment::sole();$this->assertSame('pending',$p->status);$this->assertNotSame($p->payer_email,$p->getRawOriginal('payer_email'));
+        $payload['payment_concept']='Otro servicio';
+        $this->post(route('quick-payments.store'),$payload)->assertConflict();
+        $payload['payment_concept']='Inicial de investigación';
         $payload['amount']='501.00';$this->post(route('quick-payments.store'),$payload)->assertConflict();
     }
     public function test_only_signed_matching_confirmed_stripe_events_mark_paid_and_notify_once(): void
@@ -77,18 +89,24 @@ class QuickPaymentsTest extends TestCase
         config(['services.stripe.secret'=>'sk_live_fixture']);$p=$this->payment(['status'=>'paid','paid_at'=>now(),'payment_intent_id'=>'pi_fixture','stripe_mode'=>'live']);$client=$this->actor('Cliente');$admin=$this->actor('Administrador');
         $this->get(route('quick-payments.admin.index'))->assertRedirect();
         $this->actingAs($this->actor('Empleado'))->get(route('quick-payments.admin.index'))->assertForbidden();
-        $client->givePermissionTo('admin.payments');$this->actingAs($client)->post(route('quick-payments.admin.match',$p),['client_id'=>$client->id,'note'=>'Test'])->assertForbidden();
+        $client->givePermissionTo('admin.payments');$this->actingAs($client)->post(route('quick-payments.admin.match',$p),['payment_concept'=>'Investigación genealógica','client_id'=>$client->id,'note'=>'Test'])->assertForbidden();
         $this->actingAs($admin)->get(route('quick-payments.admin.index'))->assertOk()->assertSee('Invitado de prueba');
-        $this->post(route('quick-payments.admin.match',$p),['client_id'=>$client->id,'note'=>'Referencia bancaria revisada'])->assertRedirect();
+        $this->post(route('quick-payments.admin.match',$p),['payment_concept'=>'Investigación genealógica','client_id'=>$client->id,'note'=>'Referencia bancaria revisada'])->assertRedirect();
         $this->assertSame($client->id,(int)$p->fresh()->matched_client_id);
-        $this->post(route('quick-payments.admin.match',$p),['client_id'=>$this->actor('Cliente')->id,'note'=>'Otro'])->assertConflict();
+        $this->assertNotNull($p->fresh()->factura_id);
+        $this->assertDatabaseHas('facturas',['id'=>$p->fresh()->factura_id,'id_cliente'=>$client->id]);
+        $this->assertDatabaseHas('compras',['id_user'=>$client->id,'source'=>'quick_payment','descripcion'=>'Investigación genealógica','pagado'=>1]);
+        $this->post(route('quick-payments.admin.match',$p),['payment_concept'=>'Investigación genealógica','client_id'=>$client->id,'note'=>'Reintento'])->assertRedirect();
+        $this->assertDatabaseCount('facturas',1);
+        $this->assertDatabaseCount('compras',1);
+        $this->post(route('quick-payments.admin.match',$p),['payment_concept'=>'Investigación genealógica','client_id'=>$this->actor('Cliente')->id,'note'=>'Otro'])->assertConflict();
     }
     public function test_invalid_amounts_and_unconfirmed_matches_are_rejected(): void
     {
         $this->mock(QuickPaymentStripeGateway::class)->shouldNotReceive('create');
-        foreach(['0','0.50','-1','500.123','100000.01']as$amount)$this->postJson(route('quick-payments.store'),['request_key'=>str_repeat('d',64),'payer_name'=>'Guest','payer_email'=>'guest@example.test','amount'=>$amount])->assertUnprocessable();
+        foreach(['0','0.50','-1','500.123','100000.01']as$amount)$this->postJson(route('quick-payments.store'),['request_key'=>str_repeat('d',64),'payment_concept'=>'Consulta','payer_name'=>'Guest','payer_email'=>'guest@example.test','amount'=>$amount])->assertUnprocessable();
         $this->assertDatabaseCount('quick_payments',0);
-        $p=$this->payment();$this->actingAs($this->actor('Administrador'))->post(route('quick-payments.admin.match',$p),['client_id'=>$this->actor('Cliente')->id,'note'=>'Pending'])->assertConflict();
+        $p=$this->payment();$this->actingAs($this->actor('Administrador'))->post(route('quick-payments.admin.match',$p),['payment_concept'=>'Investigación genealógica','client_id'=>$this->actor('Cliente')->id,'note'=>'Pending'])->assertConflict();
     }
     public function test_notification_failure_is_retried_without_losing_the_confirmed_payment(): void
     {
@@ -124,7 +142,7 @@ class QuickPaymentsTest extends TestCase
         ]as$changes)$this->assertFalse(app(QuickPaymentCheckout::class)->confirm($this->stripeSession($p,$changes)));
         $this->assertSame('pending',$p->fresh()->status);Mail::assertNothingSent();
         $p->update(['status'=>'paid','paid_at'=>now()]);
-        $this->actingAs($this->actor('Administrador'))->post(route('quick-payments.admin.match',$p),['client_id'=>$this->actor('Cliente')->id,'note'=>'Test'])->assertConflict();
+        $this->actingAs($this->actor('Administrador'))->post(route('quick-payments.admin.match',$p),['payment_concept'=>'Investigación genealógica','client_id'=>$this->actor('Cliente')->id,'note'=>'Test'])->assertConflict();
     }
 
     public function test_finance_search_and_matched_relations_preserve_blocked_client_privacy(): void
@@ -138,7 +156,21 @@ class QuickPaymentsTest extends TestCase
         $finance=$this->actor('Empleado');$finance->givePermissionTo('admin.payments');
         $this->actingAs($finance)->get(route('quick-payments.admin.index',['client_q'=>'Private']))->assertOk()
             ->assertDontSee('PrivateBlockedPerson')->assertDontSee('private-blocked@example.test');
-        $this->post(route('quick-payments.admin.match',$payment),['client_id'=>$client->id,'note'=>'Private target'])->assertNotFound();
+        $this->post(route('quick-payments.admin.match',$payment),['payment_concept'=>'Investigación genealógica','client_id'=>$client->id,'note'=>'Private target'])->assertNotFound();
+    }
+
+    public function test_banca_online_url_now_opens_quick_payment_and_archive_routes_remain_separate(): void
+    {
+        $this->assertSame('/banca-online-2026',route('quick-payments.create',[],false));
+        $this->get('/banca-online-2026')->assertOk()->assertSee('Banca Online 2026')->assertSee('name="amount"',false)->assertSee('css/sefar.css');
+        $this->get('/pago-rapido')->assertRedirect(route('quick-payments.create'));
+        $token=str_repeat('a',64);
+        $this->get('/pago-rapido/'.$token)->assertRedirect(route('quick-payments.status',$token))->assertHeader('Referrer-Policy','no-referrer');
+        $this->assertSame('/banca-online-2026-anterior',route('banca-online.index',[],false));
+        $this->assertSame('/admin/banca-online-2026-anterior',route('admin.banca-online.index',[],false));
+        $this->get('/banca-online-2026/pago/old-payment-token')->assertRedirect(route('banca-online.payment','old-payment-token'));
+        $this->get('/banca-online-2026/gracias/old-payment-token')->assertRedirect(route('banca-online.thank-you','old-payment-token'));
+        $this->actingAs($this->actor('Administrador'))->get('/admin/banca-online-2026')->assertRedirect(route('quick-payments.admin.index'));
     }
 
 }

@@ -1710,7 +1710,9 @@
                                             @php
                                                 $monto += $compra["monto"];
                                             @endphp
-                                            @if(in_array($compra['source'] ?? null, [\App\Services\TeamleaderPhasePaymentService::PURCHASE_SOURCE, \App\Services\TeamleaderPhasePaymentService::INSTALLMENT_SOURCE, \App\Services\TeamleaderPhasePaymentService::HISTORY_SOURCE], true))
+                                            @if(($compra['source'] ?? null) === 'quick_payment')
+                                                {{ $compra['descripcion'] }}
+                                            @elseif(in_array($compra['source'] ?? null, [\App\Services\TeamleaderPhasePaymentService::PURCHASE_SOURCE, \App\Services\TeamleaderPhasePaymentService::INSTALLMENT_SOURCE, \App\Services\TeamleaderPhasePaymentService::HISTORY_SOURCE], true))
                                                 {{ $compra['descripcion'] }}
                                             @elseif($compra["servicio_hs_id"])
                                                 {{$compra["servicio_hs_id"]}}

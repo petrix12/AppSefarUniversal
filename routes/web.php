@@ -256,7 +256,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         });
 
     Route::middleware(['can:admin.payments', 'can:notCliente'])->prefix('admin/quick-payments')->name('quick-payments.admin.')->group(function () {
-        Route::get('/', [\App\Http\Controllers\AdminQuickPaymentController::class, 'listing'])->defaults('navigation_title', 'Pagos rápidos por conciliar')->name('index');
+        Route::get('/', [\App\Http\Controllers\AdminQuickPaymentController::class, 'listing'])->defaults('navigation_title', 'Banca Online 2026 · Pagos por conciliar')->name('index');
         Route::post('/{payment}/match', [\App\Http\Controllers\AdminQuickPaymentController::class, 'match'])->whereNumber('payment')->name('match');
     });
 
@@ -956,11 +956,13 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         ->middleware('auth')
         ->name('saveuserdata');
 
+    Route::get('/admin/banca-online-2026', fn () => redirect()->route('quick-payments.admin.index'))->middleware(['can:admin.payments', 'can:notCliente'])->name('quick-payments.admin.entry');
+
     Route::middleware(['auth', 'can:administrador'])
-        ->prefix('admin/banca-online-2026')
+        ->prefix('admin/banca-online-2026-anterior')
         ->name('admin.banca-online.')
         ->group(function () {
-            Route::get('/', [AdminBancaOnlineController::class, 'index'])->name('index');
+            Route::get('/', [AdminBancaOnlineController::class, 'index'])->defaults('navigation_title', 'Banca Online 2026 · Archivo')->name('index');
             Route::post('/sync', [AdminBancaOnlineController::class, 'sync'])->name('sync');
             Route::post('/items', [AdminBancaOnlineController::class, 'store'])->name('items.store');
             Route::put('/items/{servicio}', [AdminBancaOnlineController::class, 'update'])->name('items.update');

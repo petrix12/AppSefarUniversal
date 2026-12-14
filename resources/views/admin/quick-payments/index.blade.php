@@ -1,9 +1,9 @@
 @extends('adminlte::page')
 
-@section('title', 'Pagos rápidos')
+@section('title', 'Banca Online 2026')
 
 @section('content_header')
-    <h1>Pagos rápidos</h1>
+    <h1>Banca Online 2026 · Pagos</h1>
 @stop
 
 @section('content')
@@ -18,7 +18,7 @@
     @endif
 
     <div class="alert alert-info">
-        Los pagos aparecen como confirmados solo después de recibir confirmación de Stripe. La asociación manual vincula el pago con un cliente; no registra movimientos en saldos ni crea usuarios.
+        Los pagos aparecen como confirmados solo después de recibir confirmación de Stripe. La conciliación revisa el concepto, vincula el representado y genera su factura en el COS. El pago rápido no se clasifica como sobrepago ni se asigna automáticamente a fases o negocios.
     </div>
 
     <div class="card">
@@ -52,7 +52,7 @@
                     <tr>
                         <th scope="col">Pago</th>
                         <th scope="col">Pagador</th>
-                        <th scope="col">Importe</th>
+                        <th scope="col">Concepto indicado</th><th scope="col">Importe</th>
                         <th scope="col">Estado</th>
                         <th scope="col">Cliente asociado</th>
                         <th scope="col">Asociación manual</th>
@@ -66,7 +66,7 @@
                                 <strong>{{ $payment->payer_name }}</strong><br>
                                 <span class="text-muted">{{ $payment->payer_email }}</span>
                             </td>
-                            <td class="text-nowrap">{{ number_format($payment->amount_minor / 100, 2, '.', ',') }} {{ strtoupper($payment->currency) }}</td>
+                            <td>{{ $payment->payment_concept ?: 'Pendiente de confirmar' }}</td><td class="text-nowrap">{{ number_format($payment->amount_minor / 100, 2, '.', ',') }} {{ strtoupper($payment->currency) }}</td>
                             <td>
                                 @if($payment->status === 'paid')
                                     <span class="badge badge-success">{{ $payment->stripe_mode === 'live' ? 'Confirmado' : 'Prueba · sin cobro real' }}</span>
@@ -86,10 +86,11 @@
                                 @endif
                             </td>
                             <td style="min-width: 270px">
-                                @if($payment->status === 'paid' && $payment->stripe_mode === 'live' && ! $payment->matched_client_id)
+                                @if($payment->status === 'paid' && $payment->stripe_mode === 'live' && ! $payment->factura_id)
                                     @if($clients->isNotEmpty())
                                         <form method="POST" action="{{ route('quick-payments.admin.match', $payment->id) }}">
                                             @csrf
+                                            <label for="concept-{{ $payment->id }}">Concepto para la factura</label><input class="form-control form-control-sm mb-2" id="concept-{{ $payment->id }}" name="payment_concept" maxlength="500" required value="{{ $payment->payment_concept }}">
                                             <label class="sr-only" for="client-{{ $payment->id }}">Cliente para {{ $payment->payer_name }}</label>
                                             <select id="client-{{ $payment->id }}" class="form-control form-control-sm mb-2" name="client_id" required>
                                                 <option value="">Selecciona un cliente</option>
@@ -97,9 +98,9 @@
                                                     <option value="{{ $client->id }}">{{ $client->name }} — {{ $client->email }}</option>
                                                 @endforeach
                                             </select>
-                                            <label class="sr-only" for="note-{{ $payment->id }}">Nota de asociación (opcional)</label>
+                                            <label class="sr-only" for="note-{{ $payment->id }}">Nota de conciliación (obligatoria)</label>
                                             <textarea id="note-{{ $payment->id }}" class="form-control form-control-sm mb-2" name="note" required rows="2" maxlength="1000" placeholder="Nota de conciliación (obligatoria)"></textarea>
-                                            <button class="btn btn-sm btn-outline-primary" type="submit">Asociar cliente</button>
+                                            <button class="btn btn-sm btn-outline-primary" type="submit">Conciliar y generar factura</button>
                                         </form>
                                     @else
                                         <span class="text-muted">Busca un cliente para habilitar la asociación.</span>
@@ -107,12 +108,19 @@
                                 @elseif($payment->status !== 'paid')
                                     <span class="text-muted">Disponible cuando el pago esté confirmado.</span>
                                 @else
-                                    <span class="text-muted">Ya asociado.</span>
+                                    @if($payment->factura_id)
+                                        <span class="text-muted">Factura generada en el COS.</span>
+                                        @can('crud.comprobantes.index')<a class="btn btn-sm btn-outline-primary mt-1" href="{{ route('viewcomprobante',$payment->factura_id) }}">Ver factura</a>@endcan
+                                        @if($payment->matchedClient)
+                                            @can('crud.users.index')<a class="btn btn-sm btn-outline-secondary mt-1" href="{{ route('crud.users.edit',$payment->matched_client_id) }}">Abrir COS</a>
+                                            @endcan
+                                        @endif
+                                    @else<span class="text-muted">Los pagos de prueba no generan facturas.</span>@endif
                                 @endif
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="text-center text-muted p-4">Todavía no hay pagos rápidos.</td></tr>
+                        <tr><td colspan="7" class="text-center text-muted p-4">Todavía no hay pagos rápidos.</td></tr>
                     @endforelse
                 </tbody>
             </table>

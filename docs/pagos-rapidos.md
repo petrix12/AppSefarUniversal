@@ -10,9 +10,9 @@ Los topes se aplican en euros, según la moneda operativa indicada. No se introd
 
 El flujo existente no tiene una opción automática de descuentos por pagar completo; no se añade ningún descuento.
 
-## Pago público
+## Banca Online 2026: pago público
 
-Ruta: `/pago-rapido`. No necesita usuario, correo verificado, contraseña ni acceso al COS. La persona indica su nombre, correo e importe en EUR (de 1 a 100.000 EUR, hasta dos decimales). Los datos de tarjeta se introducen únicamente en Stripe Checkout; no llegan a la App ni se guardan en la tabla provisional.
+Ruta principal: `/banca-online-2026`. `/pago-rapido` se conserva como alias temporal. No necesita usuario, correo verificado, contraseña ni acceso al COS. La persona indica su nombre, correo, concepto del pago e importe en EUR (de 1 a 100.000 EUR, hasta dos decimales). Los datos de tarjeta se introducen únicamente en Stripe Checkout; no llegan a la App ni se guardan en la tabla provisional.
 
 `quick_payments` guarda la referencia, los datos indicados (cifrados), el importe, la moneda, el modo Stripe, la sesión, el identificador del pago y el estado. Un token aleatorio permite consultar solo ese intento y reanudar la misma sesión. Un regreso desde Stripe no demuestra un cobro: el servidor consulta Stripe o valida su webhook y compara referencia, importe, moneda y modo antes de marcarlo como pagado. Los reintentos reutilizan la misma sesión y clave de idempotencia.
 
@@ -22,17 +22,25 @@ Se utiliza la cuenta principal ya configurada en `services.stripe.secret`. No se
 
 Después del despliegue:
 
-1. Ejecutar las migraciones, incluida `2026_12_14_100000_create_quick_payments_table`.
+1. Ejecutar las migraciones, incluidas `2026_12_14_100000_create_quick_payments_table` y `2026_12_14_110000_add_invoice_details_to_quick_payments`.
 2. Registrar en la misma cuenta Stripe el endpoint `https://app.sefaruniversal.com/api/stripe/quick-payments/webhook`, para `checkout.session.completed` y `checkout.session.async_payment_succeeded`.
 3. Configurar el secreto de **ese endpoint** en `STRIPE_QUICK_PAYMENT_WEBHOOK_SECRET`. Los secretos son distintos para cada endpoint y para cada modo. No reutilizar un secreto de otra cuenta.
 4. Mantener el scheduler Laravel y el correo de la App operativos. `payments:reconcile-quick` verifica lotes de sesiones pendientes cada cinco minutos y reintenta los avisos pendientes; rota las verificaciones para no bloquear pagos nuevos detrás de sesiones abandonadas.
 
-Solo después de la confirmación se avisa a los destinatarios administrativos existentes definidos en `TeamleaderPhasePaymentRecipients::ADDRESSES`: Abel/Administración, Presidencia administrativa y Contabilidad. El aviso contiene nombre/correo indicados, importe/moneda, fecha, referencia y enlace al listado protegido. Un fallo del correo no revierte ni pierde el cobro; queda pendiente de reintento. Los pagos de prueba se identifican expresamente y no pueden vincularse con expedientes reales.
+Solo después de la confirmación se avisa a los destinatarios administrativos existentes definidos en `TeamleaderPhasePaymentRecipients::ADDRESSES`: Abel/Administración, Presidencia administrativa y Contabilidad. El aviso contiene nombre/correo y concepto indicados, importe/moneda, fecha, referencia y enlace al listado protegido. Un fallo del correo no revierte ni pierde el cobro; queda pendiente de reintento. Los pagos de prueba se identifican expresamente y no pueden vincularse con expedientes reales.
 
 ## Conciliación
 
-**Sin catalogar → Pagos rápidos por conciliar** (`/admin/quick-payments`) requiere `admin.payments` y acceso interno. Como toda pantalla nueva, su botón comienza en Sin catalogar; el administrador puede moverlo a Finanzas con Organizar menú. Administración busca un representado, comprueba referencias y deja una nota obligatoria al vincular. Se guardan representado, actor, fecha y nota. No se reasigna silenciosamente un registro ya vinculado.
+**Banca Online 2026 · Pagos por conciliar** (`/admin/quick-payments`) requiere `admin.payments` y acceso interno. Su botón nuevo comienza en Sin catalogar; el administrador puede moverlo a Finanzas con Organizar menú. La entrada existente de Banca Online 2026 también dirige a este listado. Administración busca un representado, comprueba referencias y deja una nota obligatoria al vincular. Se guardan representado, actor, fecha, nota y la referencia de la factura. Administración confirma el concepto antes de emitirla; para pagos antiguos sin concepto debe indicarlo. No se reasigna silenciosamente un registro ya vinculado.
 
-La vinculación identifica al representado; no crea usuarios, compras, facturas ni abonos automáticos en COS/HubSpot/Monday/Teamleader. El formulario libre no identifica servicio, negocio o fase. Su aplicación contable debe revisarse por los canales financieros existentes, con el importe original en EUR, sin convertir monedas.
+Al conciliar se crea una factura de la app para ese representado y una línea pagada con el importe real en EUR y el concepto confirmado. Ambas quedan visibles en su COS. Un reintento reutiliza la misma factura, sin duplicar ingresos ni reasignar el pago.
+
+El origen `quick_payment` identifica este registro y lo excluye del cálculo de sobrepagos. No se crea un servicio ficticio, no se descuenta de una fase o negocio inferido y no se sincroniza automáticamente con HubSpot/Monday/Teamleader. El importe conserva su moneda EUR, sin conversiones.
 
 Referencia del proveedor: [confirmación de Checkout mediante webhooks](https://docs.stripe.com/payments/existing-customers?platform=web&ui=stripe-hosted).
+
+## Archivo temporal del flujo anterior
+
+El catálogo y configurador antiguos se conservan en `/banca-online-2026-anterior`, con su administración en `/admin/banca-online-2026-anterior`. Sus nombres internos de rutas `banca-online.*` y `admin.banca-online.*` se mantienen, de modo que sus enlaces generan la URL archivada. Los enlaces antiguos de pago y agradecimiento siguen llegando a esos mismos registros.
+
+`/banca-online-2026` abre ahora el pago rápido en EUR. El acceso administrativo anterior `/admin/banca-online-2026` lleva a los pagos rápidos por conciliar, conservando su autorización financiera. Los retornos Stripe mantienen `/pago-rapido/{token}` como alias estable y redirigen a la nueva dirección para no cambiar las solicitudes idempotentes existentes. No se eliminan datos ni se modifican pagos históricos.

@@ -35,9 +35,9 @@
 <div class="services-summary">
     @foreach ($regularPurchases as $purchase)
         <div class="service-row">
-            <span class="service-name">{{ $purchase->servicio?->nombre ?: $purchase->servicio_hs_id }}</span>
+            <span class="service-name">{{ $purchase->source === 'quick_payment' ? $purchase->descripcion : ($purchase->servicio?->nombre ?: $purchase->servicio_hs_id) }}</span>
             <span class="{{ (int) $purchase->pagado === 0 ? 'badge-unpaid' : 'badge-paid' }}">
-                {{ (int) $purchase->pagado === 0 ? 'No pagó Registro' : 'Pagó Registro' }}
+                {{ $purchase->source === 'quick_payment' ? 'Pago recibido' : ((int) $purchase->pagado === 0 ? 'No pagó Registro' : 'Pagó Registro') }}
             </span>
         </div>
     @endforeach

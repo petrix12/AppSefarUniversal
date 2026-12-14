@@ -1,6 +1,6 @@
 @extends('crm.quotes.layouts.public')
 @section('title', 'Estado del pago')
-@section('public_brand_title', 'Pago rápido')
+@section('public_brand_title', 'Banca Online 2026')
 @section('css')<style>.quick-payment-shell{max-width:520px;margin-inline:auto}</style>@stop
 @section('content')
 <div class="quick-payment-shell sefar-card">
@@ -12,6 +12,7 @@
     @else
         <h1>Pago pendiente</h1><p class="text-muted">Usa «Comprobar estado» para consultar la confirmación.</p>
     @endif
+    @if($payment->payment_concept)<p><strong>Concepto:</strong> {{ $payment->payment_concept }}</p>@endif
     <dl class="row mb-3"><dt class="col-sm-6">Importe</dt><dd class="col-sm-6">{{ number_format($payment->amount_minor / 100, 2, ',', '.') }} {{ $payment->currency }}</dd>
         <dt class="col-sm-6">Referencia</dt><dd class="col-sm-6 text-break">{{ $payment->uuid }}</dd>
         @if($payment->status === 'paid' && $payment->paid_at)<dt class="col-sm-6">Confirmación</dt><dd class="col-sm-6">{{ $payment->paid_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</dd>@endif

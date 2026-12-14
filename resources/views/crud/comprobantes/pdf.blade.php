@@ -100,7 +100,7 @@
                         $servicioHsId = $compra["servicio_hs_id"] ?? '';
                         $servicioNormalizado = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::ascii(trim((string) $servicioHsId)));
 
-                        if (str_contains($servicioNormalizado, 'auditoria') && str_contains($servicioNormalizado, 'procedimiento')) {
+                        if (($compra['source'] ?? null) !== 'quick_payment' && str_contains($servicioNormalizado, 'auditoria') && str_contains($servicioNormalizado, 'procedimiento')) {
                             $descripcion = $servicioHsId ?: 'Auditoría de Procedimientos';
                         }
                     ?>

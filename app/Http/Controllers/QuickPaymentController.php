@@ -17,7 +17,7 @@ class QuickPaymentController extends Controller
     public function store(Request $request,QuickPaymentCheckout $checkout)
     {
         $data=$request->validate(['request_key'=>['required','regex:/^[a-f0-9]{64}$/D'],'payer_name'=>['required','string','max:150','not_regex:/[\x00-\x1F]/'],
-            'payer_email'=>['required','email:rfc','max:254'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D']]);
+            'payer_email'=>['required','email:rfc','max:254'],'payment_concept'=>['required','string','max:500','not_regex:/[<>\x00-\x1F\x7F]/u'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D']]);
         try {$payment=$checkout->begin($data);}
         catch(\Stripe\Exception\ApiErrorException){return back()->withErrors(['payment'=>'No se pudo preparar Stripe. Intenta de nuevo con el mismo formulario.'])->withInput();}
         if($payment->status==='paid')return redirect()->route('quick-payments.status',$data['request_key']);

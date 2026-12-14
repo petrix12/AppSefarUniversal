@@ -462,7 +462,7 @@
               <td style="min-width: 240px;">
                 @php
                     $serviciosCompra = $u->compras
-                        ->pluck('servicio_hs_id')
+                        ->map(fn ($purchase) => $purchase->source === 'quick_payment' ? $purchase->descripcion : $purchase->servicio_hs_id)
                         ->filter()
                         ->unique()
                         ->values();

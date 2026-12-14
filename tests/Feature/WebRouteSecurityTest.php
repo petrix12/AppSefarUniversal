@@ -195,7 +195,7 @@ class WebRouteSecurityTest extends TestCase
 
         $this->get('/registerv2')->assertOk()->assertSee('registration');
         $this->post('/registerv2')->assertOk()->assertSee('registered');
-        $this->get('/banca-online-2026')->assertOk()->assertSee('checkout');
+        $this->get('/banca-online-2026-anterior')->assertOk()->assertSee('checkout');
         $this->post('/banca-online-2026/pago/test-payment-token/stripe')->assertOk()->assertSee('payment');
         $this->get('/email/t/test-recipient/open')->assertOk()->assertSee('tracking');
     }
