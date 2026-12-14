@@ -1,5 +1,6 @@
 <?php
 namespace App\Http\Controllers;
+use App\Exceptions\CommunicationMailboxConnectionException;
 use App\Models\{CommunicationMailAccount,Setting,CommunicationMessage};
 use App\Services\{CommunicationAccess,CommunicationMailbox,CrmQuoteCommunicationAi,SellerMailAccountService};
 use Illuminate\Http\Request;
@@ -59,7 +60,14 @@ class CommunicationSettingsController extends Controller
         Setting::set('communications.settings_updated_by',(string)$request->user()->id);
         if (($data['action']??'save')==='test') {
             try { app(CommunicationMailbox::class)->testConnection(); }
-            catch (\Throwable $e) { throw ValidationException::withMessages(['mailbox'=>'No se pudo conectar al buzón. Revisa el servidor, el usuario y la contraseña de aplicación.']); }
+            catch (CommunicationMailboxConnectionException $e) {
+                \Log::warning('No se pudo probar el buzón de comunicaciones.',['reason'=>$e->reason]);
+                throw ValidationException::withMessages(['mailbox'=>$e->getMessage()]);
+            }
+            catch (\Throwable $e) {
+                \Log::warning('Fallo inesperado al probar el buzón de comunicaciones.',['error_type'=>get_class($e)]);
+                throw ValidationException::withMessages(['mailbox'=>(new CommunicationMailboxConnectionException('unknown'))->getMessage()]);
+            }
             return back()->with('success','Conexión al buzón confirmada. No se importaron ni se enviaron mensajes durante esta prueba.');
         }
         return back()->with('success','Buzón y prompts de automatización actualizados.');

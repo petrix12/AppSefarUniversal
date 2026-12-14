@@ -485,6 +485,40 @@ class CommunicationsTest extends TestCase
             ->assertSessionHasNoErrors()->assertSessionHas('success');
         $this->assertDatabaseCount('communication_messages',0); Http::assertNothingSent(); $this->assertCount(0,$this->messages());
     }
+    public function test_mailbox_connection_test_displays_a_safe_diagnostic_without_flashing_credentials(): void
+    {
+        $this->partialMock(\App\Services\CommunicationMailbox::class)->shouldReceive('testConnection')->once()
+            ->andThrow(new \App\Exceptions\CommunicationMailboxConnectionException('authentication'));
+        $this->actingAs($this->admin)->from(route('communications.settings'))->put(route('communications.automation'),[
+            'summary_prompt'=>'Resumen breve','reply_prompt'=>'Respuesta breve','imap_host'=>'imap.gmail.com','imap_port'=>993,
+            'imap_username'=>'app@sefaruniversal.eu','imap_folder'=>'INBOX','imap_password'=>'fixture-secret','action'=>'test',
+        ])->assertRedirect(route('communications.settings'))->assertSessionHasErrors(['mailbox'=>'El servidor de correo rechazó el acceso. Revisa el usuario, la contraseña de aplicación y las restricciones de acceso IMAP de la organización.'])
+            ->assertSessionMissing('_old_input.imap_password');
+        $this->get(route('communications.settings'))->assertOk()->assertSee('El servidor de correo rechazó el acceso.')->assertDontSee('fixture-secret');
+        $this->assertDatabaseCount('communication_messages',0); Http::assertNothingSent(); $this->assertCount(0,$this->messages());
+    }
+    public function test_mailbox_connection_test_reports_when_the_password_is_missing(): void
+    {
+        if (!extension_loaded('imap')) $this->markTestSkipped('La prueba requiere la extensión IMAP.');
+        config(['communications.imap.password'=>null]);
+        $this->actingAs($this->admin)->from(route('communications.settings'))->put(route('communications.automation'),[
+            'summary_prompt'=>'Resumen breve','reply_prompt'=>'Respuesta breve','imap_host'=>'imap.gmail.com','imap_port'=>993,
+            'imap_username'=>'app@sefaruniversal.eu','imap_folder'=>'INBOX','action'=>'test',
+        ])->assertRedirect(route('communications.settings'))->assertSessionHasErrors([
+            'mailbox'=>'Falta la contraseña de aplicación del buzón o no se puede descifrar. Introdúcela nuevamente.',
+        ]);
+    }
+    public function test_unexpected_mailbox_errors_do_not_expose_provider_details(): void
+    {
+        $this->partialMock(\App\Services\CommunicationMailbox::class)->shouldReceive('testConnection')->once()
+            ->andThrow(new \RuntimeException('private-provider-response fixture-secret'));
+        $this->actingAs($this->admin)->from(route('communications.settings'))->put(route('communications.automation'),[
+            'summary_prompt'=>'Resumen breve','reply_prompt'=>'Respuesta breve','imap_host'=>'imap.gmail.com','imap_port'=>993,
+            'imap_username'=>'app@sefaruniversal.eu','imap_folder'=>'INBOX','imap_password'=>'fixture-secret','action'=>'test',
+        ])->assertRedirect(route('communications.settings'))->assertSessionHasErrors('mailbox')->assertSessionMissing('_old_input.imap_password');
+        $this->get(route('communications.settings'))->assertOk()->assertSee('no se identificó la causa')
+            ->assertDontSee('private-provider-response')->assertDontSee('fixture-secret');
+    }
     public function test_mailbox_sync_failure_is_visible_without_exposing_provider_errors(): void
     {
         $this->mock(\App\Services\CommunicationMailbox::class)->shouldReceive('sync')->once()->andThrow(new \RuntimeException('private-provider-response'));
