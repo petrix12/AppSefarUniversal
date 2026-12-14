@@ -29,6 +29,10 @@ Después del despliegue:
 
 Solo después de la confirmación se avisa a los destinatarios administrativos existentes definidos en `TeamleaderPhasePaymentRecipients::ADDRESSES`: Abel/Administración, Presidencia administrativa y Contabilidad. El aviso contiene nombre/correo y concepto indicados, importe/moneda, fecha, referencia y enlace al listado protegido. Un fallo del correo no revierte ni pierde el cobro; queda pendiente de reintento. Los pagos de prueba se identifican expresamente y no pueden vincularse con expedientes reales.
 
+## Diagnóstico de creación del enlace
+
+Si Stripe rechaza crear la sesión, el formulario muestra una referencia de soporte. Buscar esa referencia en el registro Laravel bajo `Quick payment Stripe checkout failed`: contiene `stripe_request_id`, `stripe_code`, `stripe_param`, estado HTTP y modo, sin mensajes crudos, claves, datos personales ni enlaces privados. La solicitud también puede localizarse por `stripe_request_id` en los registros de Stripe Workbench. Los fallos de conexión, límites y errores 5xx permiten reintentar el mismo formulario y conservan la clave de idempotencia; los demás rechazos requieren revisar el motivo antes de insistir. Un rechazo al crear la sesión no confirma un pago.
+
 ## Conciliación
 
 **Banca Online 2026 · Pagos por conciliar** (`/admin/quick-payments`) requiere `admin.payments` y acceso interno. Su botón nuevo comienza en Sin catalogar; el administrador puede moverlo a Finanzas con Organizar menú. La entrada existente de Banca Online 2026 también dirige a este listado. Administración busca un representado, comprueba referencias y deja una nota obligatoria al vincular. Se guardan representado, actor, fecha, nota y la referencia de la factura. Administración confirma el concepto antes de emitirla; para pagos antiguos sin concepto debe indicarlo. No se reasigna silenciosamente un registro ya vinculado.

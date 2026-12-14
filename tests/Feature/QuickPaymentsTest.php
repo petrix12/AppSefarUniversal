@@ -64,6 +64,42 @@ class QuickPaymentsTest extends TestCase
         $payload['payment_concept']='Inicial de investigación';
         $payload['amount']='501.00';$this->post(route('quick-payments.store'),$payload)->assertConflict();
     }
+    public function test_stripe_rejection_logs_safe_diagnostics_without_losing_the_payment_reference(): void
+    {
+        \Illuminate\Support\Facades\Log::spy();
+        $error=\Stripe\Exception\InvalidRequestException::factory(
+            'Sensitive payer@example.test sk_live_private',400,null,
+            ['error'=>['param'=>'success_url','message'=>'Sensitive raw response']],
+            ['Request-Id'=>'req_checkout_failure'],'url_invalid'
+        );
+        $payload=['request_key'=>str_repeat('e',64),'payment_concept'=>'Consulta','payer_name'=>'Guest','payer_email'=>'payer@example.test','amount'=>'50.00'];
+        $keys=[];
+        $this->mock(QuickPaymentStripeGateway::class)->shouldReceive('create')->twice()
+            ->andReturnUsing(function($data,$key)use(&$keys,$error){
+                $keys[]=$key;
+                if(count($keys)===1)throw $error;
+                return ['id'=>'cs_test_retried','livemode'=>false,'url'=>'https://checkout.stripe.com/c/pay/retried'];
+            });
+        $this->from(route('quick-payments.create'))->post(route('quick-payments.store'),$payload)
+            ->assertRedirect(route('quick-payments.create'))->assertSessionHasErrors('payment')
+            ->assertSessionHasInput('request_key',$payload['request_key']);
+        $this->assertStringContainsString('Administración debe revisar',session('errors')->first('payment'));
+        $this->assertStringNotContainsString('sk_live_private',session('errors')->first('payment'));
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->once()->withArgs(function($message,$context){
+            $this->assertSame('Quick payment Stripe checkout failed',$message);
+            $this->assertSame('req_checkout_failure',$context['stripe_request_id']);
+            $this->assertSame('url_invalid',$context['stripe_code']);
+            $this->assertSame('success_url',$context['stripe_param']);
+            $this->assertStringNotContainsString('payer@example.test',json_encode($context));
+            $this->assertStringNotContainsString('sk_live_private',json_encode($context));
+            return true;
+        });
+        $this->post(route('quick-payments.store'),$payload)->assertRedirect('https://checkout.stripe.com/c/pay/retried');
+        $this->assertSame($keys[0],$keys[1]);
+        $this->assertDatabaseCount('quick_payments',1);
+        $this->assertSame('pending',QuickPayment::sole()->status);
+    }
+
     public function test_only_signed_matching_confirmed_stripe_events_mark_paid_and_notify_once(): void
     {
         $p=$this->payment();$session=$this->stripeSession($p);
