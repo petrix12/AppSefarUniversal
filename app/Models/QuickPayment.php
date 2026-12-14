@@ -1,0 +1,11 @@
+<?php
+namespace App\Models;
+use Illuminate\Database\Eloquent\Model;
+class QuickPayment extends Model
+{
+    protected $guarded=['id'];
+    protected $hidden=['token_hash','payer_name','payer_email','checkout_url','match_note'];
+    protected $casts=['payer_name'=>'encrypted','payer_email'=>'encrypted','checkout_url'=>'encrypted','match_note'=>'encrypted','amount_minor'=>'integer',
+        'last_checked_at'=>'datetime','checkout_started_at'=>'datetime','paid_at'=>'datetime','notification_sent_at'=>'datetime','notification_leased_until'=>'datetime','matched_at'=>'datetime','notification_failed'=>'boolean'];
+    public function matchedClient() { return $this->belongsTo(User::class,'matched_client_id'); }
+}

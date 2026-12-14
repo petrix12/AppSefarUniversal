@@ -108,7 +108,7 @@ class CrmQuotePublicController extends Controller
         return $this->privateResponse(response()->view('crm.quotes.checkout',['quote'=>$quote,'snapshot'=>$snapshot,
             'progress'=>$progress,'payments'=>$quote->paymentOrders()->where('status','paid')->orderBy('id')->get(),'publicToken'=>$publicToken,
             'pending'=>$quote->activePaymentOrder,'configured'=>$checkout->configured(),
-            'payable'=>$current && ($quote->servicio_id || $progress['paid_cents']>0) && in_array($quote->status,['sent','accepted','partially_paid'],true)
+            'payable'=>$current && $quote->currency==='EUR' && ($quote->servicio_id || $progress['paid_cents']>0) && in_array($quote->status,['sent','accepted','partially_paid'],true)
                 && (!$quote->isExpired() || $progress['paid_cents']>0)]));
     }
     public function intent(Request $request,CrmQuote $quote,CrmQuoteCheckout $checkout)

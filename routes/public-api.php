@@ -18,3 +18,5 @@ Route::post('webhooks/kalendia', \App\Http\Controllers\KalendiaWebhookController
 Route::post('/user/check-email', [UserController::class, 'checkEmail'])
     ->middleware('throttle:5,1,registration-email')
     ->name('api.registration.check-email');
+
+Route::post('/stripe/quick-payments/webhook', \App\Http\Controllers\QuickPaymentWebhookController::class)->withoutMiddleware('throttle:api')->middleware('throttle:120,1')->name('quick-payments.webhook');

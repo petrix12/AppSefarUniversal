@@ -59,9 +59,13 @@ class CrmQuoteCheckout
         $total=QuoteMoney::cents($quote->total);
         $paid=$quote->paidCents();
         $balance=max(0,$total-$paid);
-        // All supported quotes use two decimals. Keep each charge and remaining balance at least 1 unit.
-        $minimum=min($balance,max(100,intdiv($total+4,5)));
-        return ['total_cents'=>$total,'paid_cents'=>$paid,'balance_cents'=>$balance,'minimum_cents'=>$minimum];
+        // Quote currencies are preserved as entered; no implicit FX conversion is applied.
+        $installmentAllowed=$total>=200000;
+        $minimum=$total<200000 ? $total : ($total<600000 ? intdiv($total+1,2) : intdiv($total+4,5));
+        // After a prior payment, the final residual may be smaller than the required deposit.
+        $minimum=min($balance,max(100,$minimum));
+        return ['total_cents'=>$total,'paid_cents'=>$paid,'balance_cents'=>$balance,'minimum_cents'=>$minimum,
+            'installment_allowed'=>$installmentAllowed];
     }
 
     public function assertPayable(CrmQuote $quote): void
@@ -69,8 +73,8 @@ class CrmQuoteCheckout
         $paid=$quote->paidCents();
         abort_if(in_array($quote->status,['rejected','expired'],true) || (!$paid && $quote->isExpired()),422,
             'El presupuesto no está vigente. Solicita una actualización.');
-        abort_unless(($quote->servicio_id || $paid) && QuoteMoney::cents($quote->total)>0 && in_array($quote->currency,['EUR','USD','GBP'],true),422,
-            'Este presupuesto necesita revisar su servicio, importe o moneda antes del pago.');
+        abort_unless(($quote->servicio_id || $paid) && QuoteMoney::cents($quote->total)>0 && $quote->currency==='EUR',422,
+            'La app procesa cotizaciones en EUR. Solicite una propuesta en euros antes de pagar este presupuesto.');
         abort_unless($quote->profile && $quote->deliveries()->where('status','sent')->where('revision',$quote->profile->revision)->exists(),422,
             'Esta versión todavía no ha sido enviada al representado.');
     }
@@ -79,6 +83,9 @@ class CrmQuoteCheckout
     {
         $p=$this->progress($quote);
         if (($selection['payment_option']??'full')==='full') return $p['balance_cents'];
+        if (!$p['installment_allowed']) {
+            throw ValidationException::withMessages(['payment'=>'Los presupuestos menores de 2.000 deben pagarse en un solo pago.']);
+        }
         if (($selection['payment_option']??null)!=='installment' || !Str::isUuid($selection['payment_key']??'')) {
             throw ValidationException::withMessages(['payment'=>'La solicitud de abono necesita una referencia válida.']);
         }
@@ -130,8 +137,17 @@ class CrmQuoteCheckout
                     'active_quote_id'=>$quote->id,'checkout_key'=>$key,'sequence'=>(int)$quote->paymentOrders()->max('sequence')+1,
                     'revision'=>$quote->profile->revision,'amount'=>QuoteMoney::decimal($amount),'currency'=>$quote->currency,
                     'stripe_mode'=>$this->mode(),'snapshot'=>$quote->latestSentDelivery->snapshot]);
-            } elseif (isset($selection['payment_option']) && $this->chosenAmount($quote,$selection)!==QuoteMoney::cents($order->amount)) {
-                throw ValidationException::withMessages(['payment'=>'Ya hay un pago preparado de '.$order->amount.' '.$order->currency.'. Reanúdelo o use Cambiar importe.']);
+            } else {
+                $orderAmount=QuoteMoney::cents($order->amount);
+                $progress=$this->progress($quote);
+                $isPartialOrder=$orderAmount<$progress['balance_cents'];
+                $belowCurrentTier=$isPartialOrder && (!$progress['installment_allowed'] || $orderAmount<$progress['minimum_cents']);
+                if ($belowCurrentTier) {
+                    throw ValidationException::withMessages(['payment'=>'Este intento pendiente no cumple el mínimo vigente. Use Cambiar importe para cancelarlo y preparar el abono requerido.']);
+                }
+                if (isset($selection['payment_option']) && $this->chosenAmount($quote,$selection)!==$orderAmount) {
+                    throw ValidationException::withMessages(['payment'=>'Ya hay un pago preparado de '.$order->amount.' '.$order->currency.'. Reanúdelo o use Cambiar importe.']);
+                }
             }
             abort_unless($order->stripe_mode===$this->mode(),409,'Este intento de pago requiere revisión.');
             if ($key) {

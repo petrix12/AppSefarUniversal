@@ -60,6 +60,7 @@ class CrmQuoteController extends Controller
     public function edit(CrmQuote $quote)
     {
         $quote->load(['lead:id,nombre,email', 'client:id,name,email', 'items','profile','servicio','paymentOrder']);
+        abort_if($quote->currency !== 'EUR', 409, 'Esta cotización conserva su moneda original y no se puede volver a emitir en otra moneda. Cree una nueva cotización en EUR.');
         abort_if($quote->status === 'paid' || $quote->paymentOrder, 409, 'Este presupuesto tiene un pago iniciado y conserva sus condiciones.');
         app(CrmQuoteTemplates::class)->profile($quote);
         return view('crm.quotes.form', [
@@ -89,6 +90,7 @@ class CrmQuoteController extends Controller
         [$data['lead_id'], $data['client_id']] = $this->contactIds($request);
         DB::transaction(function () use ($data, $quote): void {
             $quote = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
+            abort_if($quote->currency !== 'EUR', 409, 'Esta cotización conserva su moneda original. Cree una nueva cotización en EUR para emitir una propuesta en euros.');
             abort_if($quote->status === 'paid' || $quote->paymentOrder()->exists(), 409, 'Este presupuesto tiene un pago iniciado. Conservamos sus condiciones e importe para evitar cobros inconsistentes.');
             abort_if($quote->deliveries()->where('status','reserved')->exists(),409,'Espere a que termine el envío antes de editar el presupuesto.');
             $this->updateQuote($quote, $data);
@@ -101,7 +103,7 @@ class CrmQuoteController extends Controller
     {
         $data=$request->validate([
             'title' => ['nullable', 'string', 'max:255'],
-            'currency' => ['nullable', Rule::in(['EUR','USD','GBP'])],
+            'currency' => ['nullable', Rule::in(['EUR'])],
             'tax_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'status' => ['nullable', Rule::in(['draft','rejected','expired'])],
             'servicio_id' => ['required','integer','exists:servicios,id'],
@@ -121,8 +123,8 @@ class CrmQuoteController extends Controller
         $data['content']=array_replace($preset['content'],$provided);
         $data['template_id']=$data['template_id']??$preset['template_id'];
         $data['title']=($data['title']??null) ?: $data['content']['headline'];
-        $data['currency']=$data['currency']??($service->moneda ?: 'EUR');
-        if (!in_array($data['currency'],['EUR','USD','GBP'],true)) throw ValidationException::withMessages(['currency'=>'Seleccione EUR, USD o GBP para el pago desde la app.']);
+        $data['currency']=$data['currency']??'EUR';
+        if ($data['currency']!=='EUR') throw ValidationException::withMessages(['currency'=>'Solo se emiten cotizaciones en EUR.']);
         $data['status']=$data['status']??'draft';
         $data['description']=null;
         $data['items']=$data['items']??[['quantity'=>1,'unit_price'=>$data['content']['unit_price']]];
@@ -232,7 +234,7 @@ class CrmQuoteController extends Controller
         $templates = CrmQuoteTemplate::whereNotNull('servicio_id')->get()->keyBy('servicio_id');
         return ['services'=>$services, 'serviceTemplates'=>$services->mapWithKeys(fn ($s)=>[$s->id=>[
             'template_id'=>$templates->get($s->id)?->id,
-            'name'=>$templates->get($s->id)?->content['service_name']??$s->nombre,'currency'=>$s->moneda ?: 'EUR',
+            'name'=>$templates->get($s->id)?->content['service_name']??$s->nombre,'currency'=>'EUR',
             'content'=>$templates->get($s->id)?->content ?: app(CrmQuoteTemplates::class)->defaults($s),
         ]]),
             'contentFields'=>CrmQuoteTemplates::FIELDS];

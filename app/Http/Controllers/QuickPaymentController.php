@@ -1,0 +1,32 @@
+<?php
+namespace App\Http\Controllers;
+use App\Models\QuickPayment;
+use App\Services\QuickPaymentCheckout;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+class QuickPaymentController extends Controller
+{
+    private function privateResponse($view,array $data)
+    {
+        return response()->view($view,$data)->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow');
+    }
+    public function create(QuickPaymentCheckout $checkout)
+    {
+        return $this->privateResponse('quick-payments.form',['token'=>bin2hex(random_bytes(32)),'configured'=>$checkout->configured()]);
+    }
+    public function store(Request $request,QuickPaymentCheckout $checkout)
+    {
+        $data=$request->validate(['request_key'=>['required','regex:/^[a-f0-9]{64}$/D'],'payer_name'=>['required','string','max:150','not_regex:/[\x00-\x1F]/'],
+            'payer_email'=>['required','email:rfc','max:254'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D']]);
+        try {$payment=$checkout->begin($data);}
+        catch(\Stripe\Exception\ApiErrorException){return back()->withErrors(['payment'=>'No se pudo preparar Stripe. Intenta de nuevo con el mismo formulario.'])->withInput();}
+        if($payment->status==='paid')return redirect()->route('quick-payments.status',$data['request_key']);
+        return redirect()->away($payment->checkout_url);
+    }
+    public function status(string $token,QuickPaymentCheckout $checkout)
+    {
+        $payment=QuickPayment::where('token_hash',hash('sha256',$token))->firstOrFail();
+        try {$payment=$checkout->refresh($payment);}catch(\Stripe\Exception\ApiErrorException){ /* A return URL cannot assert payment success. */ }
+        return $this->privateResponse('quick-payments.status',compact('payment','token'));
+    }
+}

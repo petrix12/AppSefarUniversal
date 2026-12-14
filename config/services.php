@@ -68,6 +68,7 @@ return [
     ],
 
     'stripe' => [
+        'quick_payment_webhook_secret' => env('STRIPE_QUICK_PAYMENT_WEBHOOK_SECRET'),
         'quote_webhook_secret' => env('STRIPE_QUOTE_WEBHOOK_SECRET', env('STRIPE_WEBHOOK_SECRET')),
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),

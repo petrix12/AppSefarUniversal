@@ -17,7 +17,7 @@ class AuditRequests
             $user = $request->user();
             $userId = $user?->getAuthIdentifier();
 
-            if ($userId === null || $request->routeIs('quotes.public.*')) {
+            if ($userId === null || $request->routeIs('quotes.public.*', 'quick-payments.create', 'quick-payments.store', 'quick-payments.status')) {
                 return $response;
             }
 

@@ -12,7 +12,7 @@
     @yield('css')
 </head>
 <body>
-    <header class="quote-public-header"><div class="quote-public-brand"><img src="{{ asset('img/logo2.png') }}" alt="Sefar Universal"><div><strong>Su presupuesto personalizado</strong><span>Especialistas en Derecho Genealogista</span></div></div></header>
+    <header class="quote-public-header"><div class="quote-public-brand"><img src="{{ asset('img/logo2.png') }}" alt="Sefar Universal"><div><strong>@yield('public_brand_title','Su presupuesto personalizado')</strong><span>Especialistas en Derecho Genealogista</span></div></div></header>
     <main class="quote-public-main">@yield('content_header')@yield('content')</main>
     <footer class="quote-public-footer">Atención al Representado<br><a href="mailto:{{ config('app.client_access_support_email','info@sefaruniversal.com') }}">{{ config('app.client_access_support_email','info@sefaruniversal.com') }}</a> · <a href="tel:+34911980993">+34 911 980 993</a></footer>
     <script src="{{ asset('vendor/jquery/jquery.min.js') }}"></script><script src="{{ asset('vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>

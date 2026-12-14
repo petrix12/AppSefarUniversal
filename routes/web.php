@@ -255,6 +255,11 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/setup', [MarketingCampaignController::class, 'setup'])->name('setup');
         });
 
+    Route::middleware(['can:admin.payments', 'can:notCliente'])->prefix('admin/quick-payments')->name('quick-payments.admin.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\AdminQuickPaymentController::class, 'listing'])->defaults('navigation_title', 'Pagos rápidos por conciliar')->name('index');
+        Route::post('/{payment}/match', [\App\Http\Controllers\AdminQuickPaymentController::class, 'match'])->whereNumber('payment')->name('match');
+    });
+
     Route::middleware(['auth', 'can:administrador', 'can:notCliente'])->prefix('admin/navigation')->name('admin.navigation.')->group(function () {
         Route::get('/', [\App\Http\Controllers\AdminNavigationController::class, 'listing'])->name('index');
         Route::put('/', [\App\Http\Controllers\AdminNavigationController::class, 'update'])->name('update');

@@ -20,7 +20,7 @@ class CrmQuoteBatchController extends Controller
     {
         $services=Servicio::orderBy('nombre')->get(); $templates=CrmQuoteTemplate::whereNotNull('servicio_id')->get()->keyBy('servicio_id');
         $presets=$services->mapWithKeys(fn ($s)=>[$s->id=>['template_id'=>$templates->get($s->id)?->id,
-            'name'=>$templates->get($s->id)?->content['service_name']??$s->nombre,'currency'=>$s->moneda ?: 'EUR',
+            'name'=>$templates->get($s->id)?->content['service_name']??$s->nombre,'currency'=>'EUR',
             'content'=>$templates->get($s->id)?->content ?: app(CrmQuoteTemplates::class)->defaults($s)]]);
         $service=$request->integer('servicio_id') ?: $services->first()?->id;
         return view('crm.quotes.batches.create',['services'=>$services,'presets'=>$presets,'serviceId'=>$service,
@@ -32,7 +32,7 @@ class CrmQuoteBatchController extends Controller
     {
         $data=$request->validate(['uuid'=>['required','uuid'],'batch_name'=>['nullable','string','max:255'],
             'servicio_id'=>['required','integer','exists:servicios,id'],'template_id'=>['nullable','integer','exists:crm_quote_templates,id'],
-            'title'=>['nullable','string','max:255'],'currency'=>['required',Rule::in(['EUR','USD','GBP'])],
+            'title'=>['nullable','string','max:255'],'currency'=>['required',Rule::in(['EUR'])],
             'tax_percent'=>['required','numeric','min:0','max:100'],'valid_until'=>['nullable','date','after_or_equal:today'],
             'followups_enabled'=>['required','boolean'],'content'=>['required','array'],
             'recipients'=>['nullable','file','mimes:csv,txt,xlsx','max:5120','required_without:recipient_text'],

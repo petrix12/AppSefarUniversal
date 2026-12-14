@@ -24,6 +24,7 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
+        $schedule->command('payments:reconcile-quick')->everyFiveMinutes()->withoutOverlapping(10)->runInBackground();
         $schedule->command('platforms:process-events --limit=4')->everyMinute()->withoutOverlapping(5)->runInBackground();
         $schedule->command('platforms:sync --limit=2')->everyMinute()->withoutOverlapping(5)->runInBackground();
         $schedule->command('kalendia:process-bookings')->everyMinute()

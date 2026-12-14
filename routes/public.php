@@ -75,3 +75,8 @@ Route::get('/gracias', function () {
 Route::get('/noservices', function () {
     return view('clientes.noservices');
 })->name('noservices');
+
+// Guest payments use a random capability, never an account lookup or a login.
+Route::get('/pago-rapido', [\App\Http\Controllers\QuickPaymentController::class, 'create'])->middleware('throttle:30,1')->name('quick-payments.create');
+Route::post('/pago-rapido', [\App\Http\Controllers\QuickPaymentController::class, 'store'])->middleware('throttle:6,1')->name('quick-payments.store');
+Route::get('/pago-rapido/{token}', [\App\Http\Controllers\QuickPaymentController::class, 'status'])->where('token','[a-f0-9]{64}')->middleware('throttle:20,1')->name('quick-payments.status');
