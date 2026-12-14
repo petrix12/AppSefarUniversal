@@ -485,6 +485,89 @@ class CommunicationsTest extends TestCase
             ->assertSessionHasNoErrors()->assertSessionHas('success');
         $this->assertDatabaseCount('communication_messages',0); Http::assertNothingSent(); $this->assertCount(0,$this->messages());
     }
+    public function test_secure_mailbox_imports_a_reply_in_read_only_mode_without_fetching_attachments(): void
+    {
+        $atom=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Atom((string)$value);
+        $number=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Number((string)$value);
+        $nil=fn ()=>new \DirectoryTree\ImapEngine\Connection\Tokens\Nil('NIL');
+        $list=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData($tokens);
+        $untagged=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse($tokens);
+        $fetch=fn ($key,$value)=>new \DirectoryTree\ImapEngine\Collections\ResponseCollection([
+            $untagged([$atom('*'),$number(1),$atom('FETCH'),$list([$atom('UID'),$number(101),$atom($key),$value])]),
+        ]);
+        $raw="From: represented@example.test\r\nSubject: Consulta\r\nMessage-ID: <secure-reply@example.test>\r\nDate: Fri, 04 Dec 2026 18:00:00 +0000\r\n\r\n";
+        $body='Hola, necesito ayuda.';
+        $textPart=$list([$atom('TEXT'),$atom('PLAIN'),$list([$atom('CHARSET'),$atom('UTF-8')]),$nil(),$nil(),$atom('7BIT'),$number(strlen($body)),$number(1)]);
+        $attachmentPart=$list([$atom('APPLICATION'),$atom('PDF'),$nil(),$nil(),$nil(),$atom('BASE64'),$number(9000000),$nil(),$nil(),$list([$atom('ATTACHMENT'),$nil()])]);
+        $structure=$list([$textPart,$attachmentPart,$atom('MIXED')]);
+        $connection=\Mockery::mock(\DirectoryTree\ImapEngine\Connection\ConnectionInterface::class);
+        $connection->shouldReceive('examine')->twice()->with('INBOX')->andReturn(new \DirectoryTree\ImapEngine\Collections\ResponseCollection());
+        $connection->shouldReceive('status')->twice()->with('INBOX')->andReturn($untagged([$atom('*'),$atom('STATUS'),$atom('INBOX'),$list([$atom('UIDVALIDITY'),$number(1234)])]));
+        $connection->shouldReceive('search')->once()->with(['SINCE','27-Nov-2026'])->andReturn($untagged([$atom('*'),$atom('SEARCH'),$number(101)]));
+        $connection->shouldReceive('search')->once()->with(['UID','102:*'])->andReturn($untagged([$atom('*'),$atom('SEARCH'),$number(101)]));
+        $connection->shouldReceive('bodyHeader')->once()->with(101)->andReturn($fetch('[HEADER]',$atom($raw)));
+        $connection->shouldReceive('bodyStructure')->once()->with(101)->andReturn($fetch('BODYSTRUCTURE',$structure));
+        $connection->shouldReceive('bodyPart')->once()->with('1',101,true)->andReturn($fetch('[1]',$atom($body)));
+        $connection->shouldReceive('fetch')->once()->with(['INTERNALDATE'],[101])->andReturn($fetch('INTERNALDATE',$atom('04-Dec-2026 18:00:00 +0000')));
+        $connection->shouldNotReceive('store');
+        $mailbox=\Mockery::mock(\DirectoryTree\ImapEngine\Mailbox::class);
+        $mailbox->shouldReceive('connection')->andReturn($connection);
+        $mailbox->shouldReceive('disconnect')->twice();
+        $service=\Mockery::mock(\App\Services\SecureCommunicationMailbox::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('connect')->twice()->andReturn($mailbox);
+        $settings=['host'=>'imap.gmail.com','port'=>993,'username'=>'app@sefaruniversal.eu','password'=>'fixture-secret','folder'=>'INBOX','lookback_days'=>7,'limit'=>50];
+
+        $this->assertSame(1,$service->sync($settings));
+        $received=CommunicationMessage::where('direction','in')->sole();
+        $this->assertSame($this->person->email,$received->sender_email);
+        $this->assertSame($body,$received->body);
+        $this->assertTrue($received->headers['has_attachments']);
+        $this->assertFalse($received->headers['content_unavailable']);
+        $cursor='communications.imap_cursor.'.hash('sha256','imap.gmail.com|app@sefaruniversal.eu|INBOX|1234');
+        $this->assertSame('101',\App\Models\Setting::get($cursor));
+        $this->assertNotEmpty(\App\Models\Setting::get('communications.imap_last_sync'));
+        $this->assertSame(0,$service->sync($settings));
+        $this->assertSame(1,CommunicationMessage::where('direction','in')->count());
+        Http::assertNothingSent(); $this->assertCount(0,$this->messages());
+    }
+    public function test_gmail_connection_test_uses_the_sni_capable_client(): void
+    {
+        $secure=$this->mock(\App\Services\SecureCommunicationMailbox::class);
+        $secure->shouldReceive('testConnection')->once()->with(\Mockery::on(fn ($settings)=>
+            $settings['host']==='imap.gmail.com' && (int)$settings['port']===993 && $settings['folder']==='INBOX'
+        ));
+        $this->actingAs($this->admin)->put(route('communications.automation'),['summary_prompt'=>'Resumen breve','reply_prompt'=>'Respuesta breve',
+            'imap_host'=>'imap.gmail.com','imap_port'=>993,'imap_username'=>'app@sefaruniversal.eu','imap_folder'=>'INBOX','imap_password'=>'fixture-secret','action'=>'test'])
+            ->assertSessionHasNoErrors()->assertSessionHas('success');
+        $this->assertNotEmpty(\App\Models\Setting::get('communications.imap_tested_at'));
+        $this->assertDatabaseCount('communication_messages',0); Http::assertNothingSent(); $this->assertCount(0,$this->messages());
+    }
+    public function test_secure_mailbox_keeps_its_cursor_when_a_message_cannot_be_read(): void
+    {
+        $atom=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Atom((string)$value);
+        $number=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Number((string)$value);
+        $list=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData($tokens);
+        $untagged=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse($tokens);
+        $connection=\Mockery::mock(\DirectoryTree\ImapEngine\Connection\ConnectionInterface::class);
+        $connection->shouldReceive('examine')->once()->with('INBOX')->andReturn(new \DirectoryTree\ImapEngine\Collections\ResponseCollection());
+        $connection->shouldReceive('status')->once()->with('INBOX')->andReturn($untagged([$atom('*'),$atom('STATUS'),$atom('INBOX'),$list([$atom('UIDVALIDITY'),$number(1234)])]));
+        $connection->shouldReceive('search')->once()->with(['SINCE','27-Nov-2026'])->andReturn($untagged([$atom('*'),$atom('SEARCH'),$number(101)]));
+        $connection->shouldReceive('bodyHeader')->once()->with(101)->andThrow(new \RuntimeException('fixture read failure'));
+        $connection->shouldNotReceive('store');
+        $mailbox=\Mockery::mock(\DirectoryTree\ImapEngine\Mailbox::class);
+        $mailbox->shouldReceive('connection')->andReturn($connection);
+        $mailbox->shouldReceive('disconnect')->once();
+        $service=\Mockery::mock(\App\Services\SecureCommunicationMailbox::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('connect')->once()->andReturn($mailbox);
+        $settings=['host'=>'imap.gmail.com','port'=>993,'username'=>'app@sefaruniversal.eu','password'=>'fixture-secret','folder'=>'INBOX','lookback_days'=>7,'limit'=>50];
+
+        try { $service->sync($settings); $this->fail('The failed message must be retried.'); }
+        catch (\RuntimeException $exception) { $this->assertSame('fixture read failure',$exception->getMessage()); }
+        $cursor='communications.imap_cursor.'.hash('sha256','imap.gmail.com|app@sefaruniversal.eu|INBOX|1234');
+        $this->assertEmpty(\App\Models\Setting::get($cursor));
+        $this->assertEmpty(\App\Models\Setting::get('communications.imap_last_sync'));
+        $this->assertDatabaseCount('communication_messages',0);
+    }
     public function test_mailbox_connection_test_displays_a_safe_diagnostic_without_flashing_credentials(): void
     {
         $this->partialMock(\App\Services\CommunicationMailbox::class)->shouldReceive('testConnection')->once()

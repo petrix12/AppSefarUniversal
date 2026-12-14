@@ -54,6 +54,8 @@ Para Google Workspace, la opción principal es **Conectar con Google** (ver conf
 
 El **Reply-To** de los mensajes apunta al buzón confirmado `app@sefaruniversal.eu`. Un administrador configura su recepción IMAP en la misma pantalla y utiliza **Guardar y probar conexión al buzón**. La prueba conecta en modo de solo lectura: no importa respuestas ni envía contestaciones. El servidor PHP necesita la extensión `imap`. El host y las credenciales corresponden al proveedor del buzón, no a SES.
 
+Para `imap.gmail.com`, la conexión utiliza ImapEngine con SNI y validación del certificado y del nombre del servidor. Esto evita el fallo de algunas compilaciones de `ext-imap` que no envían SNI y reciben de Google un certificado de prueba. Si la dependencia todavía no está instalada, se conserva la conexión anterior y se mantiene el error, sin desactivar la verificación TLS. Tras desplegar `composer.json` y `composer.lock`, el administrador del servidor debe ejecutar `composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction`: el despliegue habitual no instala dependencias. Al quedar la conexión operativa, el scheduler puede importar respuestas recientes y activar las automatizaciones de presupuestos ya configuradas.
+
 También se pueden definir estas variables como configuración inicial; los valores guardados desde la pantalla tienen prioridad:
 
 ```dotenv
