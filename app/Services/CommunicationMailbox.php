@@ -1,5 +1,6 @@
 <?php
 namespace App\Services;
+use App\Exceptions\CommunicationMailboxConnectionException;
 use App\Models\Setting;
 use Illuminate\Support\Facades\{Crypt,Schema};
 
@@ -62,17 +63,25 @@ class CommunicationMailbox
     }
     public function testConnection(): void
     {
-        if (!$this->ready()) throw new \RuntimeException('Complete la conexión de recepción y habilite IMAP en PHP.');
-        $connection=$this->connect($this->settings());
+        $c=$this->settings();
+        if (!extension_loaded('imap')) throw new CommunicationMailboxConnectionException('missing_extension');
+        if (blank($c['host']??null)) throw new CommunicationMailboxConnectionException('missing_host');
+        if (blank($c['username']??null)) throw new CommunicationMailboxConnectionException('missing_username');
+        if (blank($c['password']??null)) throw new CommunicationMailboxConnectionException('missing_password');
+        $connection=$this->connect($c);
         imap_close($connection); imap_errors(); imap_alerts();
         Setting::set('communications.imap_tested_at',now()->toIso8601String());
     }
     private function connect(array $c)
     {
-        if (!preg_match('/^[a-zA-Z0-9.-]+$/D',$c['host']) || !preg_match('/^[^{}\r\n]+$/D',$c['folder'])) throw new \RuntimeException('Revise la configuración IMAP.');
+        if (!preg_match('/^[a-zA-Z0-9.-]+$/D',$c['host']) || !preg_match('/^[^{}\r\n]+$/D',$c['folder'])) throw new CommunicationMailboxConnectionException('invalid_settings');
         imap_timeout(IMAP_OPENTIMEOUT,15); imap_timeout(IMAP_READTIMEOUT,20);
+        imap_errors(); imap_alerts();
         $connection=@imap_open('{'.$c['host'].':'.(int)$c['port'].'/imap/ssl}'.$c['folder'],$c['username'],$c['password'],OP_READONLY,1);
-        if (!$connection) { imap_errors(); imap_alerts(); throw new \RuntimeException('No se pudo conectar con el buzón de respuestas.'); }
+        if (!$connection) {
+            $errors=array_merge(imap_errors() ?: [],imap_alerts() ?: []);
+            throw CommunicationMailboxConnectionException::fromImapErrors($errors);
+        }
         return $connection;
     }
     private function body($connection,int $uid,object $part,string $number=''): string
