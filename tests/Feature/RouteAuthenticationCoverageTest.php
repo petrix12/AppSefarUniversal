@@ -27,6 +27,7 @@ class RouteAuthenticationCoverageTest extends TestCase
             'database.connections.sqlite.database' => ':memory:',
             'cache.default' => 'array',
             'session.driver' => 'array',
+            'app.key' => 'base64:'.base64_encode(str_repeat('r', 32)),
         ]);
         DB::purge('sqlite');
         Schema::create('personal_access_tokens', function (Blueprint $table): void {
@@ -53,6 +54,7 @@ class RouteAuthenticationCoverageTest extends TestCase
             // Random, 256-bit delivery capabilities authorize only their quote and its payments.
             'presupuesto/{token}', 'presupuesto/{token}/apertura.gif', 'presupuesto/{token}/pdf',
             'presupuesto/{token}/respuesta', 'presupuesto/{token}/pagar',
+            'presupuesto/{token}/baja',
             'presupuesto/{token}/pago', 'presupuesto/{token}/confirmar',
             'presupuesto/{token}/cambiar-importe', 'presupuesto/{token}/comprobante',
             'livewire/livewire.js', 'livewire/livewire.min.js', 'livewire/livewire.min.js.map',

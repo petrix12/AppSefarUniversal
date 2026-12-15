@@ -64,7 +64,12 @@ class QuickPaymentCheckout
             if($row->status==='paid')return $row->payment_intent_id===$session['payment_intent'];
             $row->update(['status'=>'paid','paid_at'=>now(),'payment_intent_id'=>$session['payment_intent']]);return true;
         });
-        if($valid)$this->notify($payment->id);
+        // Notify the team after the HTTP response; the verified payment must not wait for SMTP.
+        // The scheduled reconciler remains the fallback if the process stops or mail fails.
+        if($valid && !$payment->fresh()->notification_sent_at) {
+            try { \App\Jobs\SendQuickPaymentNotification::dispatchAfterResponse($payment->id); }
+            catch (\Throwable $exception) { \Log::warning('Aviso de pago rápido pendiente.',['error_type'=>get_class($exception)]); }
+        }
         return $valid;
     }
     public function notify(int $id): void

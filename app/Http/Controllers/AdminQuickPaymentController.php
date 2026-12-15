@@ -1,8 +1,9 @@
 <?php
 namespace App\Http\Controllers;
-use App\Models\{QuickPayment,User};
+use App\Models\{CrmQuote,QuickPayment,User};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 class AdminQuickPaymentController extends Controller
 {
     public function listing(Request $request)
@@ -13,16 +14,33 @@ class AdminQuickPaymentController extends Controller
         $clients=mb_strlen($query)<2?collect():$restrictions->scopeVisible(User::query(),$request->user())->whereHas('roles',fn($q)=>$q->where('name','Cliente'))
             ->where(fn($q)=>$q->where('name','like','%'.addcslashes($query,'%_\\').'%')->orWhere('email','like','%'.addcslashes($query,'%_\\').'%'))
             ->orderBy('name')->limit(20)->get(['id','name','email']);
-        $payments=QuickPayment::where('status','paid')->where('stripe_mode',app(\App\Services\QuickPaymentCheckout::class)->mode())->with(['matchedClient'=>fn($q)=>$restrictions->scopeVisible($q->getQuery(),$request->user())->select('id','name')])->latest('paid_at')->paginate(25)->withQueryString();
-        return response()->view('admin.quick-payments.index',compact('payments','clients'))->header('Cache-Control','private, no-store');
+        $canLinkQuotes=$request->user()->can('administrador') && Schema::hasTable('crm_quotes')
+            && Schema::hasTable('crm_quote_payment_orders') && Schema::hasColumn('crm_quote_payment_orders','recorded_by_user_id');
+        $with=['matchedClient'=>fn($q)=>$restrictions->scopeVisible($q->getQuery(),$request->user())->select('id','name')];
+        if ($canLinkQuotes) $with[]='quotePayment.quote:id,quote_number';
+        $payments=QuickPayment::where('status','paid')->where('stripe_mode',app(\App\Services\QuickPaymentCheckout::class)->mode())->with($with)->latest('paid_at')->paginate(25)->withQueryString();
+        $ids=$clients->pluck('id')->merge($payments->getCollection()->map(fn($p)=>$p->matchedClient?->id)->filter())->unique()->all();
+        $quoteOptions=collect();
+        if ($canLinkQuotes && $ids) {
+            $quoteOptions=CrmQuote::whereIn('client_id',$ids)->where('currency','EUR')->whereIn('status',['sent','accepted','partially_paid','expired'])
+                ->with('client:id,name','profile','latestSentDelivery')
+                ->withSum(['paymentOrders as paid_total'=>fn($q)=>$q->where('status','paid')],'amount')->orderByDesc('id')->get()
+                ->filter(fn($q)=>$q->profile && $q->latestSentDelivery && $q->latestSentDelivery->revision===$q->profile->revision
+                    && \App\Support\QuoteMoney::cents($q->total)>\App\Support\QuoteMoney::cents($q->paid_total ?: 0))
+                ->map(fn($q)=>['id'=>$q->id,'client_id'=>$q->client_id,'client_name'=>$q->client?->name,
+                    'number'=>$q->quote_number,'balance'=>\App\Support\QuoteMoney::cents($q->total)-\App\Support\QuoteMoney::cents($q->paid_total ?: 0)]);
+        }
+        return response()->view('admin.quick-payments.index',compact('payments','clients','quoteOptions','canLinkQuotes'))->header('Cache-Control','private, no-store');
     }
     public function match(Request $request,QuickPayment $payment)
     {
-        $data=$request->validate(['client_id'=>'required|integer','note'=>'required|string|max:1000','payment_concept'=>'required|string|max:500']);
+        $data=$request->validate(['client_id'=>'required|integer','quote_id'=>'nullable|integer','note'=>'required|string|max:1000','payment_concept'=>'required|string|max:500']);
+        if (!empty($data['quote_id'])) $this->assertQuoteAvailable($request);
         abort_if(preg_match('/[<>\x00-\x1F\x7F]/u', $data['payment_concept']), 422, 'El concepto contiene caracteres no permitidos.');
         $client=app(\App\Services\ClientRestrictionService::class)->scopeVisible(User::query(),$request->user())->whereKey($data['client_id'])->whereHas('roles',fn($q)=>$q->where('name','Cliente'))->firstOrFail();
         app(\App\Services\ClientRestrictionService::class)->assertDeliverable($client);
         DB::transaction(function()use($payment,$data,$request):void{
+            $quote=!empty($data['quote_id'])?CrmQuote::whereKey($data['quote_id'])->lockForUpdate()->firstOrFail():null;
             $row=QuickPayment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
             abort_unless($row->stripe_mode==='live' && app(\App\Services\QuickPaymentCheckout::class)->mode()==='live',409,'Los pagos de prueba no se pueden vincular a expedientes reales.');
             abort_unless($row->status==='paid',409,'Solo se vinculan pagos confirmados por Stripe.');
@@ -32,7 +50,25 @@ class AdminQuickPaymentController extends Controller
                 $row->update(['matched_client_id'=>$data['client_id'],'matched_by'=>$request->user()->id,'matched_at'=>now(),'match_note'=>$data['note']]);
             }
             app(\App\Services\Payments\QuickPaymentInvoiceService::class)->createForMatch($row->id,(int)$data['client_id'],trim($data['payment_concept']));
+            if ($quote) app(\App\Services\CrmQuoteQuickPayment::class)->apply($row->fresh(),$quote,$request->user());
         });
-        return back()->with('success','Pago vinculado y comprobante creado en el COS.');
+        return back()->with('success',empty($data['quote_id'])?'Pago vinculado y comprobante creado en el COS.':'Pago vinculado al representado y al presupuesto; el saldo quedó actualizado.');
+    }
+
+    public function quote(Request $request,QuickPayment $payment)
+    {
+        $this->assertQuoteAvailable($request);
+        $data=$request->validate(['quote_id'=>'required|integer']);
+        $quote=CrmQuote::findOrFail($data['quote_id']);
+        if ($payment->matchedClient) app(\App\Services\ClientRestrictionService::class)->assertDeliverable($payment->matchedClient);
+        app(\App\Services\CrmQuoteQuickPayment::class)->apply($payment,$quote,$request->user());
+        return back()->with('success','Pago aplicado al presupuesto y saldo actualizado.');
+    }
+
+    private function assertQuoteAvailable(Request $request): void
+    {
+        abort_unless($request->user()->can('administrador'),403);
+        abort_unless(Schema::hasTable('crm_quotes') && Schema::hasTable('crm_quote_payment_orders')
+            && Schema::hasColumn('crm_quote_payment_orders','recorded_by_user_id'),503,'La actualización de presupuestos todavía no está instalada.');
     }
 }

@@ -22,4 +22,5 @@ Ver mi presupuesto y responder: {{ $url }}
 Su presupuesto personalizado está adjunto en PDF.
 Atención al Representado: {{ config('app.client_access_support_email','info@sefaruniversal.com') }} · +34 911 980 993
 
-Indicar interés, hacer una consulta o detener los recordatorios: {{ $url }}#responder
+Indicar interés o hacer una consulta: {{ $url }}#responder
+@if(!empty($unsubscribeUrl))Dejar de recibir estos correos: {{ $unsubscribeUrl }}@endif

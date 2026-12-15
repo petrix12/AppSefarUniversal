@@ -50,6 +50,9 @@ class CrmQuoteDeliveryService
             if (!filter_var($snapshot['recipient_email'], FILTER_VALIDATE_EMAIL)) {
                 throw ValidationException::withMessages(['send' => 'El representado necesita un correo válido para recibir el presupuesto.']);
             }
+            if (app(CrmQuoteEmailPreferences::class)->blocked($snapshot['recipient_email'])) {
+                throw ValidationException::withMessages(['send'=>'Esta dirección solicitó no recibir correos de presupuestos.']);
+            }
             app(EmailDeliveryPolicy::class)->assertDeliverable($snapshot['recipient_email']);
             app(ClientRestrictionService::class)->assertEmailDeliverable($snapshot['recipient_email']);
             if ($row->client) app(ClientRestrictionService::class)->assertDeliverable($row->client);
@@ -116,7 +119,8 @@ class CrmQuoteDeliveryService
         // Newly edited terms must be explicitly sent before automatic follow-up resumes.
         if (!$quote->deliveries()->where('status','sent')->where('revision',$profile->revision)->exists()) return false;
         $email = $quote->client?->email ?: $quote->lead?->email ?: '';
-        if (app(EmailDeliveryPolicy::class)->blocked($email) || ($quote->client && app(ClientRestrictionService::class)->isRestricted($quote->client))) return false;
+        if (app(EmailDeliveryPolicy::class)->blocked($email) || app(CrmQuoteEmailPreferences::class)->blocked($email)
+            || ($quote->client && app(ClientRestrictionService::class)->isRestricted($quote->client))) return false;
         if ($quote->lead && $quote->lead->estado !== 'abierto') return false;
         return !$quote->deliveries()->whereIn('status',['reserved','uncertain'])->exists();
     }
@@ -137,6 +141,9 @@ class CrmQuoteDeliveryService
             $this->stop($profile,$kind);
             if (in_array($kind,['accepted','rejected'],true)) $row->update(['status'=>$kind]);
         });
+        if ($kind==='unsubscribed' && $quote->latestSentDelivery) {
+            app(CrmQuoteEmailPreferences::class)->block($quote->latestSentDelivery->recipient_email);
+        }
         if ($recordCommunication) app(CrmQuoteAutomationService::class)->formResponse($quote,$kind,$message,$communicationKey);
     }
 }

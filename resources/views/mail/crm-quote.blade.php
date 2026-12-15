@@ -49,7 +49,8 @@
             </td></tr>
         </table>
         <p style="margin:20px 0 0;font-size:13px;line-height:1.7;color:{{ $theme['muted'] }};">Su presupuesto personalizado está adjunto en PDF. Si necesita ayuda, contacte con Atención al Representado o responda a este correo.</p>
-        <p style="margin:14px 0 0;font-size:12px;line-height:1.6;"><a href="{{ $url }}#responder" style="color:{{ $theme['muted'] }};">Indicar interés, hacer una consulta o detener los recordatorios</a></p>
+        <p style="margin:14px 0 0;font-size:12px;line-height:1.6;"><a href="{{ $url }}#responder" style="color:{{ $theme['muted'] }};">Indicar interés o hacer una consulta</a></p>
+        @if(!empty($unsubscribeUrl))<p style="margin:20px 0 0;font-size:11px;line-height:1.5;"><a href="{{ $unsubscribeUrl }}" style="color:{{ $theme['muted'] }};text-decoration:underline;">Dejar de recibir estos correos</a></p>@endif
     </td></tr>
 </table>
 @if(!empty($trackingUrl))<img src="{{ $trackingUrl }}" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0">@endif

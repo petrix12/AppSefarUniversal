@@ -242,7 +242,7 @@ class CrmQuoteController extends Controller
 
     public function show(CrmQuote $quote)
     {
-        $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder','activePaymentOrder','paymentOrders.recordedBy');
+        $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder','activePaymentOrder','paymentOrders.recordedBy','paymentOrders.purchase');
         $balanceFollowup=\Illuminate\Support\Facades\Schema::hasTable('crm_quote_balance_followups') ? $quote->balanceFollowup : null;
         return view('crm.quotes.show',['quote'=>$quote,'progress'=>app(\App\Services\CrmQuoteCheckout::class)->progress($quote),'balanceFollowup'=>$balanceFollowup]);
     }
@@ -330,7 +330,7 @@ class CrmQuoteController extends Controller
         $current=$sent && $sent->revision===$quote->profile->revision;
         $data=app(\App\Services\CrmQuoteEmail::class)->data($snapshot)+[
             'url'=>$current?route('quotes.public.show',$sent->token):route('crm.quotes.preview',$quote),
-            'payUrl'=>$current?route('quotes.public.pay',$sent->token):'#pagar','trackingUrl'=>null];
+            'payUrl'=>$current?route('quotes.public.pay',$sent->token):'#pagar','trackingUrl'=>null,'unsubscribeUrl'=>'#preferencias-de-correo'];
         $html=view('mail.crm-quote',$data)->render();
         $html=(new \TijsVerkoyen\CssToInlineStyles\CssToInlineStyles)->convert($html,app(\App\Services\AppEmailTheme::class)->css());
         return response($html)->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')

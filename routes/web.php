@@ -259,6 +259,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
     Route::middleware(['can:admin.payments', 'can:notCliente'])->prefix('admin/quick-payments')->name('quick-payments.admin.')->group(function () {
         Route::get('/', [\App\Http\Controllers\AdminQuickPaymentController::class, 'listing'])->defaults('navigation_title', 'Banca Online 2026 · Pagos por conciliar')->name('index');
         Route::post('/{payment}/match', [\App\Http\Controllers\AdminQuickPaymentController::class, 'match'])->whereNumber('payment')->name('match');
+        Route::post('/{payment}/quote', [\App\Http\Controllers\AdminQuickPaymentController::class, 'quote'])->whereNumber('payment')->middleware('can:administrador')->name('quote');
     });
 
     Route::middleware(['auth', 'can:administrador', 'can:notCliente'])->prefix('admin/navigation')->name('admin.navigation.')->group(function () {

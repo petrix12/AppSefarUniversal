@@ -16,7 +16,8 @@ class CrmQuoteMail extends Mailable
             : $templates->personalize($snapshot['content']['email_subject'], $snapshot);
         if (!str_contains($subject,$snapshot['number'])) $subject.=' ['.$snapshot['number'].']';
         $trackingUrl = route('quotes.public.open', $this->delivery->token);
-        $data = app(CrmQuoteEmail::class)->data($snapshot, $this->delivery->kind === 'followup') + compact('url','payUrl','trackingUrl');
+        $unsubscribeUrl = route('quotes.public.unsubscribe.show',$this->delivery->token);
+        $data = app(CrmQuoteEmail::class)->data($snapshot, $this->delivery->kind === 'followup') + compact('url','payUrl','trackingUrl','unsubscribeUrl');
         if ($this->delivery->kind==='followup') {
             $body=$this->delivery->message_body ?: 'Respetado/a {{nombre}}, ¿desea avanzar con su presupuesto de {{servicio}} o necesita aclarar alguna duda? Nuestro equipo está a su disposición.';
             $data['blocks']=app(CrmQuoteEmail::class)->blocks($body,$snapshot);

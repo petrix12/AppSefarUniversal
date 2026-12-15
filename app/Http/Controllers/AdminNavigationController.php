@@ -19,6 +19,13 @@ class AdminNavigationController extends Controller
 
     public function update(Request $request, NavigationLayout $layout)
     {
+        // Form-encoded method spoofing works on hosts that reject raw PUT bodies.
+        if ($request->has('items_json')) {
+            $encoded=$request->validate(['items_json'=>['required','string','max:1000000']])['items_json'];
+            try { $items=json_decode($encoded,true,512,JSON_THROW_ON_ERROR); }
+            catch (\JsonException) { throw \Illuminate\Validation\ValidationException::withMessages(['items'=>'Los datos del menú no son válidos. Recarga el editor.']); }
+            $request->merge(['items'=>$items]);
+        }
         $data = $request->validate([
             'revision' => ['required', 'integer', 'min:0'],
             'items' => ['required', 'array', 'min:1', 'max:2000'],

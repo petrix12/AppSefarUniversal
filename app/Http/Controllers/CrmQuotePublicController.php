@@ -65,6 +65,26 @@ class CrmQuotePublicController extends Controller
         $service->response($delivery->quote,$data['kind'],$data['message']??null,$delivery->revision,true,$data['response_key']??null);
         return $this->privateResponse(redirect()->route('quotes.public.show',$token)->with('success','Gracias. Registramos su respuesta y detuvimos los recordatorios.'));
     }
+
+    private function unsubscribeDelivery(string $token): CrmQuoteDelivery
+    {
+        abort_unless(preg_match('/^[a-f0-9]{64}$/D',$token),404);
+        // A recipient must be able to opt out even when the related account is restricted or the quote was archived.
+        return CrmQuoteDelivery::where('token_hash',hash('sha256',$token))->where('status','sent')->firstOrFail();
+    }
+
+    public function unsubscribeForm(string $token)
+    {
+        $delivery=$this->unsubscribeDelivery($token);
+        return $this->privateResponse(response()->view('crm.quotes.unsubscribe',['delivery'=>$delivery,'token'=>$token,'done'=>false]));
+    }
+
+    public function unsubscribe(string $token, \App\Services\CrmQuoteEmailPreferences $preferences)
+    {
+        $delivery=$this->unsubscribeDelivery($token);
+        $preferences->unsubscribe($delivery);
+        return $this->privateResponse(response()->view('crm.quotes.unsubscribe',['delivery'=>$delivery,'token'=>$token,'done'=>true]));
+    }
     public function pay(Request $request,string $token,CrmQuoteCheckout $checkout)
     {
         $delivery=$this->delivery($token);

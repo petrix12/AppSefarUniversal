@@ -49,7 +49,7 @@ class CommunicationAiDraft
                 'classification'=>$item->classification,
             ])->values()->all();
         $hasOptOut=$thread->messages()->where('direction','in')->where('status','!=','deleted')
-            ->where('classification','unsubscribe')->exists();
+            ->where('classification','unsubscribe')->exists() || app(CrmQuoteEmailPreferences::class)->blocked($thread->contact_email ?: '');
         $isCurrent=$quote->profile && (int)$delivery->revision===(int)$quote->profile->revision;
         $state=['status'=>$quote->status,'is_current_version'=>(bool)$isCurrent,'prior_unsubscribe'=>$hasOptOut,
             'today'=>now('America/Caracas')->toDateString()];

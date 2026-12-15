@@ -14,7 +14,8 @@ class NavigationLayoutTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array','session.driver'=>'array']);
+        config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array','session.driver'=>'array',
+            'app.key'=>'base64:'.base64_encode(str_repeat('n',32))]);
         DB::purge('sqlite'); Http::preventStrayRequests(); Mail::fake();
         Schema::create('users', function (Blueprint $t): void {
             $t->id(); $t->string('name'); $t->string('email'); $t->string('password')->nullable(); $t->timestamps();
@@ -58,6 +59,18 @@ class NavigationLayoutTest extends TestCase
         $items=$this->payload(app(NavigationLayout::class));$items[0]['route']='forged.route';
         $this->putJson(route('admin.navigation.update'),['revision'=>0,'items'=>$items])->assertUnprocessable();
         $this->assertSame(0,DB::table('settings')->count());
+    }
+
+    public function test_menu_can_be_saved_with_a_form_encoded_method_override(): void
+    {
+        $items=$this->payload(app(NavigationLayout::class));
+        foreach($items as &$item) if($item['text']==='Secret screen') $item['text']='Nombre actualizado'; unset($item);
+        $this->actingAs($this->actor())->post(route('admin.navigation.update'),[
+            '_method'=>'PUT','revision'=>0,'items_json'=>json_encode($items,JSON_UNESCAPED_UNICODE),
+        ],['Accept'=>'application/json'])->assertOk()->assertJsonPath('revision',1);
+        $this->assertStringContainsString('Nombre actualizado',json_encode(app(NavigationLayout::class)->stored()));
+        $this->post(route('admin.navigation.update'),['_method'=>'PUT','revision'=>1,'items_json'=>'{invalid'],['Accept'=>'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('items');
     }
     public function test_moving_and_renaming_preserves_routes_and_original_ancestor_permissions(): void
     {

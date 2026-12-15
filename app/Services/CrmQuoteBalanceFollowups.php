@@ -55,6 +55,7 @@ class CrmQuoteBalanceFollowups
         $email = mb_strtolower(trim($quote->client?->email ?: $quote->lead?->email ?: ''));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $email !== mb_strtolower(trim($delivery->recipient_email))) return 'contact_changed';
         if (app(EmailDeliveryPolicy::class)->blocked($email)) return 'email_blocked';
+        if (app(CrmQuoteEmailPreferences::class)->blocked($email)) return 'opt_out';
         if ($quote->client && app(ClientRestrictionService::class)->isRestricted($quote->client)) return 'client_blocked';
         try { app(ClientRestrictionService::class)->assertEmailDeliverable($email); } catch (\Throwable) { return 'client_blocked'; }
         if (in_array($quote->profile->response_kind, ['unsubscribed','rejected'], true)) return 'opt_out';
@@ -87,7 +88,6 @@ class CrmQuoteBalanceFollowups
             $body = 'Respetado/a '.$delivery->snapshot['recipient'].','."\n\n".
                 'Su presupuesto '.$quote->quote_number.' tiene un saldo pendiente de '.$balance.'. Puede consultar su propuesta y realizar otro abono desde la aplicación.'."\n\n".
                 'Si ya realizó un pago por otro medio, por favor avise a nuestro equipo para que podamos registrarlo.'."\n\n".
-                'Si no desea recibir estos recordatorios, responda a este correo indicándolo.'."\n\n".
                 'Atentamente, equipo de Sefar Universal.';
             $message = app(CommunicationService::class)->enqueue($thread, [
                 'kind'=>'balance_reminder','status'=>'held','quote_id'=>$quote->id,'quote_delivery_id'=>$delivery->id,

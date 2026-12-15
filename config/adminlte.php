@@ -341,6 +341,7 @@ return [
             'submenu' => [
                 ['text' => 'Cartera y certificados', 'icon' => 'fa-fw fas fa-file-invoice-dollar', 'url' => 'cos/cartera', 'can' => 'crud.users.index'],
                 ['text' => 'Revisión de pagos', 'icon' => 'fa-fw fas fa-receipt', 'route' => 'crud.finance.payment-reviews', 'target' => '_blank', 'can' => 'crud.users.index'],
+                ['text' => 'Conciliar pagos rápidos', 'icon' => 'fa-fw fas fa-link', 'route' => 'quick-payments.admin.index', 'can' => 'admin.payments', 'data' => ['search' => 'pagos rápidos conciliar presupuestos stripe']],
                 ['text' => 'Facturas', 'icon' => 'fa-fw fas fa-file-invoice-dollar', 'icon_color' => 'white', 'url' => 'invoices', 'can' => 'administrador'],
                 ['text' => 'Comprobantes', 'icon' => 'fa-fw fas fa-file-invoice', 'icon_color' => 'white', 'url' => 'comprobantes', 'can' => 'menu.payment-receipts'],
                 [

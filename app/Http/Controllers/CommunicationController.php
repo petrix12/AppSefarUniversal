@@ -69,7 +69,8 @@ class CommunicationController extends Controller
         $messages=$selected?$selected->messages()->with('quote:id,quote_number','senderAccount:id,email,display_name','mailLog')->latest('id')->paginate(50,['*'],'messages_page')->withQueryString():null;
         $channels=($client || $lead)?$this->access->scope(CommunicationThread::query(),$request->user())
             ->when($client,fn ($t)=>$t->where('client_id',$client->id),fn ($t)=>$t->where('lead_id',$lead?->id))->latest('last_message_at')->get()->groupBy('channel'):collect();
-        $hasUnsubscribe=$selected ? $selected->messages()->where('direction','in')->where('status','!=','deleted')->where('classification','unsubscribe')->exists() : false;
+        $hasUnsubscribe=$selected ? ($selected->messages()->where('direction','in')->where('status','!=','deleted')->where('classification','unsubscribe')->exists()
+            || app(\App\Services\CrmQuoteEmailPreferences::class)->blocked($selected->contact_email ?: '')) : false;
         return response()->view('communications.index',compact('threads','selected','messages','client','lead','channels','folder','channelAccounts','hasUnsubscribe')+[
             'mailAccount'=>CommunicationMailAccount::where('user_id',$request->user()->id)->first(),'requestId'=>(string)Str::uuid(),'isAdministrator'=>$this->access->administrator($request->user()),
         ])->header('Cache-Control','private, no-store');

@@ -57,13 +57,16 @@ class CrmQuotesTest extends TestCase
             'database/migrations/2026_12_01_180000_allow_guest_crm_quote_payments.php',
             'database/migrations/2026_12_02_130000_add_soft_deletes_to_crm_quotes.php',
             'database/migrations/2026_12_04_140000_create_communications_and_quote_automations.php',
+            'database/migrations/2026_12_14_100000_create_quick_payments_table.php',
+            'database/migrations/2026_12_14_110000_add_invoice_details_to_quick_payments.php',
             'database/migrations/2026_12_15_120000_add_external_quote_payments.php',
             'database/migrations/2026_12_15_130000_create_quote_balance_followups.php',
+            'database/migrations/2026_12_15_140000_create_quote_email_opt_outs.php',
         ]])->assertExitCode(0);
         $this->assertSame($userColumns,Schema::getColumnListing('users'));
         Role::findOrCreate('Administrador');
-        foreach (['administrador','cliente'] as $permission) Permission::findOrCreate($permission);
-        Role::findByName('Administrador')->givePermissionTo('administrador');
+        foreach (['administrador','cliente','admin.payments'] as $permission) Permission::findOrCreate($permission);
+        Role::findByName('Administrador')->givePermissionTo(['administrador','admin.payments']);
         Role::findByName('Cliente')->givePermissionTo('cliente');
         $this->stripe=new FakeCrmQuoteStripeGateway;
         $this->app->instance(CrmQuoteStripeGateway::class,$this->stripe);
@@ -141,6 +144,85 @@ class CrmQuotesTest extends TestCase
         $default=app(CrmQuoteTemplates::class)->forService($other);
         $this->assertNull($default['template_id']); $this->assertSame('Servicio portugués',$default['content']['headline']);
         $this->assertSame('750.00',$default['content']['unit_price']);
+    }
+
+    public function test_quote_email_has_a_discreet_opt_out_link_and_public_response_offers_only_interest_or_questions(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote);
+        $message=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+        $url=route('quotes.public.unsubscribe.show',$delivery->token);
+        $this->assertStringContainsString('Dejar de recibir estos correos',$message->getHtmlBody());
+        $this->assertStringContainsString($url,$message->getHtmlBody());
+        $this->assertStringContainsString($url,$message->getTextBody());
+        $this->get(route('quotes.public.show',$delivery->token))->assertOk()->assertSee('Me interesa, quiero continuar')->assertSee('Tengo una consulta')
+            ->assertDontSee('<option value="rejected">',false)->assertDontSee('<option value="unsubscribed">',false);
+    }
+
+    public function test_quote_opt_out_requires_post_and_stops_quote_and_balance_emails_without_sending_a_notice(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote); $this->abono($quote,'1102.50');
+        $before=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->count();
+        $url=route('quotes.public.unsubscribe.show',$delivery->token);
+        $this->get($url)->assertOk()->assertSee('Confirmar baja de estos correos')->assertHeader('Referrer-Policy','no-referrer');
+        $this->assertDatabaseCount('crm_quote_email_opt_outs',0);
+        $this->post(route('quotes.public.unsubscribe',$delivery->token))->assertOk()->assertSee('Hemos registrado su solicitud');
+        $this->post(route('quotes.public.unsubscribe',$delivery->token))->assertOk();
+        $this->assertDatabaseCount('crm_quote_email_opt_outs',1);
+        $this->assertSame('unsubscribed',$quote->fresh()->profile->stop_reason);
+        $this->assertSame('opt_out',$quote->fresh()->balanceFollowup->stop_reason);
+        $this->assertDatabaseHas('communication_messages',['quote_id'=>$quote->id,'classification'=>'unsubscribe']);
+        $this->assertSame($before,app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->count());
+        $thread=app(\App\Services\CommunicationService::class)->emailThread($quote->client);
+        $queued=app(\App\Services\CommunicationService::class)->enqueue($thread,['kind'=>'ai_reply','quote_id'=>$quote->id,
+            'body'=>'Respuesta automática','recipients'=>[$delivery->recipient_email]],'queued-before-optout');
+        $this->assertSame('cancelled',app(\App\Services\CommunicationService::class)->send($queued));
+        $this->assertSame('recipient_opted_out',$queued->fresh()->error_code);
+        $other=$this->quote($quote->client);
+        try { app(CrmQuoteDeliveryService::class)->send($other); $this->fail('An opted-out address must not receive another quote.'); }
+        catch (ValidationException $e) { $this->assertArrayHasKey('send',$e->errors()); }
+        Carbon::setTestNow(now()->addDays(31)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame(0,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+    }
+
+    public function test_an_archived_quote_does_not_prevent_a_recipient_from_opting_out(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote); $quote->delete();
+        $this->get(route('quotes.public.unsubscribe.show',$delivery->token))->assertOk();
+        $this->post(route('quotes.public.unsubscribe',$delivery->token))->assertOk();
+        $this->assertDatabaseHas('crm_quote_email_opt_outs',['email'=>$delivery->recipient_email]);
+    }
+
+    public function test_an_existing_unsubscribe_response_blocks_future_quotes_to_the_address(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote);
+        app(CrmQuoteDeliveryService::class)->response($quote,'unsubscribed','No enviar más correos.');
+        $this->assertDatabaseHas('crm_quote_email_opt_outs',['email'=>$delivery->recipient_email]);
+        $other=$this->quote($quote->client);
+        try { app(CrmQuoteDeliveryService::class)->send($other); $this->fail('An opted-out address must not receive another quote.'); }
+        catch (ValidationException $e) { $this->assertArrayHasKey('send',$e->errors()); }
+    }
+
+    public function test_opt_out_migration_preserves_existing_explicit_requests(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $quote->profile->update(['response_kind'=>'unsubscribed']);
+        Schema::dropIfExists('crm_quote_email_opt_outs');
+        (require database_path('migrations/2026_12_15_140000_create_quote_email_opt_outs.php'))->up();
+        $this->assertDatabaseHas('crm_quote_email_opt_outs',['email'=>$quote->client->email]);
+    }
+
+    public function test_opt_out_migration_preserves_previous_requests_in_conversations(): void
+    {
+        $quote=$this->quote(); $this->send($quote);
+        $thread=app(\App\Services\CommunicationService::class)->emailThread($quote->client);
+        foreach (['OLD-REQUEST@example.test',null] as $sender) {
+            \App\Models\CommunicationMessage::create(['thread_id'=>$thread->id,'direction'=>'in','kind'=>'quote_response',
+                'status'=>'received','source_key'=>(string)Str::uuid(),'body'=>'No enviar más correos','recipients'=>[],
+                'sender_email'=>$sender,'classification'=>'unsubscribe']);
+        }
+        Schema::dropIfExists('crm_quote_email_opt_outs');
+        (require database_path('migrations/2026_12_15_140000_create_quote_email_opt_outs.php'))->up();
+        $this->assertDatabaseHas('crm_quote_email_opt_outs',['email'=>'old-request@example.test']);
+        $this->assertDatabaseHas('crm_quote_email_opt_outs',['email'=>$quote->client->email]);
     }
 
     public function test_dashboard_counts_quotes_once_and_separates_confirmed_money_by_currency(): void
@@ -1197,6 +1279,80 @@ class CrmQuotesTest extends TestCase
         $this->assertSame(0,$second->fresh()->paidCents()); $this->assertDatabaseCount('compras',1);
     }
 
+    private function quickPayment(int $amount=199): \App\Models\QuickPayment
+    {
+        config(['services.stripe.secret'=>'sk_live_fixture']);
+        return \App\Models\QuickPayment::create(['uuid'=>(string)Str::uuid(),'token_hash'=>hash('sha256',(string)Str::uuid()),
+            'payment_concept'=>'Nacionalidad Española','payer_name'=>'Pagador','payer_email'=>'payer@example.test',
+            'amount_minor'=>$amount,'currency'=>'EUR','status'=>'paid','stripe_mode'=>'live','payment_intent_id'=>'pi_'.Str::random(18),'paid_at'=>now()]);
+    }
+
+    public function test_confirmed_quick_payment_can_be_applied_to_the_clients_quote_without_a_second_receipt_or_charge(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $payment=$this->quickPayment(); $admin=$this->admin();
+        $this->actingAs($admin)->get(route('quick-payments.admin.index',['client_q'=>$quote->client->email]))
+            ->assertOk()->assertSee($quote->quote_number)->assertSee('Presupuesto del representado');
+        $input=['client_id'=>$quote->client_id,'quote_id'=>$quote->id,'payment_concept'=>'Nacionalidad Española','note'=>'Pago verificado'];
+        $this->post(route('quick-payments.admin.match',$payment),$input)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('quick-payments.admin.match',$payment),$input)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('partially_paid',$quote->fresh()->status); $this->assertSame(220301,$quote->fresh()->balanceCents());
+        $order=$quote->paymentOrders()->sole(); $this->assertSame($payment->payment_intent_id,$order->payment_intent_id);
+        $this->assertSame($payment->fresh()->factura_id,$order->factura_id); $this->assertSame($admin->id,$order->recorded_by_user_id);
+        $this->assertDatabaseCount('facturas',1); $this->assertDatabaseCount('compras',1); $this->assertCount(0,$this->stripe->creates);
+        $this->assertSame('scheduled',$quote->fresh()->balanceFollowup->status);
+        $this->get(route('crm.quotes.show',$quote))->assertOk()->assertSee('Pago rápido')->assertSee('Conciliado por '.$admin->name);
+    }
+
+    public function test_applying_a_quick_payment_to_a_quote_requires_budget_administration_permission(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $payment=$this->quickPayment();
+        $employee=$this->person(['email'=>'payments@example.test']); $employee->givePermissionTo('admin.payments');
+        $this->actingAs($employee)->post(route('quick-payments.admin.match',$payment),[
+            'client_id'=>$quote->client_id,'quote_id'=>$quote->id,'payment_concept'=>'Servicio','note'=>'Verificado',
+        ])->assertForbidden();
+        $this->post(route('quick-payments.admin.quote',$payment),['quote_id'=>$quote->id])->assertForbidden();
+        $this->assertDatabaseCount('compras',0); $this->assertSame(0,$quote->fresh()->paidCents());
+    }
+
+    public function test_an_already_conciliated_quick_payment_can_be_applied_to_a_quote(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $payment=$this->quickPayment(); $admin=$this->admin();
+        $this->actingAs($admin)->post(route('quick-payments.admin.match',$payment),['client_id'=>$quote->client_id,
+            'payment_concept'=>'Nacionalidad Española','note'=>'Pago verificado'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->get(route('quick-payments.admin.index'))->assertOk()->assertSee('Aplicar al presupuesto')->assertSee($quote->quote_number);
+        $this->post(route('quick-payments.admin.quote',$payment),['quote_id'=>$quote->id])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(220301,$quote->fresh()->balanceCents()); $this->assertDatabaseCount('facturas',1); $this->assertDatabaseCount('compras',1);
+        $this->get(route('quick-payments.admin.index'))->assertOk()->assertSee('Aplicado al presupuesto '.$quote->quote_number);
+    }
+
+    public function test_quick_payment_cannot_be_applied_to_the_wrong_client_or_another_quote_twice(): void
+    {
+        $person=$this->person(); $one=$this->quote($person); $two=$this->quote($person); $this->send($one); $this->send($two);
+        $other=$this->quote($this->person(['email'=>'other@example.test'])); $this->send($other);
+        $payment=$this->quickPayment(); $this->actingAs($this->admin());
+        $input=['client_id'=>$person->id,'quote_id'=>$other->id,'payment_concept'=>'Nacionalidad Española','note'=>'Verificado'];
+        $this->post(route('quick-payments.admin.match',$payment),$input)->assertSessionHasErrors('quote_id');
+        $this->assertDatabaseCount('facturas',0); $this->assertDatabaseCount('compras',0); $this->assertNull($payment->fresh()->matched_client_id);
+        $input['quote_id']=$one->id;
+        $this->post(route('quick-payments.admin.match',$payment),$input)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('quick-payments.admin.quote',$payment),['quote_id'=>$two->id])->assertSessionHasErrors('quote_id');
+        $this->assertSame(199,$one->fresh()->paidCents()); $this->assertSame(0,$two->fresh()->paidCents());
+        $this->assertDatabaseCount('facturas',1); $this->assertDatabaseCount('compras',1);
+    }
+
+    public function test_quick_payment_cannot_exceed_balance_or_be_applied_while_another_payment_is_pending(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote); $payment=$this->quickPayment(220501); $this->actingAs($this->admin());
+        $input=['client_id'=>$quote->client_id,'quote_id'=>$quote->id,'payment_concept'=>'Servicio','note'=>'Verificado'];
+        $this->post(route('quick-payments.admin.match',$payment),$input)->assertSessionHasErrors('quote_id');
+        $this->assertDatabaseCount('compras',0); $this->assertDatabaseCount('facturas',0);
+        $payment->update(['amount_minor'=>199]);
+        $quote->paymentOrders()->create(['uuid'=>(string)Str::uuid(),'user_id'=>$quote->client_id,'active_quote_id'=>$quote->id,
+            'revision'=>1,'amount'=>'2205.00','currency'=>'EUR','stripe_mode'=>'live','status'=>'pending','snapshot'=>$delivery->snapshot]);
+        $this->post(route('quick-payments.admin.match',$payment),$input)->assertSessionHasErrors('quote_id');
+        $this->assertSame(0,$quote->fresh()->paidCents()); $this->assertDatabaseCount('compras',0);
+    }
+
     public function test_an_external_reference_already_present_on_another_receipt_needs_reconciliation(): void
     {
         $quote=$this->quote(); $this->send($quote);
@@ -1248,9 +1404,9 @@ class CrmQuotesTest extends TestCase
         $this->artisan('followups:quote-balances')->assertExitCode(0);
         $message=\App\Models\CommunicationMessage::where('kind','balance_reminder')->sole();
         $this->assertSame('sent',$message->status); $this->assertStringContainsString('1.102,50 EUR',$message->body);
-        $this->assertStringContainsString('Si no desea recibir estos recordatorios',$message->body);
         $html=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage()->getHtmlBody();
         $this->assertStringContainsString('Consultar y pagar mi saldo',$html);
+        $this->assertStringContainsString('Dejar de recibir estos correos',$html);
         $this->assertTrue($followup->fresh()->due_at->equalTo(now()->addDays(30)));
         $this->artisan('followups:quote-balances')->assertExitCode(0);
         $this->assertSame(1,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());

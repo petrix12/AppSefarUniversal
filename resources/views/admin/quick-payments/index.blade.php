@@ -18,7 +18,7 @@
     @endif
 
     <div class="alert alert-info">
-        Los pagos aparecen como confirmados solo después de recibir confirmación de Stripe. La conciliación revisa el concepto, vincula el representado y genera su factura en el COS. El pago rápido no se clasifica como sobrepago ni se asigna automáticamente a fases o negocios.
+        Busca al representado y selecciona su presupuesto para aplicar un pago confirmado al saldo. La conciliación reutiliza el pago y su comprobante: no realiza otro cobro. Si el pago corresponde a otro concepto, puedes asociarlo solo al representado.
     </div>
 
     <div class="card">
@@ -66,7 +66,7 @@
                                 <strong>{{ $payment->payer_name }}</strong><br>
                                 <span class="text-muted">{{ $payment->payer_email }}</span>
                             </td>
-                            <td>{{ $payment->payment_concept ?: 'Pendiente de confirmar' }}</td><td class="text-nowrap">{{ format_money($payment->amount_minor / 100, 2, '.', ',') }} {{ strtoupper($payment->currency) }}</td>
+                            <td>{{ $payment->payment_concept ?: 'Pendiente de confirmar' }}</td><td class="text-nowrap">{{ format_money($payment->amount_minor / 100, 2, ',', '.') }} {{ strtoupper($payment->currency) }}</td>
                             <td>
                                 @if($payment->status === 'paid')
                                     <span class="badge badge-success">{{ $payment->stripe_mode === 'live' ? 'Confirmado' : 'Prueba · sin cobro real' }}</span>
@@ -88,19 +88,26 @@
                             <td style="min-width: 270px">
                                 @if($payment->status === 'paid' && $payment->stripe_mode === 'live' && ! $payment->factura_id)
                                     @if($clients->isNotEmpty())
-                                        <form method="POST" action="{{ route('quick-payments.admin.match', $payment->id) }}">
+                                        <form method="POST" action="{{ route('quick-payments.admin.match', $payment->id) }}" data-quick-payment-match>
                                             @csrf
                                             <label for="concept-{{ $payment->id }}">Concepto para la factura</label><input class="form-control form-control-sm mb-2" id="concept-{{ $payment->id }}" name="payment_concept" maxlength="500" required value="{{ $payment->payment_concept }}">
                                             <label class="sr-only" for="client-{{ $payment->id }}">Cliente para {{ $payment->payer_name }}</label>
-                                            <select id="client-{{ $payment->id }}" class="form-control form-control-sm mb-2" name="client_id" required>
+                                            <select id="client-{{ $payment->id }}" class="form-control form-control-sm mb-2" name="client_id" data-quick-client required>
                                                 <option value="">Selecciona un cliente</option>
                                                 @foreach($clients as $client)
                                                     <option value="{{ $client->id }}">{{ $client->name }} — {{ $client->email }}</option>
                                                 @endforeach
                                             </select>
+                                            @if($canLinkQuotes)
+                                                <label for="quote-{{ $payment->id }}">Presupuesto del representado (opcional)</label>
+                                                <select id="quote-{{ $payment->id }}" class="form-control form-control-sm mb-2" name="quote_id" data-quick-quote>
+                                                    <option value="">Solo vincular al representado</option>
+                                                    @foreach($quoteOptions as $quoteOption)<option value="{{ $quoteOption['id'] }}" data-client-id="{{ $quoteOption['client_id'] }}">{{ $quoteOption['client_name'] }} · {{ $quoteOption['number'] }} · saldo {{ format_money($quoteOption['balance']/100,2,',','.') }} EUR</option>@endforeach
+                                                </select>
+                                            @endif
                                             <label class="sr-only" for="note-{{ $payment->id }}">Nota de conciliación (obligatoria)</label>
                                             <textarea id="note-{{ $payment->id }}" class="form-control form-control-sm mb-2" name="note" required rows="2" maxlength="1000" placeholder="Nota de conciliación (obligatoria)"></textarea>
-                                            <button class="btn btn-sm btn-outline-primary" type="submit">Conciliar y generar factura</button>
+                                            <button class="btn btn-sm btn-primary" type="submit">Conciliar pago</button>
                                         </form>
                                     @else
                                         <span class="text-muted">Busca un cliente para habilitar la asociación.</span>
@@ -114,6 +121,20 @@
                                         @if($payment->matchedClient)
                                             @can('crud.users.index')<a class="btn btn-sm btn-outline-secondary mt-1" href="{{ route('crud.users.edit',$payment->matched_client_id) }}">Abrir COS</a>
                                             @endcan
+                                        @endif
+                                        @if($canLinkQuotes && $payment->matchedClient)
+                                            @if($payment->quotePayment)
+                                                <p class="small text-success mt-2 mb-0">Aplicado al presupuesto {{ $payment->quotePayment->quote?->quote_number ?? 'registrado' }}.</p>
+                                            @else
+                                                @php($clientQuotes=$quoteOptions->where('client_id',$payment->matched_client_id))
+                                                @if($clientQuotes->isNotEmpty())
+                                                    <form method="POST" action="{{ route('quick-payments.admin.quote',$payment->id) }}" class="mt-2">@csrf
+                                                        <label for="existing-quote-{{ $payment->id }}">Aplicar al presupuesto</label>
+                                                        <select id="existing-quote-{{ $payment->id }}" name="quote_id" class="form-control form-control-sm mb-2" required><option value="">Selecciona un presupuesto</option>@foreach($clientQuotes as $quoteOption)<option value="{{ $quoteOption['id'] }}">{{ $quoteOption['number'] }} · saldo {{ format_money($quoteOption['balance']/100,2,',','.') }} EUR</option>@endforeach</select>
+                                                        <button class="btn btn-sm btn-outline-primary" type="submit">Aplicar al saldo</button>
+                                                    </form>
+                                                @else<p class="small text-muted mt-2 mb-0">Este representado no tiene presupuestos enviados con saldo disponible.</p>@endif
+                                            @endif
                                         @endif
                                     @else<span class="text-muted">Los pagos de prueba no generan facturas.</span>@endif
                                 @endif
@@ -133,4 +154,22 @@
 
 @section('css')
     <link rel="stylesheet" href="{{ asset('css/sefar.css') }}">
+@stop
+
+@section('js')
+<script>
+document.querySelectorAll('[data-quick-payment-match]').forEach(form => {
+    const client=form.querySelector('[data-quick-client]'), quote=form.querySelector('[data-quick-quote]');
+    if (!client || !quote) return;
+    const filter=()=>{
+        for (const option of quote.options) {
+            if (!option.value) continue;
+            const available=client.value!=='' && option.dataset.clientId===client.value;
+            option.disabled=!available; option.hidden=!available;
+        }
+        if (quote.selectedOptions[0]?.disabled) quote.value='';
+    };
+    client.addEventListener('change',filter); filter();
+});
+</script>
 @stop
