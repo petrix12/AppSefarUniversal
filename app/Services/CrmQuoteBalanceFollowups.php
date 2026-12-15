@@ -87,6 +87,7 @@ class CrmQuoteBalanceFollowups
             $body = 'Respetado/a '.$delivery->snapshot['recipient'].','."\n\n".
                 'Su presupuesto '.$quote->quote_number.' tiene un saldo pendiente de '.$balance.'. Puede consultar su propuesta y realizar otro abono desde la aplicación.'."\n\n".
                 'Si ya realizó un pago por otro medio, por favor avise a nuestro equipo para que podamos registrarlo.'."\n\n".
+                'Si no desea recibir estos recordatorios, responda a este correo indicándolo.'."\n\n".
                 'Atentamente, equipo de Sefar Universal.';
             $message = app(CommunicationService::class)->enqueue($thread, [
                 'kind'=>'balance_reminder','status'=>'held','quote_id'=>$quote->id,'quote_delivery_id'=>$delivery->id,

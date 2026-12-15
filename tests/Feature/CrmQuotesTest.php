@@ -1248,6 +1248,7 @@ class CrmQuotesTest extends TestCase
         $this->artisan('followups:quote-balances')->assertExitCode(0);
         $message=\App\Models\CommunicationMessage::where('kind','balance_reminder')->sole();
         $this->assertSame('sent',$message->status); $this->assertStringContainsString('1.102,50 EUR',$message->body);
+        $this->assertStringContainsString('Si no desea recibir estos recordatorios',$message->body);
         $html=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage()->getHtmlBody();
         $this->assertStringContainsString('Consultar y pagar mi saldo',$html);
         $this->assertTrue($followup->fresh()->due_at->equalTo(now()->addDays(30)));
