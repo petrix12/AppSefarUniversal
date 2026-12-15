@@ -2,7 +2,7 @@
     $c=$snapshot['content'];
     $lines=fn($value)=>array_values(array_filter(array_map('trim',preg_split('/\r?\n/',(string)$value))));
     $image=fn($path)=>!empty($pdf)?'data:'.(str_ends_with($path,'.jpeg')?'image/jpeg':'image/png').';base64,'.base64_encode(file_get_contents(public_path($path))):asset($path);
-    $money=fn($amount)=>number_format((float)$amount,2,',','.').' '.$snapshot['currency'];
+    $money=fn($amount)=>format_money((float)$amount,2,',','.').' '.$snapshot['currency'];
     $audit=($c['layout']??'')==='audit_portugal';
     $sefardi=\App\Services\CrmQuoteSefardiOffer::usesDesign($c);
 @endphp

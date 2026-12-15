@@ -3,7 +3,7 @@
     $total=$s['quote_total_cents']??\App\Support\QuoteMoney::cents($order->snapshot['total']??$quote->total);
     $accumulated=$s['paid_total_cents']??\App\Support\QuoteMoney::cents($order->amount);
     $balance=$s['balance_cents']??max(0,$total-$accumulated);
-    $money=fn($cents)=>number_format($cents/100,2,',','.').' '.$order->currency;
+    $money=fn($cents)=>format_money($cents/100,2,',','.').' '.$order->currency;
 @endphp
 <!doctype html><html lang="es"><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;color:#093143;font-size:12px;margin:35px}h1{border-bottom:3px solid #a17f48;padding-bottom:18px}table{width:100%;border-collapse:collapse}td{padding:12px;border-bottom:1px solid #dde5e8}.total{font-size:23px;color:#093143}small{color:#607783}.status{background:#e8f2f5;padding:15px;line-height:1.6;margin-top:20px}</style></head><body>
 <h1>Sefar Universal · Comprobante de pago</h1>
@@ -15,7 +15,7 @@
 <tr><td>Fecha</td><td>{{ $order->paid_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</td></tr>
 <tr><td>Referencia</td><td>{{ $order->payment_intent_id }}</td></tr>
 <tr><td>Comprobante de la app</td><td>{{ $order->factura_id }}</td></tr>
-<tr><td>Importe de este pago</td><td class="total">{{ number_format((float)$order->amount,2,',','.') }} {{ $order->currency }}</td></tr>
+<tr><td>Importe de este pago</td><td class="total">{{ format_money((float)$order->amount,2,',','.') }} {{ $order->currency }}</td></tr>
 <tr><td>Total del presupuesto</td><td>{{ $money($total) }}</td></tr>
 <tr><td>Acumulado pagado</td><td>{{ $money($accumulated) }}</td></tr>
 <tr><td>Saldo pendiente tras este pago</td><td><strong>{{ $money($balance) }}</strong></td></tr>

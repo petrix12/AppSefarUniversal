@@ -66,7 +66,7 @@
                                 <strong>{{ $payment->payer_name }}</strong><br>
                                 <span class="text-muted">{{ $payment->payer_email }}</span>
                             </td>
-                            <td>{{ $payment->payment_concept ?: 'Pendiente de confirmar' }}</td><td class="text-nowrap">{{ number_format($payment->amount_minor / 100, 2, '.', ',') }} {{ strtoupper($payment->currency) }}</td>
+                            <td>{{ $payment->payment_concept ?: 'Pendiente de confirmar' }}</td><td class="text-nowrap">{{ format_money($payment->amount_minor / 100, 2, '.', ',') }} {{ strtoupper($payment->currency) }}</td>
                             <td>
                                 @if($payment->status === 'paid')
                                     <span class="badge badge-success">{{ $payment->stripe_mode === 'live' ? 'Confirmado' : 'Prueba · sin cobro real' }}</span>

@@ -70,6 +70,6 @@ class CrmQuoteTemplates
     public function personalize(string $text, array $snapshot): string
     {
         return strtr($text, ['{{nombre}}' => $snapshot['recipient'], '{{servicio}}' => $snapshot['service_name'],
-            '{{numero}}' => $snapshot['number'], '{{total}}' => number_format((float) $snapshot['total'], 2, ',', '.').' '.$snapshot['currency']]);
+            '{{numero}}' => $snapshot['number'], '{{total}}' => format_money((float) $snapshot['total'], 2, ',', '.').' '.$snapshot['currency']]);
     }
 }

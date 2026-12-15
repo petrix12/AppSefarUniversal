@@ -4,7 +4,7 @@
 @section('css')<link rel="stylesheet" href="{{ asset('css/crm-quotes.css') }}"><link rel="stylesheet" href="{{ asset('css/crm-quote-workspace.css') }}">@stop
 @section('content')
 @php
-    $money=fn($cents)=>number_format($cents/100,2,',','.').' '.$quote->currency;
+    $money=fn($cents)=>format_money($cents/100,2,',','.').' '.$quote->currency;
     $pendingAmount=$pending?\App\Support\QuoteMoney::cents($pending->amount):null;
     $installment=$pending && $pendingAmount<$progress['balance_cents'];
     $paymentRoutes=!empty($publicToken)?'quotes.public.':'quotes.client.';
@@ -44,7 +44,7 @@
 @else<div class="alert alert-info">@if($quote->currency!=='EUR')Esta cotización conserva su moneda original. La app procesa pagos en EUR; solicite una nueva propuesta en euros. No se convertirá automáticamente.@elseif($quote->isExpired())El presupuesto venció. Solicite su actualización.@else Contacte con Atención al Representado para continuar con esta propuesta.@endif</div>@endif
 </div>
 @if($payments->isNotEmpty())
-<div class="qw-panel"><h2 class="h5">Mis pagos y comprobantes</h2><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Pago</th><th>Fecha</th><th>Importe</th><th>Saldo después del pago</th><th></th></tr></thead><tbody>@foreach($payments as $payment)<tr><td>{{ $payment->payment_summary['number']??$loop->iteration }}</td><td>{{ $payment->paid_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</td><td>{{ number_format((float)$payment->amount,2,',','.') }} {{ $payment->currency }}</td><td>{{ $money($payment->payment_summary['balance_cents']??0) }}</td><td><a href="{{ route($paymentRoutes.'receipt',$receiptParameters+['payment'=>$payment->id]) }}" class="btn btn-sm btn-outline-primary">Descargar mi comprobante</a></td></tr>@endforeach</tbody></table></div></div>
+<div class="qw-panel"><h2 class="h5">Mis pagos y comprobantes</h2><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Pago</th><th>Fecha</th><th>Importe</th><th>Saldo después del pago</th><th></th></tr></thead><tbody>@foreach($payments as $payment)<tr><td>{{ $payment->payment_summary['number']??$loop->iteration }}</td><td>{{ $payment->paid_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</td><td>{{ format_money((float)$payment->amount,2,',','.') }} {{ $payment->currency }}</td><td>{{ $money($payment->payment_summary['balance_cents']??0) }}</td><td><a href="{{ route($paymentRoutes.'receipt',$receiptParameters+['payment'=>$payment->id]) }}" class="btn btn-sm btn-outline-primary">Descargar mi comprobante</a></td></tr>@endforeach</tbody></table></div></div>
 @endif
 <details class="qw-panel qw-details"><summary>Ver mi presupuesto</summary>@include('crm.quotes.partials.document-pages',['payUrl'=>null,'pdf'=>false])</details>
 </div>

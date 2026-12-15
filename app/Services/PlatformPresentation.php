@@ -18,7 +18,7 @@ class PlatformPresentation
         if (!is_numeric($amount)) return '—';
         $currency=$data['currency']??null;
         if (!$currency) return (string)$amount;
-        return $provider==='stripe' ? StripeMoney::display((int)$amount,(string)$currency) : number_format((float)$amount,2,',','.').' '.strtoupper((string)$currency);
+        return $provider==='stripe' ? StripeMoney::display((int)$amount,(string)$currency) : format_money((float)$amount,2,',','.').' '.strtoupper((string)$currency);
     }
     public static function label(string $key): string
     {

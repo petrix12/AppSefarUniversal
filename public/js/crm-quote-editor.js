@@ -4,7 +4,10 @@
     const presets=JSON.parse(document.getElementById('quote-editor-presets').textContent);
     const cards=[...form.querySelectorAll('.qw-service-card')];
     const field=name=>form.querySelector('[name="'+name+'"]');
-    const money=value=>Number(value).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+field('currency').value;
+    const money=value=>{
+        const amount=Math.round(Number(value)*100)/100;
+        return amount.toLocaleString('es-ES',{minimumFractionDigits:Number.isInteger(amount)?0:2,maximumFractionDigits:2,useGrouping:'always'})+' '+field('currency').value;
+    };
     const recalc=()=>{
         const rows=[...form.querySelectorAll('.quote-item')];
         const subtotal=rows.length?rows.reduce((sum,row)=>sum+Math.round(Number(row.querySelector('.quote-quantity').value||0)*Number(row.querySelector('.quote-price').value||0)*100),0)/100:Number(field('content[unit_price]').value||0);

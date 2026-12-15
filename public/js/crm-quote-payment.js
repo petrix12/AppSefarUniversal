@@ -9,7 +9,10 @@
     const headers={Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':form.querySelector('[name="_token"]').value};
     const url=()=>{const target=new URL(form.dataset.returnUrl,window.location.origin);if(reference)target.searchParams.set('payment_reference',reference);return target.href;};
     const error=result=>Object.values(result.errors||{}).flat()[0]||result.message||'No se pudo preparar el pago.';
-    const money=value=>Number(value).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+form.dataset.currency;
+    const money=value=>{
+        const amount=Math.round(Number(value)*100)/100;
+        return amount.toLocaleString('es-ES',{minimumFractionDigits:Number.isInteger(amount)?0:2,maximumFractionDigits:2,useGrouping:'always'})+' '+form.dataset.currency;
+    };
     const chosen=()=>form.querySelector('[name="payment_option"]:checked')?.value||'full';
     radios.forEach(radio=>radio.addEventListener('change',()=>{document.getElementById('quote-installment-fields').hidden=chosen()!=='installment';}));
     const check=async()=>{

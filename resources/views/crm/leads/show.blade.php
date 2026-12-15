@@ -94,7 +94,7 @@
             <thead><tr><th scope="col">Presupuesto</th><th scope="col">Estado</th><th scope="col">Vigencia</th><th scope="col">Importe</th><th scope="col">Acción</th></tr></thead>
             <tbody>
                 @forelse($quotes as $quote)
-                    <tr><td><strong>{{ $quote->quote_number }}</strong><small class="d-block text-muted">{{ $quote->title }}</small></td><td>{{ $quoteStatuses[$quote->status] ?? $quote->status }}</td><td>{{ $quote->valid_until?->format('d/m/Y') ?: 'Sin fecha' }}</td><td class="text-nowrap">{{ number_format((float) $quote->total, 2, ',', '.') }} {{ $quote->currency }}</td><td><a href="{{ route('crm.quotes.show', $quote) }}" class="btn btn-sm btn-outline-primary">Ver presupuesto</a></td></tr>
+                    <tr><td><strong>{{ $quote->quote_number }}</strong><small class="d-block text-muted">{{ $quote->title }}</small></td><td>{{ $quoteStatuses[$quote->status] ?? $quote->status }}</td><td>{{ $quote->valid_until?->format('d/m/Y') ?: 'Sin fecha' }}</td><td class="text-nowrap">{{ format_money((float) $quote->total, 2, ',', '.') }} {{ $quote->currency }}</td><td><a href="{{ route('crm.quotes.show', $quote) }}" class="btn btn-sm btn-outline-primary">Ver presupuesto</a></td></tr>
                 @empty<tr><td colspan="5" class="text-muted py-3">Todavía no hay presupuestos para este lead.</td></tr>@endforelse
             </tbody>
         </table></div>

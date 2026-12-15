@@ -7,7 +7,7 @@
 @else<a href="{{ $payUrl }}" class="quote-cta">Pagar ahora</a>@endif
 <a href="{{ route('quotes.public.pdf',$delivery->token) }}">Descargar presupuesto PDF</a>
 </section>
-@if($quote->status==='partially_paid')<section class="quote-actions"><strong>Abonos confirmados: {{ number_format($quote->paidCents()/100,2,',','.') }} {{ $quote->currency }} · Saldo pendiente: {{ number_format($quote->balanceCents()/100,2,',','.') }} {{ $quote->currency }}</strong></section>@endif
+@if($quote->status==='partially_paid')<section class="quote-actions"><strong>Abonos confirmados: {{ format_money($quote->paidCents()/100,2,',','.') }} {{ $quote->currency }} · Saldo pendiente: {{ format_money($quote->balanceCents()/100,2,',','.') }} {{ $quote->currency }}</strong></section>@endif
 @include('crm.quotes.partials.document-pages',['payUrl'=>($quote->status==='sent' && !$quote->isExpired() && $delivery->revision===$quote->profile->revision)?$payUrl:null])
 <section class="quote-response" id="responder"><h2>¿Cómo desea continuar?</h2>
 @if(session('success'))<p class="quote-notice">{{ session('success') }}</p>@endif

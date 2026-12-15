@@ -9,7 +9,7 @@
         <div class="card-body">
             @if($report)
                 <p class="text-muted">Sobrepagos detectados en la última conciliación del COS: {{ $report['generated_at'] }}. Este informe conserva los importes de esa revisión; abre de nuevo la ficha para actualizarlos.</p>
-                <p>Total detectado: <strong>{{ number_format(collect($report['rows'])->sum('overpaid_amount'), 2, ',', '.') }} EUR</strong></p>
+                <p>Total detectado: <strong>{{ format_money(collect($report['rows'])->sum('overpaid_amount'), 2, ',', '.') }} EUR</strong></p>
                 <div class="table-responsive">
                     <table class="table table-hover">
                         <thead><tr><th>Proceso</th><th>Fase</th><th>Fuente</th><th class="text-right">Preestablecido</th><th class="text-right">Pagado</th><th class="text-right">Sobrepago</th></tr></thead>
@@ -17,7 +17,7 @@
                             @forelse($report['rows'] as $row)
                                 <tr><td>{{ $row['project_title'] ?? '—' }}</td><td>{{ $row['payment_label'] ?? '—' }}</td><td>{{ $row['source'] ?? 'Teamleader' }}</td>
                                     @foreach(['effective_preestab_amount', 'effective_paid_amount', 'overpaid_amount'] as $key)
-                                        <td class="text-right text-nowrap">{{ number_format($row[$key] ?? 0, 2, ',', '.') }} EUR</td>
+                                        <td class="text-right text-nowrap">{{ format_money($row[$key] ?? 0, 2, ',', '.') }} EUR</td>
                                     @endforeach
                                 </tr>
                             @empty

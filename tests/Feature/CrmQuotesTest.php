@@ -926,9 +926,9 @@ class CrmQuotesTest extends TestCase
         $quote=$this->quote(); $this->send($quote); $this->actingAs($this->admin());
         $data=$this->payload($quote->client); $data['title']='Borrador interno sin publicar'; $data['content']['headline']='Nuevo texto interno';
         $this->put(route('crm.quotes.update',$quote),$data)->assertRedirect();
-        $this->actingAs($quote->client)->get(route('quotes.client.show',$quote))->assertOk()->assertSee('2.205,00')
+        $this->actingAs($quote->client)->get(route('quotes.client.show',$quote))->assertOk()->assertSee('2.205 EUR')
             ->assertDontSee('Borrador interno sin publicar')->assertDontSee('Nuevo texto interno')->assertDontSee('id="quote-pay-now"',false);
-        $this->get(route('quotes.client.index'))->assertOk()->assertSee('2.205,00')->assertDontSee('Borrador interno sin publicar');
+        $this->get(route('quotes.client.index'))->assertOk()->assertSee('2.205 EUR')->assertDontSee('Borrador interno sin publicar');
     }
 
     public function test_recording_acceptance_stops_followups_and_keeps_the_delivered_proposal_payable(): void
@@ -1064,6 +1064,8 @@ class CrmQuotesTest extends TestCase
         $message=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
         $this->assertStringContainsString('2.493,30 EUR',$message->getHtmlBody());
         $this->assertStringContainsString('2.493,30 EUR',$message->getTextBody());
+        $this->assertStringContainsString('8.311 EUR',$message->getHtmlBody());
+        $this->assertStringNotContainsString('8.311,00 EUR',$message->getHtmlBody());
         $this->assertStringContainsString('4.302 sefardíes',$message->getHtmlBody());
         $this->assertSame(249330,app(CrmQuoteCheckout::class)->progress($quote->fresh())['minimum_cents']);
 
@@ -1252,12 +1254,12 @@ class CrmQuotesTest extends TestCase
         $quote=$this->quote(); $this->send($quote); $first=$this->abono($quote,'2000.00');
         $this->assertSame('partially_paid',$quote->fresh()->status); $this->assertSame(20500,$quote->fresh()->balanceCents());
         $this->assertSame(20500,app(CrmQuoteCheckout::class)->progress($quote->fresh())['minimum_cents']);
-        $this->actingAs($quote->client)->get(route('quotes.client.show',$quote))->assertOk()->assertSee('Saldo pendiente')->assertSee('205,00');
+        $this->actingAs($quote->client)->get(route('quotes.client.show',$quote))->assertOk()->assertSee('Saldo pendiente')->assertSee('205 EUR');
         $this->abono($quote,'205.00');
         $this->assertSame('paid',$quote->fresh()->status); $this->assertDatabaseCount('facturas',2);
         $this->actingAs($this->admin())->get(route('crm.quotes.show',$quote))->assertOk()->assertSee('Abonos y comprobantes');
         $html=view('crm.quotes.receipt',['order'=>$first,'quote'=>$quote->fresh()])->render();
-        $this->assertStringContainsString('205,00',$html); $this->assertStringContainsString('2.000,00',$html);
+        $this->assertStringContainsString('205 EUR',$html); $this->assertStringContainsString('2.000 EUR',$html);
     }
 
     #[DataProvider('invalidInstallments')]

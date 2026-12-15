@@ -9,9 +9,9 @@ Hace unos dÃ­as le enviamos su presupuesto de {{ $snapshot['service_name'] }}. Â
 {!! app(\App\Services\CrmQuoteTemplates::class)->personalize($snapshot['content']['email_body'], $snapshot) !!}
 @endif
 
-Importe: {{ number_format((float)$snapshot['total'],2,',','.') }} {{ $snapshot['currency'] }}
+Importe: {{ format_money((float)$snapshot['total'],2,',','.') }} {{ $snapshot['currency'] }}
 @if(\App\Services\CrmQuoteSefardiOffer::applies($snapshot['content'] ?? []))
-Puede pagar el total o realizar un primer abono desde {{ number_format(\App\Services\CrmQuoteSefardiOffer::minimumForSnapshot($snapshot)/100,2,',','.') }} {{ $snapshot['currency'] }}.
+Puede pagar el total o realizar un primer abono desde {{ format_money(\App\Services\CrmQuoteSefardiOffer::minimumForSnapshot($snapshot)/100,2,',','.') }} {{ $snapshot['currency'] }}.
 @else
 Puede pagar el total o realizar abonos desde el 20 % del presupuesto.
 @endif

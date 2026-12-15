@@ -63,7 +63,7 @@ class CrmQuoteEmail
         $html = strtr($html, [
             '{{nombre}}' => e($snapshot['recipient']), '{{servicio}}' => e($snapshot['service_name']),
             '{{numero}}' => e($snapshot['number']),
-            '{{total}}' => e(number_format((float) $snapshot['total'], 2, ',', '.').' '.$snapshot['currency']),
+            '{{total}}' => e(format_money((float) $snapshot['total'], 2, ',', '.').' '.$snapshot['currency']),
         ]);
 
         return new HtmlString(nl2br($html));

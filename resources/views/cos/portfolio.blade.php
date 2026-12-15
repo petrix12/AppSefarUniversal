@@ -60,12 +60,12 @@
                         <tr>
                             <td><a href="{{ route('crud.users.edit', $client['client_id']) }}">{{ $client['name'] }}</a><div class="small text-muted">{{ $client['passport'] }} · {{ $client['email'] }}</div></td>
                             <td>{{ $client['has_certificate'] ? 'Registrado' : 'Sin fecha registrada' }}<div class="small text-muted">{{ implode(', ', $client['certificate_dates']) }}</div></td>
-                            <td class="text-right text-nowrap"><strong>{{ number_format($client['known_balance_eur'], 2, ',', '.') }} EUR</strong><div class="small text-muted">Cobrable: {{ number_format($client['collectible_balance_eur'], 2, ',', '.') }} EUR</div></td>
+                            <td class="text-right text-nowrap"><strong>{{ format_money($client['known_balance_eur'], 2, ',', '.') }} EUR</strong><div class="small text-muted">Cobrable: {{ format_money($client['collectible_balance_eur'], 2, ',', '.') }} EUR</div></td>
                             <td>
                                 <span class="badge {{ $client['review_reasons'] ? 'badge-warning' : 'badge-light' }}">{{ \App\Services\LocalCosPortfolioService::STATUS_LABELS[$client['status']] }}</span>
                                 <details><summary>{{ count($client['cases']) }} expediente(s)</summary>
                                     @foreach($client['cases'] as $case)
-                                        <div class="mt-2"><strong>{{ $case['title'] }}</strong><div class="small">Saldo conocido: {{ number_format($case['known_balance_eur'], 2, ',', '.') }} EUR · Certificado: {{ $case['certificate_date'] ?? 'Sin fecha registrada' }}</div><div class="small text-muted">Último cambio local: {{ $case['imported_at'] ?? 'Sin fecha disponible' }}</div></div>
+                                        <div class="mt-2"><strong>{{ $case['title'] }}</strong><div class="small">Saldo conocido: {{ format_money($case['known_balance_eur'], 2, ',', '.') }} EUR · Certificado: {{ $case['certificate_date'] ?? 'Sin fecha registrada' }}</div><div class="small text-muted">Último cambio local: {{ $case['imported_at'] ?? 'Sin fecha disponible' }}</div></div>
                                     @endforeach
                                 </details>
                                 @foreach($client['review_reasons'] as $reason)<div class="small text-muted">{{ $reason }}</div>@endforeach

@@ -83,7 +83,7 @@
                 <h3 class="h6">Cobros confirmados en el período</h3>
                 @if($indicators['payments'] === null)<p>No disponible: fuente de pagos sin instalar.</p>@else
                     @forelse($indicators['payments'] as $payment)
-                        <p class="organization-metric">{{ number_format((float) $payment->total, 2, ',', '.') }} {{ $payment->currency }}</p>
+                        <p class="organization-metric">{{ format_money((float) $payment->total, 2, ',', '.') }} {{ $payment->currency }}</p>
                     @empty<p>Sin cobros confirmados registrados.</p>@endforelse
                 @endif
                 <p class="small text-muted mb-0">Cobros de presupuestos creados por esta cuenta, por fecha de pago y moneda. No se suman con los negocios de HubSpot o Teamleader.</p>

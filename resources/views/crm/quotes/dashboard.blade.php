@@ -8,7 +8,7 @@
 @php
     $stats=$dashboard['stats']; $total=max(1,$stats['total']);
     $focusUrl=fn($focus)=>route('crm.quotes.dashboard',array_filter(array_merge($filters,['focus'=>$focus])));
-    $money=fn($value)=>number_format((float)$value,2,',','.');
+    $money=fn($value)=>format_money((float)$value,2,',','.');
     $tz='America/Caracas';
 @endphp
 <div class="quote-workspace quote-dashboard">

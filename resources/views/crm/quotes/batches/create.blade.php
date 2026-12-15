@@ -37,4 +37,4 @@
 </div><div class="col-xl-4">@include('crm.quotes.partials.editor-summary',['mass'=>true])</div></div>
 </form></div>
 @stop
-@section('js')<script type="application/json" id="quote-editor-presets">@json($presets)</script><script src="{{ asset('js/crm-quote-editor.js') }}"></script>@stop
+@section('js')<script type="application/json" id="quote-editor-presets">@json($presets)</script><script src="{{ asset('js/crm-quote-editor.js') }}?v={{ filemtime(public_path('js/crm-quote-editor.js')) }}"></script>@stop
