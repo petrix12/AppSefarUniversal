@@ -346,6 +346,8 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/quotes/{quote}/email-preview', [\App\Http\Controllers\CrmQuoteController::class, 'emailPreview'])->whereNumber('quote')->name('quotes.email-preview');
             Route::get('/quotes/{quote}/pdf', [\App\Http\Controllers\CrmQuoteController::class, 'pdf'])->whereNumber('quote')->name('quotes.pdf');
             Route::get('/quotes/{quote}/receipt', [\App\Http\Controllers\CrmQuoteController::class, 'receipt'])->whereNumber('quote')->name('quotes.receipt');
+            Route::post('/quotes/{quote}/external-payment', [\App\Http\Controllers\CrmQuoteController::class, 'externalPayment'])->whereNumber('quote')->name('quotes.external-payment');
+            Route::post('/quotes/{quote}/stop-balance-followups', [\App\Http\Controllers\CrmQuoteController::class, 'stopBalanceFollowups'])->whereNumber('quote')->name('quotes.stop-balance-followups');
             Route::post('/quotes/{quote}/send', [\App\Http\Controllers\CrmQuoteController::class, 'send'])->whereNumber('quote')->middleware('throttle:5,1')->name('quotes.send');
             Route::post('/quotes/{quote}/response', [\App\Http\Controllers\CrmQuoteController::class, 'response'])->whereNumber('quote')->name('quotes.response');
             Route::post('/quotes/{quote}/stop', [\App\Http\Controllers\CrmQuoteController::class, 'stop'])->whereNumber('quote')->name('quotes.stop');

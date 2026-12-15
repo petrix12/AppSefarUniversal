@@ -734,6 +734,16 @@ class CommunicationsTest extends TestCase
         $this->assertSame('2026-12-04',$captured['quote_state']['today']);
     }
 
+    public function test_ai_drafts_omit_zero_cents_but_keep_actual_cents(): void
+    {
+        $incoming=$this->inbox($this->sent());
+        Http::fake(['openrouter.ai/*'=>Http::response(['choices'=>[['message'=>['content'=>json_encode([
+            'body'=>'Honorarios: 8.311,00 EUR. Abono: 2.493,30 EUR.'
+        ])]]]])]);
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$incoming->thread),['message_id'=>$incoming->id])
+            ->assertOk()->assertJsonPath('body','Honorarios: 8.311 EUR. Abono: 2.493,30 EUR.');
+    }
+
     public function test_manual_ai_draft_does_not_use_a_delivery_from_another_quote(): void
     {
         $incoming=$this->inbox($this->sent()); $otherDelivery=$this->sent($this->quote());

@@ -57,6 +57,8 @@ class CrmQuotesTest extends TestCase
             'database/migrations/2026_12_01_180000_allow_guest_crm_quote_payments.php',
             'database/migrations/2026_12_02_130000_add_soft_deletes_to_crm_quotes.php',
             'database/migrations/2026_12_04_140000_create_communications_and_quote_automations.php',
+            'database/migrations/2026_12_15_120000_add_external_quote_payments.php',
+            'database/migrations/2026_12_15_130000_create_quote_balance_followups.php',
         ]])->assertExitCode(0);
         $this->assertSame($userColumns,Schema::getColumnListing('users'));
         Role::findOrCreate('Administrador');
@@ -1149,6 +1151,187 @@ class CrmQuotesTest extends TestCase
         $this->stripe->intents[$order->payment_intent_id]=$intent;
         app(CrmQuoteCheckout::class)->confirm($order,$intent);
         return $order->fresh();
+    }
+
+    public function test_admin_records_an_external_payment_once_and_the_customer_can_pay_the_remaining_balance(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $admin=$this->admin();
+        $input=['amount'=>'500.30','method'=>'transfer','reference'=>'BANK-123','paid_on'=>'2026-11-30','confirmed'=>'1'];
+        $this->actingAs($admin)->post(route('crm.quotes.external-payment',$quote),$input)->assertRedirect();
+        $this->post(route('crm.quotes.external-payment',$quote),$input)->assertRedirect();
+        $quote=$quote->fresh(); $order=$quote->paymentOrders()->sole();
+        $this->assertSame('partially_paid',$quote->status); $this->assertSame(170470,$quote->balanceCents());
+        $this->assertSame('BANK-123',$order->external_reference); $this->assertSame($admin->id,$order->recorded_by_user_id);
+        $this->assertSame('manual',$order->receipt_status); $this->assertDatabaseCount('compras',1); $this->assertDatabaseCount('facturas',1);
+        $this->get(route('crm.quotes.show',$quote))->assertOk()->assertSee('Transferencia bancaria')->assertSee('BANK-123')->assertSee('1.704,70 EUR');
+        $receipt=view('crm.quotes.receipt',['order'=>$order,'quote'=>$quote])->render();
+        $this->assertStringContainsString('registrado por el equipo',$receipt);
+        $this->assertStringNotContainsString('confirmado a través de la pasarela',$receipt);
+        $this->artisan('quotes:reconcile-payments')->assertExitCode(0); Queue::assertNotPushed(SendCrmQuoteReceipt::class);
+        $this->actingAs($quote->client)->postJson(route('quotes.client.intent',$quote),['payment_option'=>'full'])->assertOk()->assertJsonPath('amount','1704.70');
+        $this->assertSame(170470,$this->stripe->creates[0]['payload']['amount']);
+    }
+
+    public function test_external_payment_requires_authorization_verification_a_valid_balance_and_no_pending_stripe_payment(): void
+    {
+        $quote=$this->quote(); $this->send($quote);
+        $input=['amount'=>'500.00','method'=>'transfer','reference'=>'BANK-123','paid_on'=>'2026-12-01','confirmed'=>'1'];
+        $this->actingAs($quote->client)->post(route('crm.quotes.external-payment',$quote),$input)->assertForbidden();
+        $this->actingAs($this->admin());
+        $this->post(route('crm.quotes.external-payment',$quote),array_replace($input,['confirmed'=>'0']))->assertSessionHasErrors('confirmed');
+        $this->post(route('crm.quotes.external-payment',$quote),array_replace($input,['amount'=>'2205.01']))->assertSessionHasErrors('amount');
+        $this->post(route('crm.quotes.external-payment',$quote),array_replace($input,['paid_on'=>'2026-12-02']))->assertSessionHasErrors('paid_on');
+        app(CrmQuoteCheckout::class)->begin($quote,$quote->client);
+        $this->post(route('crm.quotes.external-payment',$quote),$input)->assertSessionHasErrors('payment');
+        $this->assertDatabaseCount('compras',0); $this->assertDatabaseCount('facturas',0);
+    }
+
+    public function test_an_external_reference_cannot_be_credited_to_two_quotes(): void
+    {
+        $first=$this->quote(); $this->send($first);
+        $second=$this->quote($this->person(['email'=>'second@example.test'])); $this->send($second);
+        $input=['amount'=>'500.00','method'=>'transfer','reference'=>'BANK-123','paid_on'=>'2026-12-01','confirmed'=>'1'];
+        $this->actingAs($this->admin())->post(route('crm.quotes.external-payment',$first),$input)->assertRedirect();
+        $input['reference']=' bank-123 ';
+        $this->post(route('crm.quotes.external-payment',$second),$input)->assertSessionHasErrors('reference');
+        $this->assertSame(0,$second->fresh()->paidCents()); $this->assertDatabaseCount('compras',1);
+    }
+
+    public function test_an_external_reference_already_present_on_another_receipt_needs_reconciliation(): void
+    {
+        $quote=$this->quote(); $this->send($quote);
+        \App\Models\Factura::create(['id_cliente'=>$quote->client_id,'hash_factura'=>'existing-receipt','met'=>'paypal','idcharge'=>'external-123']);
+        $input=['amount'=>'500.00','method'=>'paypal','reference'=>'EXTERNAL-123','paid_on'=>'2026-12-01','confirmed'=>'1'];
+        $this->actingAs($this->admin())->post(route('crm.quotes.external-payment',$quote),$input)->assertSessionHasErrors('reference');
+        $this->assertSame(0,$quote->fresh()->paidCents()); $this->assertDatabaseCount('compras',0);
+    }
+
+    public function test_an_external_payment_can_settle_the_quote_without_sending_a_receipt_automatically(): void
+    {
+        $quote=$this->quote(); $this->send($quote);
+        $input=['amount'=>'2205.00','method'=>'cash','reference'=>'REC-003','paid_on'=>'2026-12-01','confirmed'=>'1'];
+        $this->actingAs($this->admin())->post(route('crm.quotes.external-payment',$quote),$input)->assertRedirect();
+        $this->assertSame('paid',$quote->fresh()->status); $this->assertSame(0,$quote->fresh()->balanceCents());
+        $this->artisan('quotes:reconcile-payments')->assertExitCode(0); Queue::assertNotPushed(SendCrmQuoteReceipt::class);
+        $this->actingAs($quote->client)->get(route('quotes.client.show',$quote))->assertOk()->assertSee('Pago confirmado');
+    }
+
+    public function test_balance_reminders_are_sent_every_thirty_days_and_stop_when_the_balance_is_paid(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
+        $followup=$quote->fresh()->balanceFollowup;
+        $this->assertTrue($followup->due_at->equalTo(now()->addDays(30)));
+        Carbon::setTestNow(now()->addDays(29)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame(0,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+        Carbon::setTestNow(now()->addDay()); $this->artisan('followups:quote-balances',['--dry-run'=>true])->assertExitCode(0);
+        $this->assertSame(0,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+        $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $message=\App\Models\CommunicationMessage::where('kind','balance_reminder')->sole();
+        $this->assertSame('sent',$message->status); $this->assertStringContainsString('1.102,50 EUR',$message->body);
+        $html=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage()->getHtmlBody();
+        $this->assertStringContainsString('Consultar y pagar mi saldo',$html);
+        $this->assertTrue($followup->fresh()->due_at->equalTo(now()->addDays(30)));
+        $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame(1,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+        Carbon::setTestNow(now()->addDays(30)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame(2,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+        $this->abono($quote,'1102.50'); $this->assertSame('stopped',$followup->fresh()->status);
+        Carbon::setTestNow(now()->addDays(31)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame(2,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+    }
+
+    public function test_a_backdated_external_payment_is_due_from_the_payment_date(): void
+    {
+        $quote=$this->quote(); $this->send($quote);
+        $input=['amount'=>'500.30','method'=>'transfer','reference'=>'OLD-123','paid_on'=>'2026-10-30','confirmed'=>'1'];
+        $this->actingAs($this->admin())->post(route('crm.quotes.external-payment',$quote),$input)->assertRedirect();
+        $this->assertTrue($quote->fresh()->balanceFollowup->due_at->isPast());
+        $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $message=\App\Models\CommunicationMessage::where('kind','balance_reminder')->sole();
+        $this->assertSame('sent',$message->status); $this->assertStringContainsString('1.704,70 EUR',$message->body);
+    }
+
+    public function test_balance_reminders_respect_an_earlier_opt_out_even_after_a_later_expression_of_interest(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
+        $thread=app(\App\Services\CommunicationService::class)->emailThread($quote->client);
+        $thread->messages()->create(['source_key'=>hash('sha256','old-opt-out'),'direction'=>'in','kind'=>'quote_response',
+            'status'=>'received','body'=>'No quiero recibir más correos.','recipients'=>[],'quote_id'=>$quote->id,'classification'=>'unsubscribe']);
+        $quote->profile->update(['response_kind'=>'interested']);
+        Carbon::setTestNow(now()->addDays(30)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame('opt_out',$quote->fresh()->balanceFollowup->stop_reason);
+        $this->assertSame(0,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+    }
+
+    public function test_balance_reminders_wait_for_a_new_unclassified_response_before_sending(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
+        Carbon::setTestNow(now()->addDays(30));
+        $thread=app(\App\Services\CommunicationService::class)->emailThread($quote->client);
+        $message=$thread->messages()->create(['source_key'=>hash('sha256','pending-response'),'direction'=>'in','kind'=>'quote_response',
+            'status'=>'received','body'=>'No deseo recibir más correos.','recipients'=>[],'quote_id'=>$quote->id,'received_at'=>now()]);
+        $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame('scheduled',$quote->fresh()->balanceFollowup->status);
+        $message->update(['classification'=>'unsubscribe']);
+        $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame('opt_out',$quote->fresh()->balanceFollowup->stop_reason);
+        $this->assertSame(0,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+    }
+
+    public function test_balance_reminder_stops_for_suppressed_email_and_can_be_manually_stopped(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
+        EmailSuppression::create(['email'=>$quote->client->email,'reason'=>'hard_bounce','blocked_at'=>now()]);
+        Carbon::setTestNow(now()->addDays(30)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame('email_blocked',$quote->fresh()->balanceFollowup->stop_reason);
+
+        $other=$this->quote($this->person(['email'=>'other@example.test'])); $this->send($other); $this->abono($other,'1102.50');
+        $this->actingAs($this->admin())->post(route('crm.quotes.stop-balance-followups',$other))->assertRedirect();
+        $this->assertSame('manual',$other->fresh()->balanceFollowup->stop_reason);
+        Carbon::setTestNow(now()->addDays(30)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame(0,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+    }
+
+    public function test_an_unconfirmed_reminder_is_held_for_review_and_is_not_resent(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
+        $this->partialMock(\App\Services\CommunicationService::class,fn ($mock)=>$mock->shouldReceive('send')->once()->andReturnUsing(function ($message) {
+            $message->update(['status'=>'uncertain']); return 'uncertain';
+        }));
+        Carbon::setTestNow(now()->addDays(30)); $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame('review',$quote->fresh()->balanceFollowup->status);
+        $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->artisan('communications:process')->assertExitCode(0);
+        $this->assertSame(1,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+    }
+
+    public function test_a_new_payment_cancels_a_held_reminder_and_recalculates_its_due_date(): void
+    {
+        $quote=$this->quote(); $delivery=$this->send($quote); $this->abono($quote,'1102.50');
+        Carbon::setTestNow(now()->addDays(30));
+        $thread=app(\App\Services\CommunicationService::class)->emailThread($quote->client);
+        $message=$thread->messages()->create(['source_key'=>hash('sha256','held-reminder'),'direction'=>'out','kind'=>'balance_reminder',
+            'status'=>'held','body'=>'Saldo anterior.','recipients'=>[$quote->client->email],'quote_id'=>$quote->id,'quote_delivery_id'=>$delivery->id]);
+        $quote->balanceFollowup->update(['status'=>'processing','message_id'=>$message->id]);
+        $input=['amount'=>'100.00','method'=>'transfer','reference'=>'BANK-NEW','paid_on'=>now('America/Caracas')->toDateString(),'confirmed'=>'1'];
+        $this->actingAs($this->admin())->post(route('crm.quotes.external-payment',$quote),$input)->assertRedirect();
+        $this->assertSame('cancelled',$message->fresh()->status);
+        $this->assertSame('scheduled',$quote->fresh()->balanceFollowup->status);
+        $this->artisan('communications:process')->assertExitCode(0);
+        $this->assertSame('cancelled',$message->fresh()->status);
+        $this->assertSame(100250,$quote->fresh()->balanceCents());
+    }
+
+    public function test_migration_schedules_existing_partial_balances_from_their_latest_payment(): void
+    {
+        $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');
+        Schema::dropIfExists('crm_quote_balance_followups');
+        Carbon::setTestNow(now()->addDays(45));
+        (require database_path('migrations/2026_12_15_130000_create_quote_balance_followups.php'))->up();
+        $this->assertTrue($quote->fresh()->balanceFollowup->due_at->isPast());
+        $this->assertSame(0,\App\Models\CommunicationMessage::where('kind','balance_reminder')->count());
+        $this->artisan('followups:quote-balances')->assertExitCode(0);
+        $this->assertSame(1,\App\Models\CommunicationMessage::where('kind','balance_reminder')->where('status','sent')->count());
     }
 
     public function test_a_quote_is_created_from_service_selection_without_a_manual_description(): void

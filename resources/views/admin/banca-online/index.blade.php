@@ -308,15 +308,15 @@
                     <div class="bo-package-totals">
                         <div>
                             <strong>Subtotal</strong>
-                            <span data-package-subtotal>{{ format_money($catalog->packageSubtotal($package), 0, ',', '.') }} EUR</span>
+                            <span data-package-subtotal>{{ format_money($catalog->packageSubtotal($package), 2, ',', '.') }} EUR</span>
                         </div>
                         <div>
                             <strong>Descuento</strong>
-                            <span data-package-discount>-{{ format_money($catalog->packageDiscount($package), 0, ',', '.') }} EUR</span>
+                            <span data-package-discount>-{{ format_money($catalog->packageDiscount($package), 2, ',', '.') }} EUR</span>
                         </div>
                         <div class="is-total">
                             <strong>Total de la modalidad</strong>
-                            <span data-package-total>{{ format_money($catalog->packageTotal($package), 0, ',', '.') }} EUR</span>
+                            <span data-package-total>{{ format_money($catalog->packageTotal($package), 2, ',', '.') }} EUR</span>
                         </div>
                     </div>
                     <button type="submit" class="btn bo-save-package-button">
@@ -345,10 +345,10 @@
             const totalLabel = editor.querySelector('[data-package-total]');
             const benefitList = editor.querySelector('[data-benefit-list]');
             const ruleList = editor.querySelector('[data-rule-list]');
-            const money = new Intl.NumberFormat('es-ES', {
-                minimumFractionDigits: 0,
-                maximumFractionDigits: 0
-            });
+            const money = value => {
+                const rounded = Math.round(Number(value) * 100) / 100;
+                return rounded.toLocaleString('es-ES', {minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2, maximumFractionDigits: 2, useGrouping: 'always'});
+            };
 
             function amount(value) {
                 const parsed = Number(value);
@@ -367,9 +367,9 @@
 
                 if (discountValue) discountValue.value = discount;
 
-                subtotalLabel.textContent = money.format(subtotal) + ' EUR';
-                discountLabel.textContent = '-' + money.format(discount) + ' EUR';
-                totalLabel.textContent = money.format(total) + ' EUR';
+                subtotalLabel.textContent = money(subtotal) + ' EUR';
+                discountLabel.textContent = '-' + money(discount) + ' EUR';
+                totalLabel.textContent = money(total) + ' EUR';
             }
 
             function benefitRow() {

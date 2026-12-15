@@ -11,4 +11,7 @@
             <p style="margin:24px 0;"><a class="sefar-email-action" href="{{ route('quotes.public.show',$sent->token) }}" style="display:inline-block;padding:14px 24px;background:#093143;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold;">Ver mi presupuesto</a></p>
         @endif
     @endif
+    @if($communication->quote && $communication->kind==='balance_reminder' && $communication->quote->latestSentDelivery)
+        <p style="margin:24px 0;"><a class="sefar-email-action" href="{{ route('quotes.public.pay',$communication->quote->latestSentDelivery->token) }}" style="display:inline-block;padding:14px 24px;background:#093143;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold;">Consultar y pagar mi saldo</a></p>
+    @endif
 @endcomponent

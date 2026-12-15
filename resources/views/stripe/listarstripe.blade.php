@@ -31,7 +31,7 @@
 		                        	}
 		                        ?>
 		                    	<div id="total" style="font-size: 24px;">
-									<small>Total recaudado en el mes de {{ $meses[ intval(date('m'))-1 ] }}: {{ format_money($total) }}€</small>
+									<small>Total recaudado en el mes de {{ $meses[ intval(date('m'))-1 ] }}: {{ format_money($total, 2, ',', '.') }}€</small>
 								</div>
 								<div style="font-size: 24px;">
 									<small>Saldo disponible en Stripe: {{ ($balance["available"][0]["amount"]/100) }}$</small>
@@ -132,7 +132,7 @@
 								{{ $charge["customer"] }}
 							</td>
 							<td style="vertical-align: center;">
-								{{ format_money($charge['amount'] / 100) }}€
+								{{ format_money($charge['amount'] / 100, 2, ',', '.') }}€
 							</td>
 							<td style="vertical-align: center;">
 								<p style="display: inline-flex;"><img src="https://flagdownload.com/wp-content/uploads/Flag_of_Spain_Flat_Round.png" style="width:18px; height:18px;">{{ date('d/m/Y H:i:s', $charge["created"] + 2 * 60 * 60) }}</p><br>

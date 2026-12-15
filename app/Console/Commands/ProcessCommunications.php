@@ -23,7 +23,7 @@ class ProcessCommunications extends Command
         CommunicationMessage::where('status','processing')->where('leased_until','<',now())->update(['status'=>'uncertain','error_code'=>'process_interrupted']);
         CrmQuoteAutomationTask::where(fn ($q)=>$q->where('status','pending')->orWhere(fn ($p)=>$p->where('status','processing')->where('leased_until','<',now())))
             ->orderBy('id')->limit($limit)->get()->each(fn ($task)=>app(\App\Services\CrmQuoteAutomationService::class)->process($task->id));
-        CommunicationMessage::where('direction','out')->where('status','pending')->orderBy('id')->limit($limit)->get()
+        CommunicationMessage::where('direction','out')->where('status','pending')->where('kind','!=','balance_reminder')->orderBy('id')->limit($limit)->get()
             ->each(fn ($message)=>app(\App\Services\CommunicationService::class)->send($message));
         $this->info('Comunicaciones pendientes procesadas.'); return self::SUCCESS;
     }

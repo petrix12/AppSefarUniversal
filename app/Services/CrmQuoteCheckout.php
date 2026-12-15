@@ -244,6 +244,7 @@ class CrmQuoteCheckout
                 'compra_id'=>$purchase->id,'factura_id'=>$invoice->id,'active_quote_id'=>null,'lease'=>null,'leased_until'=>null]);
             $quote->update(['status'=>$summary['balance_cents']===0?'paid':'partially_paid']);
             app(CrmQuoteDeliveryService::class)->stop($quote->profile,$summary['balance_cents']===0?'paid':'partial_payment');
+            app(CrmQuoteBalanceFollowups::class)->paymentRecorded($quote);
             DB::afterCommit(function () use ($row): void {
                 try { \App\Jobs\SendCrmQuoteReceipt::dispatch($row->id); } catch (\Throwable) {}
             });

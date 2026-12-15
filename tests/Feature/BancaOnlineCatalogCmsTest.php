@@ -50,6 +50,19 @@ class BancaOnlineCatalogCmsTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_payment_confirmation_hides_only_zero_cents(): void
+    {
+        $purchase=(object) ['metadata'=>['components'=>[['name'=>'Servicio','price'=>8311]], 'payment_plan'=>[
+            'mode'=>'installments', 'contract_total'=>8311, 'amount_due_now'=>2493.30,
+            'installments_count'=>2, 'installment_amount'=>2908.85,
+        ]]];
+        $html=view('banca-online.thank-you',['compras'=>collect([$purchase]),'total'=>2493.30])->render();
+        $this->assertStringContainsString('8.311 EUR',$html);
+        $this->assertStringContainsString('2.493,30 EUR',$html);
+        $this->assertStringContainsString('2.908,85 EUR',$html);
+        $this->assertStringNotContainsString('8.311,00 EUR',$html);
+    }
+
     public function test_selected_components_override_seeded_features_and_fixed_prices(): void
     {
         config()->set('banca_online.category', 'banca_online_2026');

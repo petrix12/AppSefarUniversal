@@ -346,12 +346,12 @@
                                 @foreach ($facturas as $servicio => $monto)
                                     <tr>
                                         <td>{{ $servicio }}</td>
-                                        <td>{{ format_money($monto) }}€</td>
+                                        <td>{{ format_money($monto, 2, ',', '.') }}€</td>
                                     </tr>
                                 @endforeach
                                 <tr class="theadreport">
                                     <td><strong>Total General:</strong></td>
-                                    <td><strong>{{ format_money($totalMonto) }}€</strong></td>
+                                    <td><strong>{{ format_money($totalMonto, 2, ',', '.') }}€</strong></td>
                                 </tr>
                             </tbody>
                         </table>
@@ -381,13 +381,13 @@
                                 @if(isset($servicio) && $servicio != "")
                                 <tr>
                                     <td>{{ $servicio }}</td>
-                                    <td>{{ format_money($monto) }}€</td>
+                                    <td>{{ format_money($monto, 2, ',', '.') }}€</td>
                                 </tr>
                                 @endif
                             @endforeach
                             <tr class="theadreport">
                                 <td><strong>Total General:</strong></td>
-                                <td><strong>{{ format_money($totalMonto) }}€</strong></td>
+                                <td><strong>{{ format_money($totalMonto, 2, ',', '.') }}€</strong></td>
                             </tr>
                         </tbody>
                     </table>

@@ -1813,7 +1813,7 @@
                             @foreach($portalPendingPurchases as $compra)
                                 <tr>
                                     <td>{{ $compra->descripcion }}</td>
-                                    <td>{{ format_money($compra->monto) }} €</td>
+                                    <td>{{ format_money($compra->monto, 2) }} €</td>
                                     @if($cosViewRoleId == 5)
                                     <td>
                                         @php

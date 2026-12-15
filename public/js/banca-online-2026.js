@@ -11,10 +11,12 @@
   }
 
   function money(value) {
+    const amount = Math.round(Number(value || 0) * 100) / 100;
     return new Intl.NumberFormat('es-ES', {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(Number(value || 0));
+      minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+      maximumFractionDigits: 2,
+      useGrouping: 'always',
+    }).format(amount);
   }
 
   function escapeHtml(value) {
