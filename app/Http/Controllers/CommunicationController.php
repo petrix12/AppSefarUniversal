@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 use App\Models\{CommunicationThread,CommunicationMessage,CommunicationMailAccount,User,Lead,CrmQuote};
-use App\Services\{CommunicationAccess,CommunicationService};
+use App\Services\{CommunicationAccess,CommunicationService,CommunicationAiDraft};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -69,9 +69,28 @@ class CommunicationController extends Controller
         $messages=$selected?$selected->messages()->with('quote:id,quote_number','senderAccount:id,email,display_name','mailLog')->latest('id')->paginate(50,['*'],'messages_page')->withQueryString():null;
         $channels=($client || $lead)?$this->access->scope(CommunicationThread::query(),$request->user())
             ->when($client,fn ($t)=>$t->where('client_id',$client->id),fn ($t)=>$t->where('lead_id',$lead?->id))->latest('last_message_at')->get()->groupBy('channel'):collect();
-        return response()->view('communications.index',compact('threads','selected','messages','client','lead','channels','folder','channelAccounts')+[
+        $hasUnsubscribe=$selected ? $selected->messages()->where('direction','in')->where('status','!=','deleted')->where('classification','unsubscribe')->exists() : false;
+        return response()->view('communications.index',compact('threads','selected','messages','client','lead','channels','folder','channelAccounts','hasUnsubscribe')+[
             'mailAccount'=>CommunicationMailAccount::where('user_id',$request->user()->id)->first(),'requestId'=>(string)Str::uuid(),'isAdministrator'=>$this->access->administrator($request->user()),
         ])->header('Cache-Control','private, no-store');
+    }
+    public function draftAi(Request $request, CommunicationThread $thread, CommunicationAiDraft $draft)
+    {
+        $this->access->thread($request->user(),$thread);
+        abort_unless($thread->channel==='email' && blank($thread->external_source),422,'Esta conversación se responde desde su canal de origen.');
+        $data=$request->validate(['message_id'=>'required|integer|min:1','instructions'=>'nullable|string|max:1000']);
+        try {
+            $result=$draft->generate($thread,(int)$data['message_id'],$data['instructions']??null);
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            \Log::warning('No se pudo generar un borrador de comunicación.',[
+                'thread_id'=>$thread->id,'message_id'=>(int)$data['message_id'],'error_type'=>get_class($exception),
+            ]);
+            return response()->json(['message'=>'No se pudo generar el borrador. Revisa la configuración de IA o inténtalo de nuevo.'],503)
+                ->header('Cache-Control','private, no-store');
+        }
+        return response()->json($result)->header('Cache-Control','private, no-store');
     }
     public function send(Request $request)
     {

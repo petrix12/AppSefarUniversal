@@ -85,6 +85,14 @@ El mismo evento se registra una sola vez y un reintento con contenido diferente 
 
 Este receptor registra historial: no envía mensajes, no llama a modelos ni activa automatizaciones de seguimiento sobre conversaciones importadas. La bandeja identifica el origen y deja esos hilos en consulta; la respuesta se realiza en la plataforma externa hasta implementar y validar su adaptador de salida. El proveedor mencionado en el audio se identificó posteriormente como Respondly. El usuario descartó contratarlo y pidió manejar varias cuentas en la App; esta entrada permanece genérica y no constituye una conexión con Respondly.
 
+## Respuesta manual con IA
+
+En una conversación de correo, pulsa **Responder** en la respuesta del representado y después **Redactar con IA**. Si entras filtrando por un presupuesto, el botón selecciona la respuesta más reciente visible de ese presupuesto cuando todavía no has elegido otra. Puedes indicar opcionalmente qué quieres comunicar. El borrador aparece para revisión: **Usar y editar borrador** lo copia al campo del mensaje y el correo solo se envía al pulsar **Enviar mensaje**.
+
+La IA recibe mediante OpenRouter la versión del presupuesto que se envió, sus importes y condiciones, y hasta doce mensajes recientes de la conversación relacionados con ese presupuesto o sin presupuesto asociado. No recibe avisos internos ni mensajes pendientes de envío. Las respuestas correspondientes a otros presupuestos se excluyen. Si la versión fue sustituida, el editor lo advierte y no presenta el saldo actual como si correspondiera a la versión antigua. Si en la conversación consta una solicitud de no recibir correos, el editor muestra el aviso para que el equipo revise la preferencia antes de enviar.
+
+La generación requiere permiso para acceder a la conversación y a su contacto. Si no se encuentra la versión enviada, el mensaje no tiene texto disponible o la IA falla, se informa del motivo y se conserva cualquier texto escrito. Pulsar el botón no envía ningún correo ni activa una contestación automática.
+
 ## Seguimiento y respuestas con IA
 
 - Enviar un presupuesto inicial crea un aviso al vendedor asignado. El aviso informa de la aceptación del proveedor; no afirma que el representado lo haya leído.

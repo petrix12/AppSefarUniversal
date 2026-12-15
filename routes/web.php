@@ -101,6 +101,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         Route::get('/', [\App\Http\Controllers\CommunicationController::class,'inbox'])->name('index');
         Route::get('/contactos', [\App\Http\Controllers\CommunicationController::class,'contacts'])->name('contacts');
         Route::post('/enviar', [\App\Http\Controllers\CommunicationController::class,'send'])->middleware('throttle:20,1')->name('send');
+        Route::post('/conversaciones/{thread}/borrador-ia', [\App\Http\Controllers\CommunicationController::class,'draftAi'])->whereNumber('thread')->middleware('throttle:10,1')->name('draft-ai');
         Route::post('/mensajes/{message}/atendido', [\App\Http\Controllers\CommunicationController::class,'handled'])->whereNumber('message')->name('handled');
         Route::post('/conversaciones/{thread}/vincular', [\App\Http\Controllers\CommunicationController::class,'associate'])->whereNumber('thread')->name('associate');
         Route::get('/configuracion', [\App\Http\Controllers\CommunicationSettingsController::class,'settings'])->name('settings');
