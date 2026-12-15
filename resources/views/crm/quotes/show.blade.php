@@ -63,7 +63,7 @@
         @if($profile?->responded_at)<hr><p class="mb-1"><strong>Respuesta recibida</strong> · {{ $profile->responded_at->format('d/m/Y H:i') }}</p><p class="mb-0" style="white-space:pre-line">{{ $profile->response_message }}</p>@endif
     </div></div></div>
 </div>
-@if($sentCurrent && in_array($quote->status,['sent','accepted','partially_paid'],true) && $progress['balance_cents']>0)
+@if($sentCurrent && in_array($quote->status,['sent','accepted','partially_paid','expired'],true) && $progress['balance_cents']>0)
 <div class="card card-outline card-primary"><div class="card-header"><h3 class="card-title">Registrar abono recibido por otro medio</h3></div><div class="card-body">
     <p>Registre únicamente pagos ya verificados que no se hayan registrado antes en la app. El importe se descontará del saldo de este presupuesto. El comprobante quedará disponible para descargar.</p>
     @if($quote->activePaymentOrder)<div class="alert alert-warning">Hay un pago en curso o por comprobar. Resuélvalo antes de registrar un abono externo.</div>

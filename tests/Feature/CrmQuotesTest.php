@@ -1216,6 +1216,26 @@ class CrmQuotesTest extends TestCase
         $this->actingAs($quote->client)->get(route('quotes.client.show',$quote))->assertOk()->assertSee('Pago confirmado');
     }
 
+    public function test_a_payment_received_during_quote_validity_can_be_registered_after_expiry(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-28T15:00:00Z'));
+        $quote=$this->quote(); $quote->update(['valid_until'=>'2026-11-30']); $this->send($quote);
+        Carbon::setTestNow(Carbon::parse('2026-12-01T15:00:00Z'));
+        $input=['amount'=>'500.00','method'=>'transfer','reference'=>'ON-TIME','paid_on'=>'2026-11-30','confirmed'=>'1'];
+        $this->actingAs($this->admin())->post(route('crm.quotes.external-payment',$quote),$input)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('partially_paid',$quote->fresh()->status); $this->assertSame(170500,$quote->fresh()->balanceCents());
+    }
+
+    public function test_a_first_external_payment_received_after_quote_expiry_requires_review(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-28T15:00:00Z'));
+        $quote=$this->quote(); $quote->update(['valid_until'=>'2026-11-30']); $this->send($quote);
+        Carbon::setTestNow(Carbon::parse('2026-12-01T15:00:00Z'));
+        $input=['amount'=>'500.00','method'=>'transfer','reference'=>'AFTER-EXPIRY','paid_on'=>'2026-12-01','confirmed'=>'1'];
+        $this->actingAs($this->admin())->post(route('crm.quotes.external-payment',$quote),$input)->assertSessionHasErrors('payment');
+        $this->assertSame(0,$quote->fresh()->paidCents());
+    }
+
     public function test_balance_reminders_are_sent_every_thirty_days_and_stop_when_the_balance_is_paid(): void
     {
         $quote=$this->quote(); $this->send($quote); $this->abono($quote,'1102.50');

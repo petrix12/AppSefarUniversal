@@ -36,9 +36,10 @@ class CrmQuoteExternalPayment
                 if (Factura::whereRaw('LOWER(TRIM(idcharge)) = ?', [mb_strtolower($reference)])->exists()) {
                     throw ValidationException::withMessages(['reference' => 'Esta referencia ya figura en otro comprobante de la app. Solicite su conciliación antes de registrarla de nuevo.']);
                 }
-                if (!in_array($quote->status, ['sent', 'accepted', 'partially_paid'], true)
-                    || (!$quote->paidCents() && $quote->isExpired())) {
-                    throw ValidationException::withMessages(['payment' => 'El presupuesto debe estar enviado y vigente antes de registrar el primer abono.']);
+                $paidBeforeExpiry = !$quote->valid_until || $data['paid_on'] <= $quote->valid_until->toDateString();
+                if (!in_array($quote->status, ['sent', 'accepted', 'partially_paid', 'expired'], true)
+                    || (!$quote->paidCents() && (!$paidBeforeExpiry || ($quote->status === 'expired' && !$quote->valid_until)))) {
+                    throw ValidationException::withMessages(['payment' => 'El primer abono debe haberse recibido durante la vigencia del presupuesto. Revise los pagos posteriores con el equipo.']);
                 }
                 $delivery = $quote->latestSentDelivery;
                 if (!$quote->profile || !$delivery || (int) $delivery->revision !== (int) $quote->profile->revision || !$quote->servicio_id) {
