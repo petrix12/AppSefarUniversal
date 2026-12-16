@@ -1,10 +1,10 @@
 @extends('adminlte::page')
 @section('title', 'Organizar menú')
 @section('content_header')
-<h1>Organizar menú</h1><p class="text-muted mb-0">Ajusta nombres, ubicación y visibilidad por roles internos. Las rutas y sus permisos se conservan.</p>
+<h1>Organizar menú</h1><p class="text-muted mb-0">Ajusta nombres, ubicación y visibilidad por roles internos. Las rutas y sus permisos se conservan.{{ $superadmin ? ' Solo el superadministrador puede ocultar elementos del menú.' : '' }}</p>
 @stop
 @section('content')
-<div id="navigation-editor" data-save="{{ route('admin.navigation.update') }}" data-revision="{{ $revision }}">
+<div id="navigation-editor" data-save="{{ route('admin.navigation.update') }}" data-revision="{{ $revision }}" data-can-hide="{{ $superadmin ? 'true' : 'false' }}">
     <div class="navigation-toolbar"><div><strong>Menú de la empresa</strong><span class="text-muted d-block small">Arrastra un elemento o usa las flechas y el selector de categoría.</span></div><button id="navigation-save" class="btn btn-primary" type="button">Guardar organización</button></div>
     <p id="navigation-message" role="status" aria-live="polite"></p>
     <div class="navigation-layout"><section class="navigation-arrange" aria-label="Editor del menú"><label for="navigation-search">Buscar botón</label><input type="search" id="navigation-search" class="form-control mb-3" placeholder="Por nombre o destino"><div id="navigation-tree"></div></section><aside class="navigation-preview"><h2>Vista previa del orden</h2><p>Elegir roles limita qué se muestra. El acceso sigue sujeto a los permisos de cada persona y a la visibilidad de la categoría.</p><div id="navigation-preview"></div><small class="d-block mt-4">Las pantallas nuevas se incorporan a «Sin catalogar». Las acciones, callbacks y rutas que necesitan un registro no se convierten en botones.</small></aside></div>

@@ -13,22 +13,32 @@ class AdminNavigationController extends Controller
     {
         abort_unless($layout->ready(), 503, 'Ejecuta las migraciones de configuración antes de organizar el menú.');
         $stored = $layout->stored();
-        $nodes = array_values(array_map(fn ($node) => array_intersect_key($node, array_flip(['id', 'text', 'parent', 'position', 'group', 'destination', 'roles'])), $layout->effective($stored)));
-        return view('admin.navigation.index', ['nodes' => $nodes, 'roles' => Role::where('guard_name', 'web')->where('name', '!=', 'Cliente')->orderBy('name')->get(['id', 'name']), 'revision' => $stored['revision'] ?? 0]);
+        $superadmin = request()->user()->isSuperadmin();
+        $fields = ['id', 'text', 'parent', 'position', 'group', 'destination', 'roles', 'hidden'];
+        $nodes = array_values(array_map(fn ($node) => array_intersect_key($node, array_flip($fields)), $layout->effective($stored)));
+        return view('admin.navigation.index', ['nodes' => $nodes, 'roles' => Role::where('guard_name', 'web')->where('name', '!=', 'Cliente')->orderBy('name')->get(['id', 'name']), 'revision' => $stored['revision'] ?? 0, 'superadmin' => $superadmin]);
     }
 
     public function update(Request $request, NavigationLayout $layout)
     {
+        $superadmin = $request->user()->isSuperadmin();
+        $submittedItems = $request->input('items');
+        if (! $superadmin && is_array($submittedItems)) {
+            foreach ($submittedItems as $item) {
+                abort_if(is_array($item) && array_key_exists('hidden', $item), 403, 'Solo un superadministrador puede ocultar elementos del menú.');
+            }
+        }
         $data = $request->validate([
             'revision' => ['required', 'integer', 'min:0'],
             'items' => ['required', 'array', 'min:1', 'max:2000'],
-            'items.*' => ['required', 'array:id,text,parent,position,roles'],
+            'items.*' => ['required', 'array:'.($superadmin ? 'id,text,parent,position,roles,hidden' : 'id,text,parent,position,roles')],
             'items.*.id' => ['required', 'string', 'max:100'],
             'items.*.text' => ['required', 'string', 'max:90', 'not_regex:/[<>\x00-\x1F]/u'],
             'items.*.parent' => ['present', 'nullable', 'string', 'max:100'],
             'items.*.position' => ['required', 'integer', 'min:0', 'max:10000'],
             'items.*.roles' => ['sometimes', 'nullable', 'array', 'max:500'],
             'items.*.roles.*' => ['integer', Rule::exists('roles', 'id')->where('guard_name', 'web')->whereNot('name', 'Cliente')],
+            'items.*.hidden' => [$superadmin ? 'sometimes' : 'prohibited', 'boolean'],
         ]);
         $layout->save($data['items'], (int) $data['revision'], $request->user());
         return response()->json(['message' => 'Menú actualizado.', 'revision' => (int) $data['revision'] + 1]);

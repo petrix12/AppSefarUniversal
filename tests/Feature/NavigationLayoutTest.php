@@ -17,7 +17,7 @@ class NavigationLayoutTest extends TestCase
         config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array','session.driver'=>'array']);
         DB::purge('sqlite'); Http::preventStrayRequests(); Mail::fake();
         Schema::create('users', function (Blueprint $t): void {
-            $t->id(); $t->string('name'); $t->string('email'); $t->string('password')->nullable(); $t->timestamps();
+            $t->id(); $t->string('name'); $t->string('email'); $t->string('password')->nullable(); $t->boolean('is_superadmin')->default(false); $t->timestamps();
         });
         require_once database_path('migrations/2021_03_08_173429_create_permission_tables.php');
         (new \CreatePermissionTables)->up();
@@ -36,14 +36,15 @@ class NavigationLayoutTest extends TestCase
         ]]);
     }
 
-    private function actor(string $role='Administrador',array $abilities=[]): User
+    private function actor(string $role='Administrador',array $abilities=[],bool $superadmin=false): User
     {
         $id=DB::table('users')->insertGetId(['name'=>$role,'email'=>uniqid().'@example.test']);
-        $user=User::findOrFail($id);$user->assignRole($role);$user->givePermissionTo($abilities);return $user;
+        $user=User::findOrFail($id);$user->forceFill(['is_superadmin'=>$superadmin])->save();$user->assignRole($role);$user->givePermissionTo($abilities);return $user;
     }
-    private function payload(NavigationLayout $layout): array
+    private function payload(NavigationLayout $layout,bool $includeHidden=false): array
     {
-        return array_values(array_map(fn ($node)=>array_intersect_key($node,array_flip(['id','text','parent','position','roles'])),$layout->effective()));
+        $fields=['id','text','parent','position','roles'];if($includeHidden)$fields[]='hidden';
+        return array_values(array_map(fn ($node)=>array_intersect_key($node,array_flip($fields)),$layout->effective()));
     }
     private function destinations(array $menu): array
     {
@@ -135,6 +136,32 @@ class NavigationLayoutTest extends TestCase
         $destinations=array_column($nodes,'destination');
         foreach(['new-action.index','new-oauth.callback','new-record.show'] as $name)$this->assertNotContains($name,$destinations);
         $this->assertNotContains('new-screen.index',$this->destinations(app(NavigationLayout::class)->menu($this->actor('Empleado'))));
+    }
+
+    public function test_only_superadmin_can_hide_menu_and_hidden_parent_cannot_be_bypassed_by_moving_child(): void
+    {
+        $layout=app(NavigationLayout::class);
+        $items=$this->payload($layout,true);
+        foreach($items as &$item)if($item['id']==='group:open')$item['hidden']=true;unset($item);
+        $this->actingAs($this->actor('Administrador',[],true))->putJson(route('admin.navigation.update'),['revision'=>0,'items'=>$items])->assertOk();
+        $this->assertNotContains('admin.navigation.index',$this->destinations($layout->menu($this->actor())));
+
+        $items=$this->payload($layout);
+        foreach($items as &$item)if($item['text']==='Menu editor')$item['text']='Updated while hidden';unset($item);
+        $this->actingAs($this->actor())->putJson(route('admin.navigation.update'),['revision'=>1,'items'=>$items])->assertOk();
+        $this->assertTrue($layout->effective()['group:open']['hidden']);
+
+        $items=$this->payload($layout);
+        foreach($items as &$item)if($item['text']==='Updated while hidden')$item['parent']=null;unset($item);
+        $this->actingAs($this->actor())->putJson(route('admin.navigation.update'),['revision'=>2,'items'=>$items])->assertForbidden();
+        $items=$this->payload($layout);
+        foreach($items as &$item)if($item['id']==='group:open')$item['hidden']=false;unset($item);
+        $this->actingAs($this->actor('Administrador',[],true))->putJson(route('admin.navigation.update'),['revision'=>2,'items'=>$items])->assertOk();
+        $this->assertContains('admin.navigation.index',$this->destinations($layout->menu($this->actor())));
+
+        $items=$this->payload($layout);
+        $items[0]['hidden']=true;
+        $this->actingAs($this->actor())->putJson(route('admin.navigation.update'),['revision'=>3,'items'=>$items])->assertForbidden();
     }
 }
 class AdminNavigationFixtureController { public function index() {} public function show() {} }

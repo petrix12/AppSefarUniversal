@@ -14,6 +14,8 @@ Renombrar un botón no modifica el nombre técnico de su ruta. Una pantalla elim
 
 ## Visibilidad por roles
 
+El superadministrador dispone además de **Ocultar elemento**. Ocultar una categoría retira también sus descendientes del menú. El elemento permanece en el organizador para poder volver a mostrarlo; no se elimina su ruta. Los administradores normales conservan la edición de nombres, orden y roles, pero no pueden cambiar esta ocultación, omitir un elemento oculto al guardar ni hacerlo visible moviéndolo fuera de una categoría oculta. La preferencia se guarda en `settings`; no requiere una migración nueva.
+
 Cada categoría y botón permite elegir **Todos los roles con permiso** (comportamiento inicial) o una lista de roles internos. Una lista vacía oculta ese elemento para todos los roles. Si una persona tiene varios roles, basta con que uno esté seleccionado. También debe cumplir la visibilidad de la categoría donde se encuentra el botón.
 
 La selección solo limita la presentación del menú; no concede ni elimina permisos de las rutas. Los controles originales del botón y de sus categorías de origen siguen vigentes. El portal Cliente mantiene su menú independiente. Para recuperar el editor si ocultaste su botón, un administrador autorizado puede abrir `/admin/navigation` directamente.

@@ -13,6 +13,7 @@
     const search = document.getElementById("navigation-search");
     const status = document.getElementById("navigation-message");
     const save = document.getElementById("navigation-save");
+    const canHide = root.dataset.canHide === "true";
     let dragged = null,
         dirty = false,
         saving = false;
@@ -36,6 +37,16 @@
             if (seen.has(parent)) return true;
             seen.add(parent);
             parent = nodes.find((n) => n.id === parent)?.parent;
+        }
+        return false;
+    }
+    function effectivelyHidden(node) {
+        let current = node;
+        const seen = new Set();
+        while (current && !seen.has(current.id)) {
+            if (current.hidden) return true;
+            seen.add(current.id);
+            current = nodes.find((n) => n.id === current.parent);
         }
         return false;
     }
@@ -113,7 +124,11 @@
                     input,
                     element(
                         "small",
-                        node.group ? "Categoría" : node.destination,
+                        (node.group ? "Categoría" : node.destination) +
+                            (effectivelyHidden(node)
+                                ? " · Oculto" +
+                                  (node.hidden ? "" : " por categoría")
+                                : ""),
                     ),
                 );
                 row.append(label);
@@ -189,6 +204,23 @@
                     updateVisibilitySummary();
                     changed();
                 };
+                if (canHide) {
+                    const hideLabel = element("label", undefined, "small d-block"),
+                        hideInput = element("input");
+                    hideInput.type = "checkbox";
+                    hideInput.checked = Boolean(node.hidden);
+                    hideInput.setAttribute("aria-label", "Ocultar " + node.text);
+                    hideLabel.append(
+                        hideInput,
+                        document.createTextNode(" Ocultar elemento y sus descendientes"),
+                    );
+                    hideInput.onchange = () => {
+                        node.hidden = hideInput.checked;
+                        changed();
+                        draw();
+                    };
+                    visibility.append(hideLabel);
+                }
                 row.append(visibility);
                 const select = element(
                     "select",
@@ -274,7 +306,7 @@
         const build = (parent = null, trail = new Set()) => {
             const ul = element("ul");
             children(parent).forEach((node) => {
-                if (trail.has(node.id)) return;
+                if (trail.has(node.id) || node.hidden) return;
                 const li = element("li"),
                     text = element(
                         "span",
@@ -304,15 +336,15 @@
         saving = true;
         save.disabled = true;
         status.textContent = "Guardando…";
-        const snapshot = JSON.stringify(
-            nodes.map(({ id, text, parent, position, roles }) => ({
+        const serialize = () => nodes.map(({ id, text, parent, position, roles, hidden }) => ({
                 id,
                 text,
                 parent,
                 position,
                 roles,
-            })),
-        );
+                ...(canHide ? { hidden: Boolean(hidden) } : {}),
+            }));
+        const snapshot = JSON.stringify(serialize());
         try {
             const response = await fetch(root.dataset.save, {
                 method: "PUT",
@@ -338,16 +370,7 @@
                         "No se pudo guardar.",
                 );
             root.dataset.revision = result.revision;
-            dirty =
-                JSON.stringify(
-                    nodes.map(({ id, text, parent, position, roles }) => ({
-                        id,
-                        text,
-                        parent,
-                        position,
-                        roles,
-                    })),
-                ) !== snapshot;
+            dirty = JSON.stringify(serialize()) !== snapshot;
             status.textContent = dirty
                 ? "Se guardó la organización anterior. Tienes cambios nuevos sin guardar."
                 : "Menú guardado. Se aplicará al abrir la siguiente pantalla.";
