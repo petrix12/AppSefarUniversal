@@ -1065,7 +1065,8 @@ class CrmQuotesTest extends TestCase
 
     public function test_twenty_percent_abonos_have_separate_receipts_and_finish_only_at_the_full_total(): void
     {
-        $quote=$this->quote(); $quote->update(['subtotal'=>6000,'total'=>6000]); $this->send($quote);
+        $nationality=Servicio::create(['nombre'=>'Nacionalidad Española','id_hubspot'=>'nationality','precio'=>6000]);
+        $quote=$this->quote(); $quote->update(['servicio_id'=>$nationality->id,'subtotal'=>6000,'total'=>6000]); $this->send($quote);
         for($number=1;$number<=5;$number++) {
             $order=$this->abono($quote,'1200.00');
             $this->assertSame($number,$order->payment_summary['number']);
@@ -1087,6 +1088,8 @@ class CrmQuotesTest extends TestCase
     {
         $checkout=app(CrmQuoteCheckout::class);
         $quote=$this->quote();
+        $other=Servicio::create(['nombre'=>'Otro servicio','id_hubspot'=>'other-service','precio'=>2000]);
+        $quote->update(['servicio_id'=>$other->id]);
 
         $quote->update(['total'=>1999.99]);
         $progress=$checkout->progress($quote->fresh());
@@ -1104,6 +1107,41 @@ class CrmQuotesTest extends TestCase
             $this->assertTrue($progress['installment_allowed']);
             $this->assertSame($minimum,$progress['minimum_cents']);
         }
+    }
+
+    public function test_service_deposits_match_email_checkout_and_server_validation(): void
+    {
+        $person=$this->person();
+        foreach ([
+            ['Auditoría de Nacionalidad Portuguesa',8000,100,800000],
+            ['Estrategia Administrativa',2205,50,110250],
+            ['Estrategia Judicial',8000,50,400000],
+            ['Nacionalidades',1500,20,30000],
+        ] as [$name,$total,$percent,$minimum]) {
+            $service=Servicio::create(['nombre'=>$name,'id_hubspot'=>Str::slug($name),'precio'=>$total]);
+            $quote=$this->quote($person); $quote->update(['servicio_id'=>$service->id,'subtotal'=>$total,'total'=>$total]);
+            // Editable copy must not decide the financial rule.
+            $content=$quote->profile->content; $content['service_name']='Propuesta personalizada';
+            $quote->profile->update(['content'=>$content]);
+            $delivery=$this->send($quote->fresh());
+            $progress=app(CrmQuoteCheckout::class)->progress($quote->fresh());
+            $this->assertSame($percent,$progress['initial_percent']);
+            $this->assertSame($minimum,$progress['minimum_cents']);
+            $message=app(\Illuminate\Mail\MailManager::class)->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+            foreach ([$message->getHtmlBody(),$message->getTextBody()] as $body) {
+                $this->assertStringContainsString($percent.' %',$body);
+                $this->assertStringContainsString(number_format($minimum/100,2,',','.').' EUR',$body);
+                if($total===2205)$this->assertStringNotContainsString('441,00 EUR',$body);
+            }
+            $this->get(route('quotes.public.pay',$delivery->token))->assertOk()->assertSee($percent.' %');
+            $this->postJson(route('quotes.public.intent',$delivery->token),['payment_option'=>'installment',
+                'installment_amount'=>\App\Support\QuoteMoney::decimal($minimum-1),'payment_key'=>(string)Str::uuid()])->assertUnprocessable();
+            $this->postJson(route('quotes.public.intent',$delivery->token),[
+                'payment_option'=>$percent===100?'full':'installment',
+                'installment_amount'=>\App\Support\QuoteMoney::decimal($minimum),'payment_key'=>(string)Str::uuid(),
+            ])->assertOk()->assertJsonPath('amount',\App\Support\QuoteMoney::decimal($minimum));
+        }
+        $this->assertSame(110251,app(\App\Services\CrmQuotePaymentPolicy::class)->terms('2205.01','Estrategia Judicial')['minimum_cents']);
     }
 
     public function test_new_quotes_are_eur_only_and_legacy_quotes_keep_their_recorded_currency(): void

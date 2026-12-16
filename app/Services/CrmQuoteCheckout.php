@@ -60,12 +60,12 @@ class CrmQuoteCheckout
         $paid=$quote->paidCents();
         $balance=max(0,$total-$paid);
         // Quote currencies are preserved as entered; no implicit FX conversion is applied.
-        $installmentAllowed=$total>=200000;
-        $minimum=$total<200000 ? $total : ($total<600000 ? intdiv($total+1,2) : intdiv($total+4,5));
+        $terms=app(CrmQuotePaymentPolicy::class)->forQuote($quote);
+        $minimum=$terms['minimum_cents'];
         // After a prior payment, the final residual may be smaller than the required deposit.
         $minimum=min($balance,max(100,$minimum));
         return ['total_cents'=>$total,'paid_cents'=>$paid,'balance_cents'=>$balance,'minimum_cents'=>$minimum,
-            'installment_allowed'=>$installmentAllowed];
+            'installment_allowed'=>$terms['installment_allowed'],'initial_percent'=>$terms['initial_percent']];
     }
 
     public function assertPayable(CrmQuote $quote): void
@@ -84,7 +84,7 @@ class CrmQuoteCheckout
         $p=$this->progress($quote);
         if (($selection['payment_option']??'full')==='full') return $p['balance_cents'];
         if (!$p['installment_allowed']) {
-            throw ValidationException::withMessages(['payment'=>'Los presupuestos menores de 2.000 deben pagarse en un solo pago.']);
+            throw ValidationException::withMessages(['payment'=>'Este presupuesto requiere pago completo (100 %).']);
         }
         if (($selection['payment_option']??null)!=='installment' || !Str::isUuid($selection['payment_key']??'')) {
             throw ValidationException::withMessages(['payment'=>'La solicitud de abono necesita una referencia válida.']);

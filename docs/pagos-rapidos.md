@@ -2,11 +2,15 @@
 
 ## Reglas de presupuestos
 
-- Menos de 2.000: pago completo; no se ofrece abono ni descuento.
-- Desde 2.000 hasta 5.999,99: inicial mínima del 50 %.
-- Desde 6.000: inicial mínima del 20 %.
+La regla por servicio tiene prioridad sobre los tramos por importe:
 
-Los topes se aplican en euros, según la moneda operativa indicada. No se introduce conversión de divisas ni se alteran registros históricos. Una vez realizados pagos, el mínimo nunca supera el saldo pendiente. Un presupuesto de 500 no admite una inicial de 100. Los cobros históricos no se modifican. Un intento sin cobrar que quede por debajo del nuevo mínimo debe cancelarse mediante «Cambiar importe» antes de preparar un nuevo pago. La confirmación de un cobro ya realizado se conserva para no perder dinero efectivamente recibido.
+- Auditoría: pago completo (100 %).
+- Estrategia administrativa y Estrategia judicial: inicial mínima del 50 %.
+- Nacionalidades: inicial mínima del 20 %.
+
+La misma política calcula el mínimo del correo HTML, el correo de texto y el checkout, y el servidor valida el importe. Se usa el nombre del catálogo, separado del texto comercial editable; los snapshots anteriores consultan su servicio por ID. Recurso de Alzada corresponde a Estrategia administrativa. Las familias no identificadas conservan la regla anterior: pago completo bajo 2.000 EUR, 50 % entre 2.000 y 5.999,99 EUR, 20 % desde 6.000 EUR.
+
+Todos los importes operativos son EUR, sin conversión de divisas. El cálculo redondea hacia arriba al céntimo y el último pago nunca supera el saldo pendiente. No se modifican los cobros históricos. Un intento sin cobrar que quede por debajo del mínimo vigente debe cancelarse mediante «Cambiar importe» antes de preparar uno nuevo; la confirmación de un cobro ya realizado se conserva.
 
 El flujo existente no tiene una opción automática de descuentos por pagar completo; no se añade ningún descuento.
 

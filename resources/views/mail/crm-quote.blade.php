@@ -2,7 +2,8 @@
     $heroSrc = isset($message) ? $message->embed($hero['path']) : 'data:'.mime_content_type($hero['path']).';base64,'.base64_encode(file_get_contents($hero['path']));
     $logoSrc = isset($message) ? $message->embed($logoPath) : 'data:image/png;base64,'.base64_encode(file_get_contents($logoPath));
     $totalLabel = number_format((float)$snapshot['total'], 2, ',', '.').' '.$snapshot['currency'];
-    $minimumCents = min(\App\Support\QuoteMoney::cents($snapshot['total']), max(100, (int)ceil(\App\Support\QuoteMoney::cents($snapshot['total']) / 5)));
+    $paymentTerms = app(\App\Services\CrmQuotePaymentPolicy::class)->forSnapshot($snapshot);
+    $minimumLabel = number_format($paymentTerms['minimum_cents'] / 100, 2, ',', '.').' '.$snapshot['currency'];
 @endphp
 @component('mail.layouts.base', ['title'=>$snapshot['title'], 'preheader'=>'Su propuesta de '.$snapshot['service_name'].' está disponible.', 'contentRows'=>true, 'logoUrl'=>$logoSrc, 'logoWidth'=>80, 'badge'=>$followup?'SEGUIMIENTO DE SU PROPUESTA':'PRESUPUESTO PERSONALIZADO'])
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">
@@ -38,7 +39,7 @@
             <tr><td align="center" style="padding:25px 20px 8px;">
                 <p style="margin:0 0 8px;font-size:11px;letter-spacing:1px;font-weight:800;text-transform:uppercase;color:{{ $theme['muted'] }};">SU PRESUPUESTO PERSONALIZADO</p>
                 <p style="margin:0 0 10px;font-size:32px;line-height:1.2;font-weight:800;color:{{ $theme['primary'] }};">{{ $totalLabel }}</p>
-                <p style="margin:0;font-size:14px;line-height:1.65;">Puede pagar el total o realizar un abono desde <strong>{{ number_format($minimumCents/100,2,',','.') }} {{ $snapshot['currency'] }}</strong>.</p>
+                <p style="margin:0;font-size:14px;line-height:1.65;">@if($paymentTerms['installment_allowed'])Puede pagar el total o realizar un abono mínimo del {{ $paymentTerms['initial_percent'] }} % (<strong>{{ $minimumLabel }}</strong>).@else Pago completo (100 %): <strong>{{ $totalLabel }}</strong>.@endif</p>
                 @include('mail.partials.action',['url'=>$payUrl,'label'=>'Pagar ahora'])
                 <p style="margin:0 0 16px;font-size:14px;font-weight:700;"><a href="{{ $url }}" style="color:{{ $theme['primary'] }};text-decoration:underline;">Ver mi presupuesto y responder</a></p>
             </td></tr>

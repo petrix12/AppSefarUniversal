@@ -59,6 +59,7 @@ class CrmQuoteTemplates
         $quote->loadMissing('items', 'servicio', 'client', 'lead', 'profile');
         $profile = $this->profile($quote);
         return ['number' => $quote->quote_number, 'title' => $quote->title, 'service_id' => $quote->servicio_id,
+            'payment_service_name' => $quote->servicio?->nombre ?: $quote->title,
             'service_name' => $profile->content['service_name']??$quote->servicio?->nombre ?: $quote->title, 'recipient' => $quote->client?->name ?: $quote->lead?->nombre ?: 'Representado',
             'recipient_email' => mb_strtolower(trim($quote->client?->email ?: $quote->lead?->email ?: '')),
             'valid_until' => $quote->valid_until?->format('Y-m-d'), 'issued_on' => now('America/Caracas')->format('d/m/Y'),
