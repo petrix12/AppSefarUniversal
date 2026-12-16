@@ -60,12 +60,13 @@ class CrmQuoteCheckout
         $paid=$quote->paidCents();
         $balance=max(0,$total-$paid);
         // Quote currencies are preserved as entered; no implicit FX conversion is applied.
-        $terms=app(CrmQuotePaymentPolicy::class)->forQuote($quote);
+        $terms=app(CrmQuotePaymentPolicy::class)->forQuote($quote,$paid);
         $minimum=$terms['minimum_cents'];
         // After a prior payment, the final residual may be smaller than the required deposit.
         $minimum=min($balance,max(100,$minimum));
         return ['total_cents'=>$total,'paid_cents'=>$paid,'balance_cents'=>$balance,'minimum_cents'=>$minimum,
-            'installment_allowed'=>$terms['installment_allowed'],'initial_percent'=>$terms['initial_percent']];
+            'installment_allowed'=>$terms['installment_allowed'],'initial_percent'=>$terms['initial_percent'],
+            'offer_minimum_applied'=>$terms['offer_minimum_applied']];
     }
 
     public function assertPayable(CrmQuote $quote): void
@@ -240,6 +241,7 @@ class CrmQuoteCheckout
                 'compra_id'=>$purchase->id,'factura_id'=>$invoice->id,'active_quote_id'=>null,'lease'=>null,'leased_until'=>null]);
             $quote->update(['status'=>$summary['balance_cents']===0?'paid':'partially_paid']);
             app(CrmQuoteDeliveryService::class)->stop($quote->profile,$summary['balance_cents']===0?'paid':'partial_payment');
+            app(CrmQuoteBalanceFollowups::class)->paymentRecorded($quote);
             DB::afterCommit(function () use ($row): void {
                 try { \App\Jobs\SendCrmQuoteReceipt::dispatch($row->id); } catch (\Throwable) {}
             });

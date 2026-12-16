@@ -25,6 +25,7 @@ class CommunicationMailbox
     {
         if (!$this->ready()) return 0;
         $c=$this->settings();
+        if ($this->useSecureGmailClient($c)) return app(SecureCommunicationMailbox::class)->sync($c);
         $connection=$this->connect($c);
         try {
             $info=imap_status($connection,'{'.$c['host'].':'.(int)$c['port'].'/imap/ssl}'.$c['folder'],SA_UIDVALIDITY);
@@ -68,6 +69,11 @@ class CommunicationMailbox
         if (blank($c['host']??null)) throw new CommunicationMailboxConnectionException('missing_host');
         if (blank($c['username']??null)) throw new CommunicationMailboxConnectionException('missing_username');
         if (blank($c['password']??null)) throw new CommunicationMailboxConnectionException('missing_password');
+        if ($this->useSecureGmailClient($c)) {
+            app(SecureCommunicationMailbox::class)->testConnection($c);
+            Setting::set('communications.imap_tested_at',now()->toIso8601String());
+            return;
+        }
         $connection=$this->connect($c);
         imap_close($connection); imap_errors(); imap_alerts();
         Setting::set('communications.imap_tested_at',now()->toIso8601String());
@@ -83,6 +89,11 @@ class CommunicationMailbox
             throw CommunicationMailboxConnectionException::fromImapErrors($errors);
         }
         return $connection;
+    }
+    private function useSecureGmailClient(array $settings): bool
+    {
+        return strcasecmp((string)($settings['host']??''),'imap.gmail.com')===0
+            && class_exists(\DirectoryTree\ImapEngine\Mailbox::class);
     }
     private function body($connection,int $uid,object $part,string $number=''): string
     {

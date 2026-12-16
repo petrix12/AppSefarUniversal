@@ -93,7 +93,7 @@ class PlatformManagementTest extends TestCase
             'account'=>'main', 'dataset'=>'events', 'category'=>'failures',
         ]));
         $this->get('/admin/stripe?dataset=events&date_from=2026-11-23')->assertOk()
-            ->assertSee('Fondos insuficientes')->assertSee('25,00 EUR')->assertSee('insufficient_funds')
+            ->assertSee('Fondos insuficientes')->assertSee('25 EUR')->assertSee('insufficient_funds')
             ->assertSee('starting_after=evt_declined')->assertDontSee('sensitive-test-value');
         $this->getJson('/admin/stripe/main/evt_declined')->assertOk()
             ->assertSee('card_declined')->assertSee('insufficient_funds')->assertDontSee('sensitive-test-value');
@@ -273,6 +273,9 @@ class PlatformManagementTest extends TestCase
     {
         $this->assertSame(5136,StripeMoney::minor('51.36','eur')); $this->assertSame(5000,StripeMoney::minor('5000','clp'));
         $this->assertSame(1234,StripeMoney::minor('1.234','kwd')); $this->assertSame('5.000 CLP',StripeMoney::display(5000,'clp'));
+        $this->assertSame('8.311 EUR',StripeMoney::display(831100,'eur'));
+        $this->assertSame('2.493,30 EUR',StripeMoney::display(249330,'eur'));
+        $this->assertSame('1,234 KWD',StripeMoney::display(1234,'kwd'));
     }
     public function test_only_a_superadmin_can_cancel_an_eligible_payment_intent_and_retries_are_idempotent(): void
     {

@@ -71,6 +71,10 @@ class CommunicationService
             }
             $account=$claimed->senderAccount;
             $currentEmail=$thread->client?->email ?: $thread->lead?->email ?: $thread->contact_email;
+            if (in_array($claimed->kind,['ai_reply','balance_reminder'],true)
+                && collect($claimed->recipients)->contains(fn ($email)=>app(CrmQuoteEmailPreferences::class)->blocked($email))) {
+                $claimed->update(['status'=>'cancelled','error_code'=>'recipient_opted_out','leased_until'=>null]); return 'cancelled';
+            }
             if ($claimed->kind==='manual' && count($claimed->recipients)===1 && mb_strtolower(trim($claimed->recipients[0]))!==mb_strtolower(trim($currentEmail))) {
                 throw ValidationException::withMessages(['contact'=>'Cambió el correo del contacto; revise el destinatario antes de volver a enviar.']);
             }

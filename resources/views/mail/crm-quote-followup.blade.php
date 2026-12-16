@@ -5,4 +5,5 @@
     <p style="margin:26px 0;"><a class="sefar-email-action" href="{{ $url }}" style="display:inline-block;padding:14px 24px;background:#093143;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold;">Revisar mi presupuesto</a></p>
     <p><a href="{{ $payUrl }}" style="color:#093143;">Pagar ahora desde la app</a></p>
     <p style="font-size:13px;color:#536975;">Puede responder a este correo para conversar con nuestro equipo.</p>
+    @if(!empty($unsubscribeUrl))<p style="margin:20px 0 0;font-size:11px;line-height:1.5;"><a href="{{ $unsubscribeUrl }}" style="color:#71838a;text-decoration:underline;">Dejar de recibir estos correos</a></p>@endif
 @endcomponent

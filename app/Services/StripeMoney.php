@@ -25,6 +25,6 @@ class StripeMoney
     }
     public static function display(int $minor, string $currency): string
     {
-        $places=self::decimals($currency); return number_format($minor/10**$places,$places,',','.').' '.strtoupper($currency);
+        $places=self::decimals($currency); return format_money($minor/10**$places,$places,',','.').' '.strtoupper($currency);
     }
 }

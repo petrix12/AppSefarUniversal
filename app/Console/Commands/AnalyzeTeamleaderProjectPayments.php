@@ -117,7 +117,7 @@ class AnalyzeTeamleaderProjectPayments extends Command
 
     private function money(float|int $amount): string
     {
-        return number_format((float) $amount, 2, ',', '.') . ' EUR';
+        return format_money((float) $amount, 2, ',', '.') . ' EUR';
     }
 
     private function short(?string $value): string

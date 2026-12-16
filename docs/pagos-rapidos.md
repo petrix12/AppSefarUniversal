@@ -8,6 +8,8 @@ La regla por servicio tiene prioridad sobre los tramos por importe:
 - Estrategia administrativa y Estrategia judicial: inicial mínima del 50 %.
 - Nacionalidades: inicial mínima del 20 %.
 
+Se conserva la condición especial de la oferta Carta de Naturaleza 2026: cuando corresponde, el primer abono debe cubrir también el 30 % de los honorarios. La política compartida aplica el requisito mayor y lo explica como condición de esa oferta, sin cambiar los pagos ya confirmados.
+
 La misma política calcula el mínimo del correo HTML, el correo de texto y el checkout, y el servidor valida el importe. Se usa el nombre del catálogo, separado del texto comercial editable; los snapshots anteriores consultan su servicio por ID. Recurso de Alzada corresponde a Estrategia administrativa. Las familias no identificadas conservan la regla anterior: pago completo bajo 2.000 EUR, 50 % entre 2.000 y 5.999,99 EUR, 20 % desde 6.000 EUR.
 
 Todos los importes operativos son EUR, sin conversión de divisas. El cálculo redondea hacia arriba al céntimo y el último pago nunca supera el saldo pendiente. No se modifican los cobros históricos. Un intento sin cobrar que quede por debajo del mínimo vigente debe cancelarse mediante «Cambiar importe» antes de preparar uno nuevo; la confirmación de un cobro ya realizado se conserva.

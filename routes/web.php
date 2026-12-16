@@ -101,6 +101,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         Route::get('/', [\App\Http\Controllers\CommunicationController::class,'inbox'])->name('index');
         Route::get('/contactos', [\App\Http\Controllers\CommunicationController::class,'contacts'])->name('contacts');
         Route::post('/enviar', [\App\Http\Controllers\CommunicationController::class,'send'])->middleware('throttle:20,1')->name('send');
+        Route::post('/conversaciones/{thread}/borrador-ia', [\App\Http\Controllers\CommunicationController::class,'draftAi'])->whereNumber('thread')->middleware('throttle:10,1')->name('draft-ai');
         Route::post('/mensajes/{message}/atendido', [\App\Http\Controllers\CommunicationController::class,'handled'])->whereNumber('message')->name('handled');
         Route::post('/conversaciones/{thread}/vincular', [\App\Http\Controllers\CommunicationController::class,'associate'])->whereNumber('thread')->name('associate');
         Route::get('/configuracion', [\App\Http\Controllers\CommunicationSettingsController::class,'settings'])->name('settings');
@@ -258,6 +259,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
     Route::middleware(['can:admin.payments', 'can:notCliente'])->prefix('admin/quick-payments')->name('quick-payments.admin.')->group(function () {
         Route::get('/', [\App\Http\Controllers\AdminQuickPaymentController::class, 'listing'])->defaults('navigation_title', 'Banca Online 2026 · Pagos por conciliar')->name('index');
         Route::post('/{payment}/match', [\App\Http\Controllers\AdminQuickPaymentController::class, 'match'])->whereNumber('payment')->name('match');
+        Route::post('/{payment}/quote', [\App\Http\Controllers\AdminQuickPaymentController::class, 'quote'])->whereNumber('payment')->middleware('can:administrador')->name('quote');
     });
 
     Route::middleware(['auth', 'can:administrador', 'can:notCliente'])->prefix('admin/navigation')->name('admin.navigation.')->group(function () {
@@ -345,6 +347,8 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             Route::get('/quotes/{quote}/email-preview', [\App\Http\Controllers\CrmQuoteController::class, 'emailPreview'])->whereNumber('quote')->name('quotes.email-preview');
             Route::get('/quotes/{quote}/pdf', [\App\Http\Controllers\CrmQuoteController::class, 'pdf'])->whereNumber('quote')->name('quotes.pdf');
             Route::get('/quotes/{quote}/receipt', [\App\Http\Controllers\CrmQuoteController::class, 'receipt'])->whereNumber('quote')->name('quotes.receipt');
+            Route::post('/quotes/{quote}/external-payment', [\App\Http\Controllers\CrmQuoteController::class, 'externalPayment'])->whereNumber('quote')->name('quotes.external-payment');
+            Route::post('/quotes/{quote}/stop-balance-followups', [\App\Http\Controllers\CrmQuoteController::class, 'stopBalanceFollowups'])->whereNumber('quote')->name('quotes.stop-balance-followups');
             Route::post('/quotes/{quote}/send', [\App\Http\Controllers\CrmQuoteController::class, 'send'])->whereNumber('quote')->middleware('throttle:5,1')->name('quotes.send');
             Route::post('/quotes/{quote}/response', [\App\Http\Controllers\CrmQuoteController::class, 'response'])->whereNumber('quote')->name('quotes.response');
             Route::post('/quotes/{quote}/stop', [\App\Http\Controllers\CrmQuoteController::class, 'stop'])->whereNumber('quote')->name('quotes.stop');

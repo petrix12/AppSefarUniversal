@@ -4,7 +4,7 @@ use App\Models\{QuickPayment,User};
 use App\Services\{QuickPaymentCheckout,QuickPaymentStripeGateway};
 use App\Mail\QuickPaymentReceived;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\{DB,Schema,Http,Mail};
+use Illuminate\Support\Facades\{Bus,DB,Schema,Http,Mail};
 use Spatie\Permission\Models\{Permission,Role};
 use Tests\TestCase;
 class QuickPaymentsTest extends TestCase
@@ -127,7 +127,7 @@ class QuickPaymentsTest extends TestCase
 
     public function test_only_signed_matching_confirmed_stripe_events_mark_paid_and_notify_once(): void
     {
-        $p=$this->payment();$session=$this->stripeSession($p);
+        Bus::fake();$p=$this->payment();$session=$this->stripeSession($p);
         $this->webhook($session,[],'wrong')->assertBadRequest();$this->assertSame('pending',$p->fresh()->status);
         $this->webhook(array_replace($session,['amount_total'=>100]))->assertOk();
         $this->webhook($session,['account'=>'acct_foreign'])->assertOk();
@@ -135,7 +135,10 @@ class QuickPaymentsTest extends TestCase
         $this->webhook(array_replace($session,['payment_status'=>'unpaid']))->assertOk();
         $this->assertSame('pending',$p->fresh()->status);Mail::assertNothingSent();
         $this->webhook($session)->assertOk();$this->webhook($session)->assertOk();
-        $this->assertSame('paid',$p->fresh()->status);$this->assertNotNull($p->fresh()->notification_sent_at);
+        $this->assertSame('paid',$p->fresh()->status);$this->assertNull($p->fresh()->notification_sent_at);
+        Bus::assertDispatchedAfterResponse(\App\Jobs\SendQuickPaymentNotification::class);
+        $job=new \App\Jobs\SendQuickPaymentNotification($p->id);$job->handle(app(QuickPaymentCheckout::class));$job->handle(app(QuickPaymentCheckout::class));
+        $this->assertNotNull($p->fresh()->notification_sent_at);
         Mail::assertSent(QuickPaymentReceived::class,1);$this->assertDatabaseCount('users',0);
     }
     public function test_return_url_does_not_trust_browser_claims_and_private_tokens_are_required(): void
@@ -171,10 +174,11 @@ class QuickPaymentsTest extends TestCase
     }
     public function test_notification_failure_is_retried_without_losing_the_confirmed_payment(): void
     {
-        $p=$this->payment();
+        Bus::fake();$p=$this->payment();
         Mail::shouldReceive('to')->once()->andThrow(new \RuntimeException('mail unavailable'));
         $this->assertTrue(app(QuickPaymentCheckout::class)->confirm($this->stripeSession($p)));
         $this->assertSame('paid',$p->fresh()->status);
+        (new \App\Jobs\SendQuickPaymentNotification($p->id))->handle(app(QuickPaymentCheckout::class));
         $this->assertTrue($p->fresh()->notification_failed);
         $this->assertNull($p->fresh()->notification_sent_at);
         Mail::swap(new \Illuminate\Mail\MailManager(app()));
@@ -182,6 +186,17 @@ class QuickPaymentsTest extends TestCase
         app(QuickPaymentCheckout::class)->notify($p->id);
         Mail::assertSent(QuickPaymentReceived::class,1);
         $this->assertNotNull($p->fresh()->notification_sent_at);
+    }
+
+    public function test_return_page_confirms_the_payment_before_sending_the_internal_notice(): void
+    {
+        Bus::fake(); $p=$this->payment();
+        $this->mock(QuickPaymentStripeGateway::class)->shouldReceive('retrieve')->once()->andReturn($this->stripeSession($p));
+        $this->get(route('quick-payments.status',str_repeat('a',64)))->assertOk()->assertSee('Pago confirmado');
+        $this->assertSame('paid',$p->fresh()->status); Mail::assertNothingSent();
+        Bus::assertDispatchedAfterResponse(\App\Jobs\SendQuickPaymentNotification::class);
+        (new \App\Jobs\SendQuickPaymentNotification($p->id))->handle(app(QuickPaymentCheckout::class));
+        Mail::assertSent(QuickPaymentReceived::class,1);
     }
     public function test_background_reconciliation_rotates_pending_rows_and_never_starves_notifications(): void
     {

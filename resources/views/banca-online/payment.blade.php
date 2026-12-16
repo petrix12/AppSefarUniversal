@@ -43,7 +43,7 @@
                             <span class="bo-service-line">
                                 <strong>{{ $component['name'] ?? 'Servicio incluido' }}</strong>
                                 @if(!empty($component['description']))<small>{{ $component['description'] }}</small>@endif
-                                @isset($component['price'])<span>{{ format_money((float) $component['price'], 0, ',', '.') }} EUR</span>@endisset
+                                @isset($component['price'])<span>{{ format_money((float) $component['price'], 2, ',', '.') }} EUR</span>@endisset
                             </span>
                         </li>
                     @empty
@@ -62,12 +62,12 @@
                 <div
                     class="bo-payment-breakdown is-hidden"
                     data-payment-breakdown
-                    data-subtotal-label="{{ format_money((float) ($metadata['package_subtotal'] ?? $total), 0, ',', '.') }}"
+                    data-subtotal-label="{{ format_money((float) ($metadata['package_subtotal'] ?? $total), 2, ',', '.') }}"
                     data-discount="{{ (float) ($metadata['package_discount'] ?? 0) }}"
-                    data-discount-label="{{ format_money((float) ($metadata['package_discount'] ?? 0), 0, ',', '.') }}"></div>
+                    data-discount-label="{{ format_money((float) ($metadata['package_discount'] ?? 0), 2, ',', '.') }}"></div>
 
                 <div class="bo-total-label" id="paymentTotalLabel">{{ $isInstallmentPayment ? 'Total para activar tu proceso hoy' : 'Total de activación' }}</div>
-                <div class="bo-total"><span id="paymentTotalAmount">{{ format_money($total, 0, ',', '.') }}</span> <small>EUR</small></div>
+                <div class="bo-total"><span id="paymentTotalAmount">{{ format_money($total, 2, ',', '.') }}</span> <small>EUR</small></div>
 
                 <form
                     id="payment-form"
@@ -87,7 +87,7 @@
                             <input type="radio" name="checkout_payment_choice" value="full" checked>
                             <span>
                                 <strong>Activación única</strong>
-                                <small id="checkoutFullPaymentLabel">{{ format_money($total, 0, ',', '.') }} EUR ahora</small>
+                                <small id="checkoutFullPaymentLabel">{{ format_money($total, 2, ',', '.') }} EUR ahora</small>
                             </span>
                         </label>
 
@@ -190,6 +190,6 @@
         </div>
     </main>
 
-    <script src="{{ asset('js/banca-online-2026.js') }}"></script>
+    <script src="{{ asset('js/banca-online-2026.js') }}?v={{ filemtime(public_path('js/banca-online-2026.js')) }}"></script>
 </body>
 </html>

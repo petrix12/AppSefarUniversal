@@ -9,4 +9,5 @@ class QuickPayment extends Model
         'last_checked_at'=>'datetime','checkout_started_at'=>'datetime','paid_at'=>'datetime','notification_sent_at'=>'datetime','notification_leased_until'=>'datetime','matched_at'=>'datetime','notification_failed'=>'boolean'];
     public function invoice() { return $this->belongsTo(Factura::class,'factura_id'); }
     public function matchedClient() { return $this->belongsTo(User::class,'matched_client_id'); }
+    public function quotePayment() { return $this->hasOne(CrmQuotePaymentOrder::class,'payment_intent_id','payment_intent_id'); }
 }

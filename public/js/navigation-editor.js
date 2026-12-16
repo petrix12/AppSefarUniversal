@@ -346,21 +346,35 @@
             }));
         const snapshot = JSON.stringify(serialize());
         try {
-            const response = await fetch(root.dataset.save, {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    Accept: "application/json",
-                    "X-CSRF-TOKEN": document.querySelector(
-                        'meta[name="csrf-token"]',
-                    ).content,
-                },
-                body: JSON.stringify({
-                    revision: Number(root.dataset.revision),
-                    items: JSON.parse(snapshot),
-                }),
+            const csrf = document.querySelector('meta[name="csrf-token"]');
+            if (!csrf) throw new Error('Falta el token de seguridad. Abre otra pestaña, inicia sesión y vuelve a intentarlo.');
+            const form = new URLSearchParams({
+                _method: 'PUT',
+                revision: root.dataset.revision,
+                items_json: snapshot,
             });
-            const result = await response.json();
+            const response = await fetch(root.dataset.save, {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                    "X-CSRF-TOKEN": csrf.content,
+                },
+                body: form,
+            });
+            const content = await response.text();
+            let result;
+            try { result = content ? JSON.parse(content) : {}; }
+            catch (_) {
+                const messages = {
+                    401: 'La sesión terminó. Inicia sesión en otra pestaña y vuelve a intentar.',
+                    403: 'El servidor rechazó el guardado. Revisa permisos o la seguridad del alojamiento.',
+                    413: 'El servidor rechazó el tamaño del menú. Solicita revisar el límite de la solicitud.',
+                    419: 'La sesión o el token de seguridad venció. Inicia sesión en otra pestaña y vuelve a intentar.',
+                };
+                throw new Error(messages[response.status] || `El servidor no confirmó el guardado (HTTP ${response.status}). Conserva esta página y revisa la sesión o los registros del servidor.`);
+            }
+            if (response.status === 419 || response.status === 401)
+                throw new Error('La sesión o el token de seguridad venció. Inicia sesión en otra pestaña y vuelve a intentar.');
             if (!response.ok)
                 throw new Error(
                     Object.values(result.errors || {})
@@ -369,6 +383,7 @@
                         result.message ||
                         "No se pudo guardar.",
                 );
+            if (!Number.isInteger(result.revision)) throw new Error('El servidor no confirmó la revisión guardada. Comprueba el menú antes de reintentar.');
             root.dataset.revision = result.revision;
             dirty = JSON.stringify(serialize()) !== snapshot;
             status.textContent = dirty

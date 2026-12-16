@@ -7,7 +7,7 @@
 @else<a href="{{ $payUrl }}" class="quote-cta">Pagar ahora</a>@endif
 <a href="{{ route('quotes.public.pdf',$delivery->token) }}">Descargar presupuesto PDF</a>
 </section>
-@if($quote->status==='partially_paid')<section class="quote-actions"><strong>Abonos confirmados: {{ number_format($quote->paidCents()/100,2,',','.') }} {{ $quote->currency }} · Saldo pendiente: {{ number_format($quote->balanceCents()/100,2,',','.') }} {{ $quote->currency }}</strong></section>@endif
+@if($quote->status==='partially_paid')<section class="quote-actions"><strong>Abonos confirmados: {{ format_money($quote->paidCents()/100,2,',','.') }} {{ $quote->currency }} · Saldo pendiente: {{ format_money($quote->balanceCents()/100,2,',','.') }} {{ $quote->currency }}</strong></section>@endif
 @include('crm.quotes.partials.document-pages',['payUrl'=>($quote->status==='sent' && !$quote->isExpired() && $delivery->revision===$quote->profile->revision)?$payUrl:null])
 <section class="quote-response" id="responder"><h2>¿Cómo desea continuar?</h2>
 @if(session('success'))<p class="quote-notice">{{ session('success') }}</p>@endif
@@ -16,7 +16,7 @@
 @if(!in_array($quote->status,['paid','partially_paid'],true) && $delivery->revision===$quote->profile->revision)
 <form method="POST" action="{{ route('quotes.public.response',$delivery->token) }}">@csrf
 <input type="hidden" name="response_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
-<label for="quote-response-kind">Su respuesta</label><select id="quote-response-kind" name="kind" required><option value="interested">Me interesa, quiero continuar</option><option value="question">Tengo una consulta</option><option value="rejected">No estoy interesado</option><option value="unsubscribed">No deseo más recordatorios</option></select>
+<label for="quote-response-kind">Su respuesta</label><select id="quote-response-kind" name="kind" required><option value="interested">Me interesa, quiero continuar</option><option value="question">Tengo una consulta</option></select>
 <label for="quote-response-message">Mensaje para nuestro equipo (opcional)</label><textarea id="quote-response-message" name="message" rows="3" maxlength="3000"></textarea>
 <button class="quote-cta quote-button">Enviar mi respuesta</button></form>
 @endif

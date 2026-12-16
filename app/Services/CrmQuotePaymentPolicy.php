@@ -8,9 +8,10 @@ use Illuminate\Support\Str;
 
 class CrmQuotePaymentPolicy
 {
-    public function forQuote(CrmQuote $quote): array
+    public function forQuote(CrmQuote $quote, int $paidCents = 0): array
     {
-        return $this->terms($quote->total, $quote->servicio?->nombre ?: ($quote->profile?->content['service_name'] ?? $quote->title));
+        $terms = $this->terms($quote->total, $quote->servicio?->nombre ?: ($quote->profile?->content['service_name'] ?? $quote->title));
+        return $this->withOffer($terms, $quote->profile?->content ?? [], $quote->subtotal, $paidCents);
     }
 
     public function forSnapshot(array $snapshot): array
@@ -21,7 +22,16 @@ class CrmQuotePaymentPolicy
             $serviceName = Servicio::find($snapshot['service_id'])?->nombre;
         }
 
-        return $this->terms($snapshot['total'], $serviceName ?: ($snapshot['service_name'] ?? ''));
+        $terms = $this->terms($snapshot['total'], $serviceName ?: ($snapshot['service_name'] ?? ''));
+        return $this->withOffer($terms, $snapshot['content'] ?? [], $snapshot['subtotal'] ?? $snapshot['total'], 0);
+    }
+
+    private function withOffer(array $terms, array $content, string|int|float $subtotal, int $paidCents): array
+    {
+        $offerMinimum = CrmQuoteSefardiOffer::minimumInitialPayment($content, QuoteMoney::cents($subtotal), $paidCents);
+        $terms['offer_minimum_applied'] = $offerMinimum !== null && $offerMinimum > $terms['minimum_cents'];
+        if ($terms['offer_minimum_applied']) $terms['minimum_cents'] = min($terms['total_cents'], $offerMinimum);
+        return $terms;
     }
 
     public function terms(string|int|float $total, string $serviceName): array
@@ -37,7 +47,7 @@ class CrmQuotePaymentPolicy
             default => $cents < 200000 ? 100 : ($cents < 600000 ? 50 : 20),
         };
 
-        return ['initial_percent' => $percent, 'minimum_cents' => min($cents, max(100, intdiv($cents * $percent + 99, 100))),
+        return ['total_cents' => $cents, 'initial_percent' => $percent, 'minimum_cents' => min($cents, max(100, intdiv($cents * $percent + 99, 100))),
             'installment_allowed' => $percent < 100];
     }
 }

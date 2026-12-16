@@ -3,7 +3,7 @@
 @section('content_header')
 <div class="d-flex flex-wrap justify-content-between align-items-center" style="gap:12px"><div><h1>Comunicaciones</h1><p class="text-muted mb-0">Cada conversación, su contexto y el siguiente paso.</p></div><a class="btn btn-outline-primary" href="{{ route('communications.settings') }}"><i class="fas fa-cog" aria-hidden="true"></i> Mi correo y conexiones</a></div>
 @stop
-@section('css')<link rel="stylesheet" href="{{ asset('css/communications.css') }}">@stop
+@section('css')<link rel="stylesheet" href="{{ asset('css/communications.css') }}?v={{ filemtime(public_path('css/communications.css')) }}">@stop
 @section('content')
 @php
     $labels=config('communications.channels');
@@ -17,6 +17,9 @@
     $isEmail=!$selected || $selected->channel==='email';
     $isExternal=filled($selected?->external_source);
     $canCompose=($selected || $client || $lead) && (!$isEmail || $mailAccount?->ready());
+    $aiReplies=$messages?->getCollection()->filter(fn ($entry)=>$entry->direction==='in' && $entry->status!=='deleted' && $entry->classification!=='automatic' && $entry->quote_id);
+    $aiDefault=request('quote') ? $aiReplies?->first(fn ($entry)=>(int)$entry->quote_id===(int)request('quote')) : $aiReplies?->first();
+    $aiDefaultSubject=$aiDefault ? (\Illuminate\Support\Str::startsWith($aiDefault->subject??'','Re:') ? $aiDefault->subject : 'Re: '.($aiDefault->subject ?: ($aiDefault->quote ? 'Presupuesto '.$aiDefault->quote->quote_number : 'Su consulta'))) : '';
 @endphp
 @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
 @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
@@ -91,7 +94,7 @@
                             @if($entry->kind==='ai_reply')<span class="comms-label">Respuesta con IA</span>@endif
                             @if($entry->direction==='in' && $entry->status!=='deleted')
                                 @if(!$entry->handled_at)<form method="POST" action="{{ route('communications.handled',$entry) }}">@csrf<button class="comms-text-button">Marcar atendida</button></form>@else<span>Atendida</span>@endif
-                                @if($entry->classification!=='automatic')<button type="button" class="comms-text-button comms-reply" data-id="{{ $entry->id }}" data-subject="{{ \Illuminate\Support\Str::startsWith($entry->subject??'','Re:')?$entry->subject:'Re: '.($entry->subject ?: 'Su consulta') }}">Responder</button>@endif
+                                @if($entry->classification!=='automatic')<button type="button" class="comms-text-button comms-reply" data-id="{{ $entry->id }}" data-quote="{{ $entry->quote?->quote_number }}" data-subject="{{ \Illuminate\Support\Str::startsWith($entry->subject??'','Re:')?$entry->subject:'Re: '.($entry->subject ?: ($entry->quote ? 'Presupuesto '.$entry->quote->quote_number : 'Su consulta')) }}">Responder</button>@endif
                             @endif
                         </div>
                     </article>
@@ -106,9 +109,20 @@
             @else
             <form method="POST" action="{{ route('communications.send') }}" class="comms-compose" id="comms-compose">@csrf
                 <input type="hidden" name="request_id" value="{{ $requestId }}"><input type="hidden" name="thread_id" value="{{ $selected?->id }}"><input type="hidden" name="client_id" value="{{ $client?->id }}"><input type="hidden" name="lead_id" value="{{ $lead?->id }}"><input type="hidden" name="reply_to_message_id" id="comms-reply-id">
+                @if($isEmail && $hasUnsubscribe)<div class="comms-optout" role="note"><strong>Solicitud de no recibir correos</strong><span>Esta conversación registra una solicitud anterior de no recibir más correos. Revisa la preferencia del representado antes de enviar.</span></div>@endif
                 <div class="comms-sender"><span>{{ $isEmail?'De:':'Canal:' }} <strong>{{ $isEmail?($mailAccount?->ready()?$mailAccount->email:'Configura tu cuenta de correo'):($labels[$selected->channel]??$selected->channel) }}</strong></span><span id="comms-reply-label"></span></div>
                 @if($isEmail)<label class="sr-only" for="comms-subject">Asunto</label><input id="comms-subject" name="subject" maxlength="180" placeholder="Asunto del correo" value="{{ old('subject') }}" required>@endif
                 <label class="sr-only" for="comms-body">Mensaje</label><textarea id="comms-body" name="body" rows="5" maxlength="{{ $isEmail?12000:4000 }}" placeholder="Escribe un mensaje cercano, claro y directo…" required>{{ old('body') }}</textarea>
+                @if($isEmail && $selected)
+                <div class="comms-ai" id="comms-ai" data-role-ai-private data-url="{{ route('communications.draft-ai',$selected) }}" data-default-id="{{ $aiDefault?->id }}" data-default-quote="{{ $aiDefault?->quote?->quote_number }}" data-default-subject="{{ $aiDefaultSubject }}">
+                    <div class="comms-ai-heading"><div><strong>Respuesta con IA</strong><p>Usa el presupuesto enviado y los mensajes recientes. Revisa y edita el borrador antes de enviarlo.</p></div><button type="button" class="btn btn-outline-primary btn-sm" id="comms-ai-generate"><i class="fas fa-magic" aria-hidden="true"></i> Redactar con IA</button></div>
+                    <label for="comms-ai-instructions">¿Qué quieres comunicar? <span>(opcional)</span></label>
+                    <input id="comms-ai-instructions" maxlength="1000" placeholder="Por ejemplo: agradecer su interés y ofrecer una llamada">
+                    <small>El contexto se enviará a OpenRouter. Generar un borrador no envía ningún correo.</small>
+                    <p class="comms-ai-status" id="comms-ai-status" role="status" aria-live="polite"></p>
+                    <div class="comms-ai-preview" id="comms-ai-preview" hidden><strong>Borrador para revisar</strong><p id="comms-ai-preview-text"></p><button type="button" class="btn btn-sm btn-outline-primary" id="comms-ai-use">Usar y editar borrador</button></div>
+                </div>
+                @endif
                 <div class="comms-compose-foot"><small>{{ $isEmail?'Se enviará con el diseño de Sefar Universal. Las respuestas llegarán a '.config('communications.reply_to').'.':'El mensaje se enviará por la cuenta seleccionada de esta conversación.' }}</small>@if($canCompose)<button class="btn btn-primary" type="submit"><i class="fas fa-paper-plane" aria-hidden="true"></i> Enviar mensaje</button>@else<a href="{{ route('communications.settings') }}" class="btn btn-primary">Configurar mi correo</a>@endif</div>
             </form>
             @endif
@@ -116,4 +130,4 @@
     </section>
 </div>
 @stop
-@section('js')<script src="{{ asset('js/communications.js') }}"></script>@stop
+@section('js')<script src="{{ asset('js/communications.js') }}?v={{ filemtime(public_path('js/communications.js')) }}"></script>@stop

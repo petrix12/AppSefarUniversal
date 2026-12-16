@@ -31,11 +31,62 @@
             },250);
         });
     }
+    const form=document.getElementById('comms-compose');
+    const replyId=document.getElementById('comms-reply-id');
+    const replyLabel=document.getElementById('comms-reply-label');
+    const body=document.getElementById('comms-body');
+    const subject=document.getElementById('comms-subject');
+    const ai=document.getElementById('comms-ai');
+    const aiStatus=document.getElementById('comms-ai-status');
+    const aiPreview=document.getElementById('comms-ai-preview');
+    const aiPreviewText=document.getElementById('comms-ai-preview-text');
+    let draftFor='';
+    function selectReply(id,replySubject,quote){
+        if(!replyId)return;
+        replyId.value=id;
+        if(subject)subject.value=replySubject||'Re: Su consulta';
+        if(replyLabel)replyLabel.textContent=quote?'Respondiendo al presupuesto '+quote:'Respondiendo al mensaje seleccionado';
+        if(aiPreview)aiPreview.hidden=true;
+        if(aiStatus)aiStatus.textContent='';
+        draftFor='';
+    }
     document.querySelectorAll('.comms-reply').forEach(button=>button.addEventListener('click',()=>{
-        document.getElementById('comms-reply-id').value=button.dataset.id;
-        const subject=document.getElementById('comms-subject');if(subject)subject.value=button.dataset.subject;
-        document.getElementById('comms-reply-label').textContent='Respondiendo al mensaje seleccionado';
-        document.getElementById('comms-body').focus();
+        selectReply(button.dataset.id,button.dataset.subject,button.dataset.quote);
+        body?.focus();
     }));
+    if(ai&&form&&replyId&&body){
+        const generate=document.getElementById('comms-ai-generate');
+        const use=document.getElementById('comms-ai-use');
+        const instructions=document.getElementById('comms-ai-instructions');
+        generate.addEventListener('click',async()=>{
+            if(!replyId.value&&ai.dataset.defaultId)selectReply(ai.dataset.defaultId,ai.dataset.defaultSubject,ai.dataset.defaultQuote);
+            if(!replyId.value){aiStatus.textContent='Selecciona «Responder» en un mensaje vinculado a un presupuesto.';return;}
+            const selectedId=replyId.value;
+            aiPreview.hidden=true;draftFor='';generate.disabled=true;
+            aiStatus.textContent='Preparando el borrador con el contexto del presupuesto…';
+            try{
+                const response=await fetch(ai.dataset.url,{
+                    method:'POST',
+                    headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':form.querySelector('input[name="_token"]').value},
+                    body:JSON.stringify({message_id:selectedId,instructions:instructions.value.trim()}),
+                });
+                let payload={};try{payload=await response.json();}catch(_){}
+                if(!response.ok)throw new Error(payload.message||'No se pudo generar el borrador. Inténtalo de nuevo.');
+                if(replyId.value!==selectedId){aiStatus.textContent='Cambiaste la respuesta seleccionada. Genera un nuevo borrador.';return;}
+                if(typeof payload.body!=='string'||!payload.body.trim())throw new Error('La IA no devolvió un borrador. Inténtalo de nuevo.');
+                aiPreviewText.textContent=payload.body;draftFor=selectedId;aiPreview.hidden=false;
+                aiStatus.textContent='Borrador basado en '+payload.quote_number+' · versión '+payload.version+
+                    (payload.is_current_version?'':'. Corresponde a una versión anterior; revisa sus condiciones.')+
+                    (payload.has_opt_out?' Hay una solicitud de no recibir correos en esta conversación.':'');
+            }catch(error){aiStatus.textContent=error.message||'No se pudo generar el borrador. Inténtalo de nuevo.';}
+            finally{generate.disabled=false;}
+        });
+        use.addEventListener('click',()=>{
+            if(!draftFor||draftFor!==replyId.value){aiStatus.textContent='Selecciona la respuesta y genera un nuevo borrador.';return;}
+            if(body.value.trim()&&!window.confirm('Ya escribiste un mensaje. ¿Quieres reemplazarlo por el borrador de IA?'))return;
+            body.value=aiPreviewText.textContent;body.focus();
+            aiStatus.textContent='Borrador copiado. Puedes editarlo antes de enviar.';
+        });
+    }
     const timeline=document.getElementById('comms-timeline');if(timeline)timeline.scrollTop=timeline.scrollHeight;
 })();

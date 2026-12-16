@@ -15,6 +15,8 @@ Route::prefix('presupuesto/{token}')->where(['token'=>'[a-f0-9]{64}'])->middlewa
     Route::get('/apertura.gif',[$controller,'pixel'])->name('open');
     Route::get('/pdf',[$controller,'pdf'])->name('pdf');
     Route::post('/respuesta',[$controller,'response'])->middleware('throttle:10,1')->name('response');
+    Route::get('/baja',[$controller,'unsubscribeForm'])->name('unsubscribe.show');
+    Route::post('/baja',[$controller,'unsubscribe'])->middleware('throttle:10,1')->name('unsubscribe');
     Route::get('/pagar',[$controller,'pay'])->name('pay');
     Route::post('/pago',[$controller,'publicIntent'])->middleware('throttle:quote-public-payments')->name('intent');
     Route::post('/cambiar-importe',[$controller,'publicCancelPayment'])->middleware('throttle:quote-public-payments')->name('cancel-payment');

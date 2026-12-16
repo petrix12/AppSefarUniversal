@@ -11,6 +11,7 @@
         "php": "^8.2",
         "barryvdh/laravel-dompdf": "*",
         "consoletvs/charts": "*",
+        "directorytree/imapengine": "1.28.0",
         "google/apiclient": "^2.18",
         "guzzlehttp/guzzle": "^7.0.1",
         "hubspot/api-client": "^9.4",

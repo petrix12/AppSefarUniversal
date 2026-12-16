@@ -183,9 +183,9 @@
                     {{ $servicio->categoria ?? 'general' }}
                 </td>
                 <td class="">
-                    {{ format_money($servicio->precio) }} {{ $servicio->moneda ?? 'EUR' }}
+                    {{ format_money($servicio->precio, 2) }} {{ $servicio->moneda ?? 'EUR' }}
                     @if($servicio->precio_temporal !== null)
-                        <small class="d-block {{ $servicio->hasTemporaryPrice() ? 'text-success' : 'text-muted' }}">Temporal: {{ format_money($servicio->precio_temporal) }} EUR · {{ $servicio->precio_temporal_desde?->format('d/m/Y') }}–{{ $servicio->precio_temporal_hasta?->format('d/m/Y') }}</small>
+                        <small class="d-block {{ $servicio->hasTemporaryPrice() ? 'text-success' : 'text-muted' }}">Temporal: {{ format_money($servicio->precio_temporal, 2) }} EUR · {{ $servicio->precio_temporal_desde?->format('d/m/Y') }}–{{ $servicio->precio_temporal_hasta?->format('d/m/Y') }}</small>
                     @endif
                 </td>
                 <td class="text-center">

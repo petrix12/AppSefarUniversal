@@ -61,6 +61,7 @@ class CrmQuote extends Model
     public function paymentOrders() { return $this->hasMany(CrmQuotePaymentOrder::class); }
     public function paymentOrder() { return $this->hasOne(CrmQuotePaymentOrder::class)->latestOfMany(); }
     public function activePaymentOrder() { return $this->hasOne(CrmQuotePaymentOrder::class,'active_quote_id'); }
+    public function balanceFollowup() { return $this->hasOne(CrmQuoteBalanceFollowup::class); }
     public function paidCents(): int
     {
         return \App\Support\QuoteMoney::cents($this->paymentOrders()->where('status','paid')->sum('amount'));

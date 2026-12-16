@@ -78,6 +78,7 @@ class Kernel extends ConsoleKernel
         ->timezone('America/Caracas')
         ->withoutOverlapping();
         $schedule->command('followups:crm-quotes')->dailyAt('09:30')->timezone('America/Caracas')->withoutOverlapping();
+        $schedule->command('followups:quote-balances')->hourly()->withoutOverlapping(60);
         $schedule->command('communications:process --sync-mailbox --limit=20')->everyMinute()->withoutOverlapping(10)->runInBackground()
             ->appendOutputTo(storage_path('logs/communications.log'));
         if (config('whatsapp_qr.enabled')) {

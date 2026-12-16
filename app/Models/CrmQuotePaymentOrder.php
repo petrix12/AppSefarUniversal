@@ -9,4 +9,6 @@ class CrmQuotePaymentOrder extends Model
         'paid_at' => 'datetime', 'receipt_sent_at' => 'datetime', 'snapshot'=>'array', 'payment_summary'=>'array', 'sequence'=>'integer'];
     public function quote() { return $this->belongsTo(CrmQuote::class, 'crm_quote_id'); }
     public function user() { return $this->belongsTo(User::class); }
+    public function recordedBy() { return $this->belongsTo(User::class, 'recorded_by_user_id'); }
+    public function purchase() { return $this->belongsTo(Compras::class, 'compra_id'); }
 }

@@ -9,6 +9,7 @@ class CrmQuoteEmail
     public function data(array $snapshot, bool $followup = false): array
     {
         $portugal = ($snapshot['content']['layout'] ?? '') === 'audit_portugal';
+        $sefardi = CrmQuoteSefardiOffer::usesDesign($snapshot['content'] ?? []);
         $body = $followup
             ? 'Respetado/a {{nombre}},'."\n\n".'Hace unos días le enviamos su presupuesto de **{{servicio}}**. ¿Ha podido revisarlo? Queremos saber si desea continuar o necesita aclarar alguna duda.'
             : $snapshot['content']['email_body'];
@@ -18,8 +19,8 @@ class CrmQuoteEmail
             'followup' => $followup,
             'blocks' => $this->blocks($body, $snapshot),
             'hero' => [
-                'path' => public_path('img/quotes/'.($portugal ? 'auditoria-portugal.png' : 'estrategia-juridica.jpeg')),
-                'alt' => $portugal ? 'Revisión jurídica y documental de expedientes de nacionalidad' : 'Derecho Genealogista y defensa de la nacionalidad española',
+                'path' => public_path('img/quotes/'.($sefardi ? 'naturaleza-sefardi.png' : ($portugal ? 'auditoria-portugal.png' : 'estrategia-juridica.jpeg'))),
+                'alt' => $sefardi ? 'Documentos genealógicos y acreditación de origen sefardí' : ($portugal ? 'Revisión jurídica y documental de expedientes de nacionalidad' : 'Derecho Genealogista y defensa de la nacionalidad española'),
             ],
             'logoPath' => public_path('img/logo2.png'),
             'theme' => app(AppEmailTheme::class)->colors(),
@@ -62,7 +63,7 @@ class CrmQuoteEmail
         $html = strtr($html, [
             '{{nombre}}' => e($snapshot['recipient']), '{{servicio}}' => e($snapshot['service_name']),
             '{{numero}}' => e($snapshot['number']),
-            '{{total}}' => e(number_format((float) $snapshot['total'], 2, ',', '.').' '.$snapshot['currency']),
+            '{{total}}' => e(format_money((float) $snapshot['total'], 2, ',', '.').' '.$snapshot['currency']),
         ]);
 
         return new HtmlString(nl2br($html));

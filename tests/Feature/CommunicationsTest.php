@@ -485,6 +485,89 @@ class CommunicationsTest extends TestCase
             ->assertSessionHasNoErrors()->assertSessionHas('success');
         $this->assertDatabaseCount('communication_messages',0); Http::assertNothingSent(); $this->assertCount(0,$this->messages());
     }
+    public function test_secure_mailbox_imports_a_reply_in_read_only_mode_without_fetching_attachments(): void
+    {
+        $atom=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Atom((string)$value);
+        $number=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Number((string)$value);
+        $nil=fn ()=>new \DirectoryTree\ImapEngine\Connection\Tokens\Nil('NIL');
+        $list=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData($tokens);
+        $untagged=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse($tokens);
+        $fetch=fn ($key,$value)=>new \DirectoryTree\ImapEngine\Collections\ResponseCollection([
+            $untagged([$atom('*'),$number(1),$atom('FETCH'),$list([$atom('UID'),$number(101),$atom($key),$value])]),
+        ]);
+        $raw="From: represented@example.test\r\nSubject: Consulta\r\nMessage-ID: <secure-reply@example.test>\r\nDate: Fri, 04 Dec 2026 18:00:00 +0000\r\n\r\n";
+        $body='Hola, necesito ayuda.';
+        $textPart=$list([$atom('TEXT'),$atom('PLAIN'),$list([$atom('CHARSET'),$atom('UTF-8')]),$nil(),$nil(),$atom('7BIT'),$number(strlen($body)),$number(1)]);
+        $attachmentPart=$list([$atom('APPLICATION'),$atom('PDF'),$nil(),$nil(),$nil(),$atom('BASE64'),$number(9000000),$nil(),$nil(),$list([$atom('ATTACHMENT'),$nil()])]);
+        $structure=$list([$textPart,$attachmentPart,$atom('MIXED')]);
+        $connection=\Mockery::mock(\DirectoryTree\ImapEngine\Connection\ConnectionInterface::class);
+        $connection->shouldReceive('examine')->twice()->with('INBOX')->andReturn(new \DirectoryTree\ImapEngine\Collections\ResponseCollection());
+        $connection->shouldReceive('status')->twice()->with('INBOX')->andReturn($untagged([$atom('*'),$atom('STATUS'),$atom('INBOX'),$list([$atom('UIDVALIDITY'),$number(1234)])]));
+        $connection->shouldReceive('search')->once()->with(['SINCE','27-Nov-2026'])->andReturn($untagged([$atom('*'),$atom('SEARCH'),$number(101)]));
+        $connection->shouldReceive('search')->once()->with(['UID','102:*'])->andReturn($untagged([$atom('*'),$atom('SEARCH'),$number(101)]));
+        $connection->shouldReceive('bodyHeader')->once()->with(101)->andReturn($fetch('[HEADER]',$atom($raw)));
+        $connection->shouldReceive('bodyStructure')->once()->with(101)->andReturn($fetch('BODYSTRUCTURE',$structure));
+        $connection->shouldReceive('bodyPart')->once()->with('1',101,true)->andReturn($fetch('[1]',$atom($body)));
+        $connection->shouldReceive('fetch')->once()->with(['INTERNALDATE'],[101])->andReturn($fetch('INTERNALDATE',$atom('04-Dec-2026 18:00:00 +0000')));
+        $connection->shouldNotReceive('store');
+        $mailbox=\Mockery::mock(\DirectoryTree\ImapEngine\Mailbox::class);
+        $mailbox->shouldReceive('connection')->andReturn($connection);
+        $mailbox->shouldReceive('disconnect')->twice();
+        $service=\Mockery::mock(\App\Services\SecureCommunicationMailbox::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('connect')->twice()->andReturn($mailbox);
+        $settings=['host'=>'imap.gmail.com','port'=>993,'username'=>'app@sefaruniversal.eu','password'=>'fixture-secret','folder'=>'INBOX','lookback_days'=>7,'limit'=>50];
+
+        $this->assertSame(1,$service->sync($settings));
+        $received=CommunicationMessage::where('direction','in')->sole();
+        $this->assertSame($this->person->email,$received->sender_email);
+        $this->assertSame($body,$received->body);
+        $this->assertTrue($received->headers['has_attachments']);
+        $this->assertFalse($received->headers['content_unavailable']);
+        $cursor='communications.imap_cursor.'.hash('sha256','imap.gmail.com|app@sefaruniversal.eu|INBOX|1234');
+        $this->assertSame('101',\App\Models\Setting::get($cursor));
+        $this->assertNotEmpty(\App\Models\Setting::get('communications.imap_last_sync'));
+        $this->assertSame(0,$service->sync($settings));
+        $this->assertSame(1,CommunicationMessage::where('direction','in')->count());
+        Http::assertNothingSent(); $this->assertCount(0,$this->messages());
+    }
+    public function test_gmail_connection_test_uses_the_sni_capable_client(): void
+    {
+        $secure=$this->mock(\App\Services\SecureCommunicationMailbox::class);
+        $secure->shouldReceive('testConnection')->once()->with(\Mockery::on(fn ($settings)=>
+            $settings['host']==='imap.gmail.com' && (int)$settings['port']===993 && $settings['folder']==='INBOX'
+        ));
+        $this->actingAs($this->admin)->put(route('communications.automation'),['summary_prompt'=>'Resumen breve','reply_prompt'=>'Respuesta breve',
+            'imap_host'=>'imap.gmail.com','imap_port'=>993,'imap_username'=>'app@sefaruniversal.eu','imap_folder'=>'INBOX','imap_password'=>'fixture-secret','action'=>'test'])
+            ->assertSessionHasNoErrors()->assertSessionHas('success');
+        $this->assertNotEmpty(\App\Models\Setting::get('communications.imap_tested_at'));
+        $this->assertDatabaseCount('communication_messages',0); Http::assertNothingSent(); $this->assertCount(0,$this->messages());
+    }
+    public function test_secure_mailbox_keeps_its_cursor_when_a_message_cannot_be_read(): void
+    {
+        $atom=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Atom((string)$value);
+        $number=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Number((string)$value);
+        $list=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData($tokens);
+        $untagged=fn ($tokens)=>new \DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse($tokens);
+        $connection=\Mockery::mock(\DirectoryTree\ImapEngine\Connection\ConnectionInterface::class);
+        $connection->shouldReceive('examine')->once()->with('INBOX')->andReturn(new \DirectoryTree\ImapEngine\Collections\ResponseCollection());
+        $connection->shouldReceive('status')->once()->with('INBOX')->andReturn($untagged([$atom('*'),$atom('STATUS'),$atom('INBOX'),$list([$atom('UIDVALIDITY'),$number(1234)])]));
+        $connection->shouldReceive('search')->once()->with(['SINCE','27-Nov-2026'])->andReturn($untagged([$atom('*'),$atom('SEARCH'),$number(101)]));
+        $connection->shouldReceive('bodyHeader')->once()->with(101)->andThrow(new \RuntimeException('fixture read failure'));
+        $connection->shouldNotReceive('store');
+        $mailbox=\Mockery::mock(\DirectoryTree\ImapEngine\Mailbox::class);
+        $mailbox->shouldReceive('connection')->andReturn($connection);
+        $mailbox->shouldReceive('disconnect')->once();
+        $service=\Mockery::mock(\App\Services\SecureCommunicationMailbox::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('connect')->once()->andReturn($mailbox);
+        $settings=['host'=>'imap.gmail.com','port'=>993,'username'=>'app@sefaruniversal.eu','password'=>'fixture-secret','folder'=>'INBOX','lookback_days'=>7,'limit'=>50];
+
+        try { $service->sync($settings); $this->fail('The failed message must be retried.'); }
+        catch (\RuntimeException $exception) { $this->assertSame('fixture read failure',$exception->getMessage()); }
+        $cursor='communications.imap_cursor.'.hash('sha256','imap.gmail.com|app@sefaruniversal.eu|INBOX|1234');
+        $this->assertEmpty(\App\Models\Setting::get($cursor));
+        $this->assertEmpty(\App\Models\Setting::get('communications.imap_last_sync'));
+        $this->assertDatabaseCount('communication_messages',0);
+    }
     public function test_mailbox_connection_test_displays_a_safe_diagnostic_without_flashing_credentials(): void
     {
         $this->partialMock(\App\Services\CommunicationMailbox::class)->shouldReceive('testConnection')->once()
@@ -566,5 +649,141 @@ class CommunicationsTest extends TestCase
             file_put_contents($capture.'/inbox.html',$local($response->getContent()));
             file_put_contents($capture.'/email.html',$local($this->messages()->last()->getOriginalMessage()->getHtmlBody()));
         }
+    }
+
+    public function test_manual_ai_draft_uses_the_selected_quote_snapshot_and_history_without_sending(): void
+    {
+        $this->account(); $delivery=$this->sent();
+        $snapshot=$delivery->snapshot;
+        $snapshot['total']='8311.00'; $snapshot['valid_until']='2026-12-31';
+        $snapshot['content']['conditions']='Condiciones originales de la versión enviada.';
+        $delivery->update(['snapshot'=>$snapshot]);
+        $quote=$delivery->quote;
+        $quote->profile->update(['revision'=>2]);
+        $quote->update(['total'=>9999]);
+
+        $unsubscribe=$this->inbox($delivery,'No quiero recibir más correos.','optout@example.test');
+        $unsubscribe->update(['classification'=>'unsubscribe']);
+        $thread=$unsubscribe->thread;
+        $otherQuote=$this->quote();
+        $thread->messages()->create(['source_key'=>hash('sha256','other-quote'),'direction'=>'in','kind'=>'manual','status'=>'received',
+            'body'=>'Mensaje de otro presupuesto privado.','recipients'=>[],'quote_id'=>$otherQuote->id]);
+        $thread->messages()->create(['source_key'=>hash('sha256','internal-notice'),'direction'=>'out','kind'=>'negative_alert','status'=>'sent',
+            'body'=>'Aviso interno privado.','recipients'=>[],'quote_id'=>$quote->id]);
+        $thread->messages()->create(['source_key'=>hash('sha256','unsent-message'),'direction'=>'out','kind'=>'manual','status'=>'pending',
+            'body'=>'Un mensaje que todavía no fue enviado.','recipients'=>[],'quote_id'=>$quote->id]);
+        $selected=$this->inbox($delivery,'Estoy interesado en el presupuesto.','interested@example.test');
+
+        $captured=null;
+        Http::fake(function ($request) use (&$captured) {
+            $data=$request->data(); $captured=json_decode($data['messages'][1]['content'],true);
+            return Http::response(['choices'=>[['message'=>['content'=>json_encode(['body'=>'Gracias por su interés. Nuestro equipo puede aclarar el alcance de la propuesta.'])]]]]);
+        });
+        $before=CommunicationMessage::count(); $mailCount=$this->messages()->count();
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$thread),[
+            'message_id'=>$selected->id,'instructions'=>'Ofrece una llamada.',
+        ])->assertOk()->assertJsonPath('quote_number',$snapshot['number'])->assertJsonPath('version',1)
+            ->assertJsonPath('is_current_version',false)->assertJsonPath('has_opt_out',true)
+            ->assertJsonPath('body','Gracias por su interés. Nuestro equipo puede aclarar el alcance de la propuesta.');
+        $this->assertSame('8311.00',$captured['total']);
+        $this->assertSame('2026-12-31',$captured['valid_until']);
+        $this->assertSame('Condiciones originales de la versión enviada.',$captured['conditions']);
+        $this->assertSame('Ofrece una llamada.',$captured['operator_instructions']);
+        $this->assertTrue($captured['quote_state']['prior_unsubscribe']);
+        $this->assertFalse($captured['quote_state']['is_current_version']);
+        $this->assertArrayNotHasKey('balance',$captured['quote_state']);
+        $history=json_encode($captured['conversation'],JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('No quiero recibir más correos.',$history);
+        $this->assertStringContainsString('Estoy interesado en el presupuesto.',$history);
+        $this->assertStringNotContainsString('Mensaje de otro presupuesto privado.',$history);
+        $this->assertStringNotContainsString('Aviso interno privado.',$history);
+        $this->assertStringNotContainsString('Un mensaje que todavía no fue enviado.',$history);
+        $this->assertSame($before,CommunicationMessage::count());
+        $this->assertSame($mailCount,$this->messages()->count());
+        Queue::assertNotPushed(\App\Jobs\SendCommunication::class);
+
+        $this->get(route('communications.index',['thread'=>$thread->id,'quote'=>$quote->id]))
+            ->assertOk()->assertSee('Redactar con IA')->assertSee('Usar y editar borrador')
+            ->assertSee('Solicitud de no recibir correos')->assertSee('data-default-id="'.$selected->id.'"',false);
+    }
+
+    public function test_manual_ai_draft_obeys_thread_access_and_rejects_a_message_from_another_thread(): void
+    {
+        $mine=$this->inbox($this->sent());
+        $other=User::factory()->create(['email'=>'other@example.test','owner_id'=>$this->admin->id])->syncRoles('Cliente');
+        $foreign=$this->inbox($this->sent($this->quote($other)),'Tengo una consulta.','foreign@example.test');
+        Http::fake();
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$foreign->thread),['message_id'=>$foreign->id])->assertForbidden();
+        $this->postJson(route('communications.draft-ai',$mine->thread),['message_id'=>$foreign->id])->assertUnprocessable();
+        $this->actingAs($this->person)->postJson(route('communications.draft-ai',$mine->thread),['message_id'=>$mine->id])->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_manual_ai_draft_includes_current_quote_status_and_balance(): void
+    {
+        $delivery=$this->sent(); $incoming=$this->inbox($delivery); $captured=null;
+        Http::fake(function ($request) use (&$captured) {
+            $captured=json_decode($request->data()['messages'][1]['content'],true);
+            return Http::response(['choices'=>[['message'=>['content'=>'{"body":"Gracias por su interés."}']]]]);
+        });
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$incoming->thread),['message_id'=>$incoming->id])
+            ->assertOk()->assertJsonPath('is_current_version',true)->assertJsonPath('has_opt_out',false);
+        $this->assertSame('sent',$captured['quote_state']['status']);
+        $this->assertSame('0.00',$captured['quote_state']['paid']);
+        $this->assertSame('2205.00',$captured['quote_state']['balance']);
+        $this->assertSame('2026-12-04',$captured['quote_state']['today']);
+    }
+
+    public function test_ai_drafts_omit_zero_cents_but_keep_actual_cents(): void
+    {
+        $incoming=$this->inbox($this->sent());
+        Http::fake(['openrouter.ai/*'=>Http::response(['choices'=>[['message'=>['content'=>json_encode([
+            'body'=>'Honorarios: 8.311,00 EUR. Abono: 2.493,30 EUR.'
+        ])]]]])]);
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$incoming->thread),['message_id'=>$incoming->id])
+            ->assertOk()->assertJsonPath('body','Honorarios: 8.311 EUR. Abono: 2.493,30 EUR.');
+    }
+
+    public function test_manual_ai_draft_does_not_use_a_delivery_from_another_quote(): void
+    {
+        $incoming=$this->inbox($this->sent()); $otherDelivery=$this->sent($this->quote());
+        $incoming->update(['quote_delivery_id'=>$otherDelivery->id]); Http::fake();
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$incoming->thread),['message_id'=>$incoming->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('message_id');
+        Http::assertNothingSent();
+    }
+
+    public function test_manual_ai_draft_does_not_guess_when_a_reply_could_match_multiple_versions(): void
+    {
+        $delivery=$this->sent(); $incoming=$this->inbox($delivery);
+        $other=$delivery->replicate();
+        $other->forceFill(['revision'=>2,'reservation_key'=>(string)Str::uuid(),'token'=>str_repeat('a',64),
+            'token_hash'=>hash('sha256','another-token'),'sent_at'=>now()->subMinute()])->save();
+        $incoming->update(['quote_delivery_id'=>null]); Http::fake();
+        $response=$this->actingAs($this->seller)->postJson(route('communications.draft-ai',$incoming->thread),['message_id'=>$incoming->id]);
+        $response->assertUnprocessable()->assertJsonValidationErrors('message_id')->assertSee('varias versiones');
+        Http::assertNothingSent();
+    }
+
+    public function test_manual_ai_draft_reports_provider_failure_without_sending_or_exposing_details(): void
+    {
+        $incoming=$this->inbox($this->sent()); $before=CommunicationMessage::count(); $mailCount=$this->messages()->count();
+        Http::fake(['openrouter.ai/*'=>Http::response('private-provider-error',500)]);
+        $response=$this->actingAs($this->seller)->postJson(route('communications.draft-ai',$incoming->thread),['message_id'=>$incoming->id]);
+        $response->assertStatus(503)->assertJsonPath('message','No se pudo generar el borrador. Revisa la configuración de IA o inténtalo de nuevo.')
+            ->assertDontSee('private-provider-error');
+        $this->assertSame($before,CommunicationMessage::count()); $this->assertSame($mailCount,$this->messages()->count());
+        Queue::assertNotPushed(\App\Jobs\SendCommunication::class);
+    }
+
+    public function test_manual_ai_draft_rejects_messages_without_an_eligible_quote_and_uses_no_provider(): void
+    {
+        $thread=app(CommunicationService::class)->emailThread($this->person);
+        $message=$thread->messages()->create(['source_key'=>hash('sha256','unrelated-draft'),'direction'=>'in','kind'=>'manual',
+            'status'=>'received','body'=>'Consulta sin presupuesto.','recipients'=>[]]);
+        Http::fake();
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$thread),['message_id'=>$message->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('message_id');
+        Http::assertNothingSent();
     }
 }

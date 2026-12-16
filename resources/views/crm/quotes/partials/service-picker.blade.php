@@ -8,7 +8,7 @@
             <input type="radio" class="sr-only" name="servicio_id" value="{{ $service->id }}" @checked((string)$selectedService===(string)$service->id) required>
             <span class="qw-service-icon"><i class="fas {{ ($choice['content']['layout']??'')==='audit_portugal'?'fa-search-plus':'fa-landmark' }}" aria-hidden="true"></i></span>
             <span class="qw-service-name">{{ $choice['name']??$service->nombre }}</span>
-            <span class="qw-service-price">{{ number_format((float)($choice['content']['unit_price']??$service->currentPrice()),2,',','.') }} {{ $choice['currency']??'EUR' }}</span>
+            <span class="qw-service-price">{{ format_money((float)($choice['content']['unit_price']??$service->currentPrice()),2,',','.') }} {{ $choice['currency']??'EUR' }}</span>
             <span class="qw-service-tag"><i class="fas fa-check-circle" aria-hidden="true"></i> {{ $choice['template_id']?'Plantilla del servicio':'Plantilla base' }}</span>
         </label>
         @endforeach

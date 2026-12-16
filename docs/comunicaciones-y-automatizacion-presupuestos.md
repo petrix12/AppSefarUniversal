@@ -54,6 +54,8 @@ Para Google Workspace, la opción principal es **Conectar con Google** (ver conf
 
 El **Reply-To** de los mensajes apunta al buzón confirmado `app@sefaruniversal.eu`. Un administrador configura su recepción IMAP en la misma pantalla y utiliza **Guardar y probar conexión al buzón**. La prueba conecta en modo de solo lectura: no importa respuestas ni envía contestaciones. El servidor PHP necesita la extensión `imap`. El host y las credenciales corresponden al proveedor del buzón, no a SES.
 
+Para `imap.gmail.com`, la conexión utiliza ImapEngine con SNI y validación del certificado y del nombre del servidor. Esto evita el fallo de algunas compilaciones de `ext-imap` que no envían SNI y reciben de Google un certificado de prueba. Si la dependencia todavía no está instalada, se conserva la conexión anterior y se mantiene el error, sin desactivar la verificación TLS. Tras desplegar `composer.json` y `composer.lock`, el administrador del servidor debe ejecutar `composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction`: el despliegue habitual no instala dependencias. Al quedar la conexión operativa, el scheduler puede importar respuestas recientes y activar las automatizaciones de presupuestos ya configuradas.
+
 También se pueden definir estas variables como configuración inicial; los valores guardados desde la pantalla tienen prioridad:
 
 ```dotenv
@@ -82,6 +84,14 @@ Cada registro identifica el origen, evento, conversación y mensaje externos, el
 El mismo evento se registra una sola vez y un reintento con contenido diferente devuelve conflicto. El contenido y los identificadores externos se conservan en los campos cifrados de los mensajes. La respuesta de la API devuelve identificadores y resultado, sin reenviar cuerpos de mensajes.
 
 Este receptor registra historial: no envía mensajes, no llama a modelos ni activa automatizaciones de seguimiento sobre conversaciones importadas. La bandeja identifica el origen y deja esos hilos en consulta; la respuesta se realiza en la plataforma externa hasta implementar y validar su adaptador de salida. El proveedor mencionado en el audio se identificó posteriormente como Respondly. El usuario descartó contratarlo y pidió manejar varias cuentas en la App; esta entrada permanece genérica y no constituye una conexión con Respondly.
+
+## Respuesta manual con IA
+
+En una conversación de correo, pulsa **Responder** en la respuesta del representado y después **Redactar con IA**. Si entras filtrando por un presupuesto, el botón selecciona la respuesta más reciente visible de ese presupuesto cuando todavía no has elegido otra. Puedes indicar opcionalmente qué quieres comunicar. El borrador aparece para revisión: **Usar y editar borrador** lo copia al campo del mensaje y el correo solo se envía al pulsar **Enviar mensaje**.
+
+La IA recibe mediante OpenRouter la versión del presupuesto que se envió, sus importes y condiciones, y hasta doce mensajes recientes de la conversación relacionados con ese presupuesto o sin presupuesto asociado. No recibe avisos internos ni mensajes pendientes de envío. Las respuestas correspondientes a otros presupuestos se excluyen. Si la versión fue sustituida, el editor lo advierte y no presenta el saldo actual como si correspondiera a la versión antigua. Si en la conversación consta una solicitud de no recibir correos, el editor muestra el aviso para que el equipo revise la preferencia antes de enviar.
+
+La generación requiere permiso para acceder a la conversación y a su contacto. Si no se encuentra la versión enviada, el mensaje no tiene texto disponible o la IA falla, se informa del motivo y se conserva cualquier texto escrito. Pulsar el botón no envía ningún correo ni activa una contestación automática.
 
 ## Seguimiento y respuestas con IA
 

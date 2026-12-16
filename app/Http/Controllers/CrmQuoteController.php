@@ -242,8 +242,30 @@ class CrmQuoteController extends Controller
 
     public function show(CrmQuote $quote)
     {
-        $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder','paymentOrders');
-        return view('crm.quotes.show',['quote'=>$quote,'progress'=>app(\App\Services\CrmQuoteCheckout::class)->progress($quote)]);
+        $quote->load('servicio','client','lead','items','profile','deliveries.mailLog','paymentOrder','activePaymentOrder','paymentOrders.recordedBy','paymentOrders.purchase');
+        $balanceFollowup=\Illuminate\Support\Facades\Schema::hasTable('crm_quote_balance_followups') ? $quote->balanceFollowup : null;
+        return view('crm.quotes.show',['quote'=>$quote,'progress'=>app(\App\Services\CrmQuoteCheckout::class)->progress($quote),'balanceFollowup'=>$balanceFollowup]);
+    }
+
+    public function externalPayment(Request $request, CrmQuote $quote, \App\Services\CrmQuoteExternalPayment $payments)
+    {
+        abort_unless(\Illuminate\Support\Facades\Schema::hasColumn('crm_quote_payment_orders','external_identity'), 503, 'La actualización de pagos externos aún no está instalada.');
+        $data = $request->validate([
+            'amount' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/D'],
+            'method' => ['required', Rule::in(array_keys(\App\Services\CrmQuoteExternalPayment::METHODS))],
+            'reference' => ['required', 'string', 'max:160'],
+            'paid_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now('America/Caracas')->toDateString()],
+            'confirmed' => ['accepted'],
+        ]);
+        $payments->record($quote, $request->user(), $data);
+        return redirect()->route('crm.quotes.show', $quote)->with('success', 'Abono externo registrado. El saldo quedó actualizado y el comprobante está disponible.');
+    }
+
+    public function stopBalanceFollowups(CrmQuote $quote, \App\Services\CrmQuoteBalanceFollowups $followups)
+    {
+        abort_unless(\Illuminate\Support\Facades\Schema::hasTable('crm_quote_balance_followups'), 503);
+        $followups->stop($quote);
+        return back()->with('success','Recordatorios de saldo detenidos.');
     }
 
     public function destroy(Request $request, CrmQuote $quote)
@@ -308,7 +330,7 @@ class CrmQuoteController extends Controller
         $current=$sent && $sent->revision===$quote->profile->revision;
         $data=app(\App\Services\CrmQuoteEmail::class)->data($snapshot)+[
             'url'=>$current?route('quotes.public.show',$sent->token):route('crm.quotes.preview',$quote),
-            'payUrl'=>$current?route('quotes.public.pay',$sent->token):'#pagar','trackingUrl'=>null];
+            'payUrl'=>$current?route('quotes.public.pay',$sent->token):'#pagar','trackingUrl'=>null,'unsubscribeUrl'=>'#preferencias-de-correo'];
         $html=view('mail.crm-quote',$data)->render();
         $html=(new \TijsVerkoyen\CssToInlineStyles\CssToInlineStyles)->convert($html,app(\App\Services\AppEmailTheme::class)->css());
         return response($html)->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')

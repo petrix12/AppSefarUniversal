@@ -16,7 +16,19 @@ class CrmQuoteDeliveryService
             $row = CrmQuote::whereKey($quote->id)->lockForUpdate()->firstOrFail();
             $profile = $row->profile()->lockForUpdate()->firstOrFail();
             if (in_array($row->status, ['paid','partially_paid','rejected','accepted','expired'], true)) return null;
-            if (!$followup && !empty($profile->content['validity_from_send']) && !$row->deliveries()->where('revision',$profile->revision)->where('kind','initial')->where('status','sent')->exists()) {
+            $firstDelivery = !$followup && !$row->deliveries()->where('revision',$profile->revision)->where('kind','initial')->where('status','sent')->exists();
+            if ($firstDelivery && CrmQuoteSefardiOffer::applies($profile->content)) {
+                $today=now('America/Caracas');
+                if ($today->toDateString()>CrmQuoteSefardiOffer::LAST_DAY) {
+                    throw ValidationException::withMessages(['send'=>'La oferta de 2026 venció. Seleccione el diseño sefardí sin oferta y actualice los textos y honorarios antes de enviar un presupuesto para 2027.']);
+                }
+                if ($row->currency!=='EUR' || \App\Support\QuoteMoney::cents($row->subtotal)!==831100) {
+                    throw ValidationException::withMessages(['send'=>'La oferta de 2026 requiere honorarios de 8.311 EUR. Revise el presupuesto antes de enviarlo.']);
+                }
+                $validUntil=min($today->copy()->addDays(7)->toDateString(), CrmQuoteSefardiOffer::LAST_DAY);
+                if ($row->valid_until) $validUntil=min($validUntil,$row->valid_until->toDateString());
+                $row->update(['valid_until'=>$validUntil]);
+            } elseif ($firstDelivery && !empty($profile->content['validity_from_send'])) {
                 $row->update(['valid_until'=>now('America/Caracas')->addDays((int)$profile->content['validity_days'])->toDateString()]);
             }
             if ($row->isExpired()) return null;
@@ -37,6 +49,9 @@ class CrmQuoteDeliveryService
             }
             if (!filter_var($snapshot['recipient_email'], FILTER_VALIDATE_EMAIL)) {
                 throw ValidationException::withMessages(['send' => 'El representado necesita un correo válido para recibir el presupuesto.']);
+            }
+            if (app(CrmQuoteEmailPreferences::class)->blocked($snapshot['recipient_email'])) {
+                throw ValidationException::withMessages(['send'=>'Esta dirección solicitó no recibir correos de presupuestos.']);
             }
             app(EmailDeliveryPolicy::class)->assertDeliverable($snapshot['recipient_email']);
             app(ClientRestrictionService::class)->assertEmailDeliverable($snapshot['recipient_email']);
@@ -104,7 +119,8 @@ class CrmQuoteDeliveryService
         // Newly edited terms must be explicitly sent before automatic follow-up resumes.
         if (!$quote->deliveries()->where('status','sent')->where('revision',$profile->revision)->exists()) return false;
         $email = $quote->client?->email ?: $quote->lead?->email ?: '';
-        if (app(EmailDeliveryPolicy::class)->blocked($email) || ($quote->client && app(ClientRestrictionService::class)->isRestricted($quote->client))) return false;
+        if (app(EmailDeliveryPolicy::class)->blocked($email) || app(CrmQuoteEmailPreferences::class)->blocked($email)
+            || ($quote->client && app(ClientRestrictionService::class)->isRestricted($quote->client))) return false;
         if ($quote->lead && $quote->lead->estado !== 'abierto') return false;
         return !$quote->deliveries()->whereIn('status',['reserved','uncertain'])->exists();
     }
@@ -125,6 +141,9 @@ class CrmQuoteDeliveryService
             $this->stop($profile,$kind);
             if (in_array($kind,['accepted','rejected'],true)) $row->update(['status'=>$kind]);
         });
+        if ($kind==='unsubscribed' && $quote->latestSentDelivery) {
+            app(CrmQuoteEmailPreferences::class)->block($quote->latestSentDelivery->recipient_email);
+        }
         if ($recordCommunication) app(CrmQuoteAutomationService::class)->formResponse($quote,$kind,$message,$communicationKey);
     }
 }
