@@ -1,5 +1,7 @@
 # Comunicaciones y automatización de presupuestos
 
+La ampliación del 18 de diciembre añade respuestas a correos generales con contexto, copias al vendedor, lectura independiente de atención, filtros, exportaciones y captación conectada a flujos. Consultar [la guía actualizada del CRM](crm-captacion-comunicaciones-2026-12-18.md).
+
 ## Bandeja del representado
 
 El menú **Comunicaciones** (`/comunicaciones`) reúne los mensajes enviados y recibidos por correo y las conversaciones de Instagram, WhatsApp, Facebook y Telegram que ya sincroniza BrightBean. Las pestañas permiten cambiar de canal conservando el contacto. Un canal social se habilita al disponer de una conversación vinculada; esta implementación no crea conexiones con Meta, Telegram ni proveedores de WhatsApp.

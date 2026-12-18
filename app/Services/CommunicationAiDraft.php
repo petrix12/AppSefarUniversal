@@ -42,7 +42,7 @@ class CommunicationAiDraft
         $history=$thread->messages()->where('id','<=',$message->id)
             ->where(fn ($q)=>$q->where(fn ($in)=>$in->where('direction','in')->where('status','received'))
                 ->orWhere(fn ($out)=>$out->where('direction','out')->whereIn('status',['sent','delivered','read'])))
-            ->whereNotIn('kind',['seller_notice','negative_alert','test'])
+            ->whereNotIn('kind',['seller_notice','negative_alert','inbound_copy','test'])
             ->where(fn ($q)=>$q->where('quote_id',$quote->id)->orWhereNull('quote_id'))
             ->latest('id')->limit(12)->get()->reverse()->map(fn ($item)=>[
                 'direction'=>$item->direction,'text'=>mb_substr((string)$item->body,0,2000),

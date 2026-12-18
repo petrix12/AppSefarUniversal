@@ -44,6 +44,7 @@
                         'cos_status' => 'fa-route',
                         'internal_chat' => 'fa-comments',
                         'document_request' => 'fa-file-alt',
+                        'crm_form_response' => 'fa-clipboard-check',
                         'tasks' => 'fa-tasks',
                         default => 'fa-bell',
                     };

@@ -24,7 +24,8 @@ class AutomationFlowCatalog
             ->orderBy('name')->limit(250)->get(['id','name'])->map(fn ($user)=>['id'=>$user->id,'name'=>$user->name])->all();
         $clientId=data_get($rule->trigger_config,'client_id');
         $client=$clientId ? User::whereKey($clientId)->whereHas('roles',fn ($q)=>$q->where('name','Cliente'))->first(['id','name']) : null;
-        return ['fields'=>$fields,'boards'=>$boards,'sources'=>$sources,'staff'=>$staff,
+        $captures=Schema::hasTable('crm_capture_assets')?\App\Models\CrmCaptureAsset::get(['id','type','name','fields'])->toArray():[];
+        return ['fields'=>$fields,'boards'=>$boards,'sources'=>$sources,'staff'=>$staff,'captures'=>$captures,
             'selectedClient'=>$client?['id'=>$client->id,'name'=>$client->name]:null];
     }
 
@@ -35,6 +36,8 @@ class AutomationFlowCatalog
         return match($rule->trigger_event) {
             'client.field_changed'=>'Cambia un dato',
             'workflow.transitioned'=>'Cambia de etapa',
+            'crm.form_submitted'=>'Se envía un formulario',
+            'crm.cta_clicked'=>'Se ejecuta un CTA',
             default=>str_starts_with((string)$rule->trigger_event,'webhook.')?'Llega un aviso externo':'Ocurre un evento personalizado',
         };
     }

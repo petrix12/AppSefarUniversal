@@ -66,3 +66,9 @@ test("global notifications require an explicitly selected user", () => {
     payload.actions[0].config.recipient = "user";
     assert.deepEqual(C.validate(payload), []);
 });
+test("form and CTA flows can notify their configured owner without weakening other global rules", () => {
+    for (const trigger_event of ["crm.form_submitted", "crm.cta_clicked"]) {
+        assert.deepEqual(C.validate({entity_type:"global",trigger_type:"event",trigger_event,
+            actions:[{type:"notify_user",config:{recipient:"owner"}}]}),[]);
+    }
+});

@@ -141,6 +141,9 @@
                 <li class="nav-item" role="presentation">
                     <button class="nav-link" id="client-communications-tab" data-bs-toggle="tab" data-bs-target="#client-communications-panel" type="button" role="tab" aria-controls="client-communications-panel" aria-selected="false">Comunicaciones</button>
                 </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="client-capture-tab" data-bs-toggle="tab" data-bs-target="#client-capture-panel" type="button" role="tab" aria-controls="client-capture-panel" aria-selected="false">Formularios recibidos</button>
+                </li>
                 @endif
                 @if(!auth()->user()->hasRole('Cliente') && $user->hasRole('Cliente'))
                 <li class="nav-item" role="presentation">

@@ -204,7 +204,7 @@
                 if (
                     action.type === "notify_user" &&
                     ((recipient === "user" && !config.user_id) ||
-                        (payload.entity_type === "global" &&
+                        (payload.entity_type === "global" && !(recipient==='owner' && ['crm.form_submitted','crm.cta_clicked'].includes(payload.trigger_event)) &&
                             (recipient !== "user" || !config.user_id)))
                 )
                     errors.push(`Elige quién recibe el aviso ${i + 1}.`);

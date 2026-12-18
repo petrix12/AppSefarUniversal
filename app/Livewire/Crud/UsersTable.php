@@ -263,6 +263,7 @@ class UsersTable extends Component
         'count' => (clone $query)->where('estado_vendedor','Pendiente')->count()
         ]);
 
+        if ($this->entityType === 'clients') app(\App\Services\CommunicationInbox::class)->prioritizeContacts($query,$authUser);
         if ($this->filterChatActivity === 'recent') {
             $query->orderByDesc('latest_internal_chat_at');
         } else {

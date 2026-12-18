@@ -81,6 +81,8 @@ class Kernel extends ConsoleKernel
         $schedule->command('followups:quote-balances')->hourly()->withoutOverlapping(60);
         $schedule->command('communications:process --sync-mailbox --limit=20')->everyMinute()->withoutOverlapping(10)->runInBackground()
             ->appendOutputTo(storage_path('logs/communications.log'));
+        $schedule->command('capture:dispatch')->everyMinute()->withoutOverlapping();
+        $schedule->command('capture:notify-owners')->everyMinute()->withoutOverlapping();
         if (config('whatsapp_qr.enabled')) {
             $schedule->command('whatsapp-qr:sync --write --limit=50')->everyMinute()->withoutOverlapping(5)->runInBackground()
                 ->appendOutputTo(storage_path('logs/whatsapp-qr.log'));

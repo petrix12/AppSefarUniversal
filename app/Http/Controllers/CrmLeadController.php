@@ -94,6 +94,8 @@ class CrmLeadController extends Controller
             'activities' => $lead->crmActivities()->with('createdBy:id,name')->latest('occurred_at')->latest('id')
                 ->paginate(10, ['*'], 'activities_page')->withQueryString(),
             'quotes' => $lead->crmQuotes()->latest('id')->paginate(10, ['*'], 'quotes_page')->withQueryString(),
+            'captureEvents' => \Schema::hasTable('crm_capture_events') ? \App\Models\CrmCaptureEvent::where('lead_id',$lead->id)->where('kind','crm.form_submitted')
+                ->with('asset:id,name,title')->latest('id')->paginate(10,['*'],'forms_page')->withQueryString() : collect(),
             'activityTypes' => CrmActivity::TYPES,
             'quoteStatuses' => CrmQuote::STATUSES,
             'timezone' => KalendiaTimezone::preferred(),

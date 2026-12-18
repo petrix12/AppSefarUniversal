@@ -792,6 +792,7 @@
                                                 <i class="fas fa-envelope mr-1"></i> {{ $user->email }}
                                             </p>
                                             @include('livewire.crud.partials.user-email-status')
+                                            @include('livewire.crud.partials.user-unread-messages')
 
                                             @if($user->isClientAppAccessBlocked())
                                                 <p class="text-sm text-danger mt-1"><strong>Motivo:</strong> {{ $user->clientBlockReasonDescription() }}</p>
@@ -999,6 +1000,7 @@
                                                 <p class="user-name">{{ \Illuminate\Support\Str::limit($user->name, 25) }} <x-superadmin-indicator :user="$user" /></p>
                                                 <p class="user-info">{{ $user->email }}</p>
                                                 @include('livewire.crud.partials.user-email-status')
+                                                @include('livewire.crud.partials.user-unread-messages')
                                                 <p class="user-info">{{ $user->passport }}</p>
                                                 @include('livewire.crud.partials.user-passport-history')
                                                 @if($user->isClientAppAccessBlocked())

@@ -46,7 +46,7 @@ class AutomationRuleController extends Controller
     public function create(Request $request)
     {
         $event = $request->query('event');
-        $event = is_string($event) && preg_match('/^webhook\.[A-Za-z0-9]{40}\.[A-Za-z0-9._-]{1,20}$/', $event)
+        $event = is_string($event) && (in_array($event,['crm.form_submitted','crm.cta_clicked'],true) || preg_match('/^webhook\.[A-Za-z0-9]{40}\.[A-Za-z0-9._-]{1,20}$/', $event))
             ? $event : AutomationEngine::EVENT_FIELD_CHANGED;
 
         $rule = new AutomationRule([
@@ -57,6 +57,15 @@ class AutomationRuleController extends Controller
                 'is_active' => false,
             ]);
         $actions=[];
+        if (in_array($event,['crm.form_submitted','crm.cta_clicked'],true)) {
+            $rule->entity_type='global';
+            if ($request->integer('asset')>0) {
+                $asset=\App\Models\CrmCaptureAsset::whereKey($request->integer('asset'))->where('type',$event==='crm.form_submitted'?'form':'cta')->firstOrFail();
+                $rule->name='Seguimiento · '.$asset->name;
+                $rule->conditions=['all'=>[['path'=>'capture.id','operator'=>'equals','value'=>$asset->id]]];
+            }
+            $actions=[['type'=>'notify_user','delay_minutes'=>0,'config'=>['title'=>'Nueva interacción en {{capture.name}}','body'=>'Se ha recibido una nueva interacción. Revisa su actividad en Formularios y CTAs.','recipient'=>'owner','send_email'=>false,'store_in_app'=>true]]];
+        }
         if ($request->query('preset')==='stage-followup') {
             $rule->trigger_event=AutomationEngine::EVENT_WORKFLOW_TRANSITIONED;
             $actions=[['type'=>'create_task','delay_minutes'=>0,'config'=>['title'=>'Revisar avance de {{client.name}}','description'=>'Revisar el cambio de etapa y el siguiente paso.','assignee'=>'owner']]];
@@ -68,7 +77,7 @@ class AutomationRuleController extends Controller
             'rule'=>$rule,
             'catalog'=>(new AutomationFlowCatalog)->forEditor($rule),
             'actionsJson' => $this->prettyJson($actions),
-            'conditionsJson' => $this->prettyJson([]),
+            'conditionsJson' => $this->prettyJson($rule->conditions ?? []),
             'triggerConfigJson' => $this->prettyJson([]),
         ]);
     }

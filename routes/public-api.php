@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
+Route::post('/capture/{slug}',[\App\Http\Controllers\CrmCaptureController::class,'submit'])->whereUuid('slug')->middleware(['signed','throttle:10,1'])->name('crm.capture.submit');
 
 Route::post('webhooks/stripe/admin/{account}', \App\Http\Controllers\StripeAdminWebhookController::class)
     ->where('account', 'main')->withoutMiddleware('throttle:api')->middleware('throttle:120,1')->name('api.stripe.admin.webhook');

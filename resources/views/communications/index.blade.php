@@ -13,7 +13,7 @@
     $classes=['positive'=>'Interés','help'=>'Necesita ayuda','negative'=>'Negativa','unsubscribe'=>'No desea más correos','unknown'=>'Revisión humana','automatic'=>'Mensaje automático'];
     $currentName=$client?->name ?: $lead?->nombre ?: $selected?->contact_name;
     $currentEmail=$client?->email ?: $lead?->email ?: $selected?->contact_email;
-    $folderLabels=['all'=>'Todas las conversaciones','replies'=>'Respuestas a presupuestos','unread'=>'Sin atender','negative'=>'Respuestas negativas','review'=>'Revisar con el equipo','sent'=>'Enviados'];
+    $folderLabels=\App\Services\CommunicationInbox::FOLDERS;
     $isEmail=!$selected || $selected->channel==='email';
     $isExternal=filled($selected?->external_source);
     $canCompose=($selected || $client || $lead) && (!$isEmail || $mailAccount?->ready());
@@ -27,11 +27,12 @@
     <aside class="comms-nav" aria-label="Bandejas">
         <span class="comms-eyebrow">SEFAR UNIVERSAL</span><h2>Tu bandeja</h2>
         <a class="comms-new" href="{{ route('communications.index',['nuevo'=>1]) }}#comms-contact-search"><i class="fas fa-plus" aria-hidden="true"></i> Nueva conversación</a>
-        <nav>@foreach($folderLabels as $key=>$label)<a href="{{ route('communications.index',['folder'=>$key]) }}" class="{{ $folder===$key?'is-active':'' }}"><i class="fas fa-{{ $key==='replies'?'reply':($key==='negative'?'flag':'inbox') }}" aria-hidden="true"></i>{{ $label }}</a>@endforeach</nav>
+        <nav>@foreach($folderLabels as $key=>$label)<a href="{{ route('communications.index',array_filter(array_merge(request()->only(['q','channel','account','from','to']),['folder'=>$key]))) }}" class="{{ $folder===$key?'is-active':'' }}"><i class="fas fa-{{ $key==='replies'?'reply':($key==='negative'?'flag':'inbox') }}" aria-hidden="true"></i>{{ $label }} @if(isset($inboxCounts[$key]))<span class="comms-count">{{ $inboxCounts[$key] }}</span>@endif</a>@endforeach</nav>
         <div class="comms-nav-foot"><strong>Una historia, todos los canales</strong><p>El correo, los números de WhatsApp y las redes conectadas quedan en el historial del representado.</p><a href="{{ route('communications.settings') }}">Configurar mi correo</a>@if($isAdministrator)<br><a href="{{ route('communications.channel-accounts') }}">Números y redes sociales</a>@endif</div>
     </aside>
     <section class="comms-list" aria-label="Conversaciones">
-        <form method="GET" action="{{ route('communications.index') }}" class="comms-search"><input type="hidden" name="folder" value="{{ $folder }}"><label class="sr-only" for="comms-search">Buscar conversación</label><input id="comms-search" name="q" value="{{ request('q') }}" placeholder="Buscar nombre o correo"><button aria-label="Buscar"><i class="fas fa-search" aria-hidden="true"></i></button></form>
+        <form method="GET" action="{{ route('communications.index') }}" class="comms-search"><input type="hidden" name="folder" value="{{ $folder }}">@foreach(request()->only(['account','channel','from','to']) as $key=>$value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach<label class="sr-only" for="comms-search">Buscar conversación</label><input id="comms-search" name="q" value="{{ request('q') }}" placeholder="Buscar nombre o correo"><button aria-label="Buscar"><i class="fas fa-search" aria-hidden="true"></i></button></form>
+        <details class="mx-3 mb-3"><summary>Canal, cuenta y fechas</summary><form method="GET" class="pt-3 pb-3"><input type="hidden" name="folder" value="{{ $folder }}"><input type="hidden" name="q" value="{{ request('q') }}"><input type="hidden" name="account" value="{{ request('account') }}"><label for="comms-channel">Canal</label><select name="channel" id="comms-channel" class="form-control"><option value="">Todos los canales</option>@foreach($labels as $key=>$label)<option value="{{ $key }}" @selected(request('channel')===$key)>{{ $label }}</option>@endforeach</select><label for="comms-from" class="mt-2">Actividad desde</label><input type="date" name="from" id="comms-from" class="form-control" value="{{ request('from') }}"><label for="comms-to" class="mt-2">Hasta</label><input type="date" name="to" id="comms-to" class="form-control" value="{{ request('to') }}"><button class="btn btn-sm btn-outline-primary mt-2">Filtrar actividad</button></form>
         @if($channelAccounts->isNotEmpty())
         <form method="GET" action="{{ route('communications.index') }}" class="px-3 pb-3">
             <input type="hidden" name="folder" value="{{ $folder }}"><input type="hidden" name="q" value="{{ request('q') }}">
@@ -40,12 +41,13 @@
             <button class="btn btn-sm btn-outline-primary mt-2">Filtrar cuenta</button>
         </form>
         @endif
+        </details>
         <div class="comms-list-heading"><span>{{ $folderLabels[$folder] }}</span><strong>{{ $threads->total() }}</strong></div>
         @forelse($threads as $thread)
             @php
                 $preview=$folder==='replies'?$thread->latestQuoteReply:$thread->latestMessage;
             @endphp
-            <a class="comms-thread {{ $selected?->id===$thread->id?'is-active':'' }}" href="{{ route('communications.index',array_filter(['thread'=>$thread->id,'folder'=>$folder,'account'=>request('account')])) }}">
+            <a class="comms-thread {{ $selected?->id===$thread->id?'is-active':'' }}" href="{{ route('communications.index',array_filter(array_merge(request()->only(['account','channel','from','to','q']),['thread'=>$thread->id,'folder'=>$folder]))) }}">
                 <div class="comms-avatar">{{ mb_strtoupper(mb_substr($thread->client?->name ?: $thread->lead?->nombre ?: $thread->contact_name ?: '?',0,1)) }}</div>
                 <div class="comms-thread-info"><strong>{{ $thread->client?->name ?: $thread->lead?->nombre ?: $thread->contact_name ?: 'Conversación sin vincular' }}</strong><small>{{ $labels[$thread->channel]??$thread->channel }} · {{ ($preview?->received_at ?: $preview?->sent_at ?: $thread->last_message_at)?->timezone('America/Caracas')->format('d/m H:i') }}</small><p>{{ \Illuminate\Support\Str::limit($preview?->body ?: 'Sin mensajes de texto',120) }}</p>
                     @if($folder==='replies' && $preview)<small>{{ $preview->quote?->quote_number }} · {{ $classes[$preview->classification]??'Pendiente de clasificar' }} · {{ $preview->handled_at?'Atendida':'Sin atender' }}</small>@endif
@@ -92,9 +94,11 @@
                         @endif
                         <div class="comms-message-foot"><span>{{ $entry->direction==='in' && $entry->status!=='deleted'?'Recibido':($states[$entry->status]??$entry->status) }}</span>@if($entry->mailLog && isset($mailStates[$entry->mailLog->status]))<span>{{ $mailStates[$entry->mailLog->status] }}</span>@endif @if($entry->classification)<span class="comms-label {{ in_array($entry->classification,['negative','unsubscribe'])?'is-negative':'' }}">{{ $classes[$entry->classification]??$entry->classification }}</span>@endif
                             @if($entry->kind==='ai_reply')<span class="comms-label">Respuesta con IA</span>@endif
+                            @if($entry->direction==='in' && $entry->classification!=='automatic')<span class="comms-label">{{ $entry->read_at?'Leído':'Sin leer' }}</span>@if($entry->responded_at)<span class="comms-label">Respondido</span>@endif @if($entry->attention_required && !$entry->handled_at)<span class="comms-label is-negative">Requiere atención</span>@endif @endif
                             @if($entry->direction==='in' && $entry->status!=='deleted')
                                 @if(!$entry->handled_at)<form method="POST" action="{{ route('communications.handled',$entry) }}">@csrf<button class="comms-text-button">Marcar atendida</button></form>@else<span>Atendida</span>@endif
                                 @if($entry->classification!=='automatic')<button type="button" class="comms-text-button comms-reply" data-id="{{ $entry->id }}" data-quote="{{ $entry->quote?->quote_number }}" data-subject="{{ \Illuminate\Support\Str::startsWith($entry->subject??'','Re:')?$entry->subject:'Re: '.($entry->subject ?: ($entry->quote ? 'Presupuesto '.$entry->quote->quote_number : 'Su consulta')) }}">Responder</button>@endif
+                                @if(!$entry->attention_required)<form method="POST" action="{{ route('communications.attention',$entry) }}">@csrf<button class="comms-text-button">Requiere atención</button></form>@endif
                             @endif
                         </div>
                     </article>
@@ -113,6 +117,7 @@
                 <div class="comms-sender"><span>{{ $isEmail?'De:':'Canal:' }} <strong>{{ $isEmail?($mailAccount?->ready()?$mailAccount->email:'Configura tu cuenta de correo'):($labels[$selected->channel]??$selected->channel) }}</strong></span><span id="comms-reply-label"></span></div>
                 @if($isEmail)<label class="sr-only" for="comms-subject">Asunto</label><input id="comms-subject" name="subject" maxlength="180" placeholder="Asunto del correo" value="{{ old('subject') }}" required>@endif
                 <label class="sr-only" for="comms-body">Mensaje</label><textarea id="comms-body" name="body" rows="5" maxlength="{{ $isEmail?12000:4000 }}" placeholder="Escribe un mensaje cercano, claro y directo…" required>{{ old('body') }}</textarea>
+                @if($isEmail)@include('components.email-capture-picker',['target'=>'#comms-body'])@endif
                 @if($isEmail && $selected)
                 <div class="comms-ai" id="comms-ai" data-role-ai-private data-url="{{ route('communications.draft-ai',$selected) }}" data-default-id="{{ $aiDefault?->id }}" data-default-quote="{{ $aiDefault?->quote?->quote_number }}" data-default-subject="{{ $aiDefaultSubject }}">
                     <div class="comms-ai-heading"><div><strong>Respuesta con IA</strong><p>Usa el presupuesto enviado y los mensajes recientes. Revisa y edita el borrador antes de enviarlo.</p></div><button type="button" class="btn btn-outline-primary btn-sm" id="comms-ai-generate"><i class="fas fa-magic" aria-hidden="true"></i> Redactar con IA</button></div>

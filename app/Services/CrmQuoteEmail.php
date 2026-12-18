@@ -6,7 +6,7 @@ use Illuminate\Support\HtmlString;
 
 class CrmQuoteEmail
 {
-    public function data(array $snapshot, bool $followup = false): array
+    public function data(array $snapshot, bool $followup = false, ?\App\Support\CrmCaptureRecipient $recipient=null): array
     {
         $portugal = ($snapshot['content']['layout'] ?? '') === 'audit_portugal';
         $sefardi = CrmQuoteSefardiOffer::usesDesign($snapshot['content'] ?? []);
@@ -17,7 +17,7 @@ class CrmQuoteEmail
         return [
             'snapshot' => $snapshot,
             'followup' => $followup,
-            'blocks' => $this->blocks($body, $snapshot),
+            'blocks' => $this->blocks($body, $snapshot, $recipient),
             'hero' => [
                 'path' => public_path('img/quotes/'.($sefardi ? 'naturaleza-sefardi.png' : ($portugal ? 'auditoria-portugal.png' : 'estrategia-juridica.jpeg'))),
                 'alt' => $sefardi ? 'Documentos genealógicos y acreditación de origen sefardí' : ($portugal ? 'Revisión jurídica y documental de expedientes de nacionalidad' : 'Derecho Genealogista y defensa de la nacionalidad española'),
@@ -27,12 +27,16 @@ class CrmQuoteEmail
         ];
     }
 
-    public function blocks(string $body, array $snapshot): array
+    public function blocks(string $body, array $snapshot, ?\App\Support\CrmCaptureRecipient $recipient=null): array
     {
         $blocks = [];
         foreach (preg_split('/\R\s*\R/u', trim($body)) as $paragraph) {
             $paragraph = trim($paragraph);
             if ($paragraph === '') continue;
+            if (preg_match('~^\[\[sefar-capture:[0-9a-f-]{36}\]\]$~i',$paragraph)) {
+                $blocks[]=['type'=>'capture','html'=>new HtmlString(app(EmailCaptureBlocks::class)->html('<p>'.e($paragraph).'</p>',false,$recipient)),'items'=>[]];
+                continue;
+            }
             $lines = preg_split('/\R/u', $paragraph);
             $list = count(array_filter($lines, fn ($line) => preg_match('/^\s*[-*•]\s+/u', $line))) === count($lines);
             $type = match (true) {

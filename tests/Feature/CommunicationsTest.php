@@ -47,6 +47,8 @@ class CommunicationsTest extends TestCase
             'database/migrations/2026_12_04_140000_create_communications_and_quote_automations.php',
             'database/migrations/2026_12_10_190000_add_external_source_to_communication_threads.php',
             'database/migrations/2026_12_11_010000_create_whatsapp_qr_accounts.php',
+            'database/migrations/2026_12_11_100000_add_google_oauth_to_communication_mail_accounts.php',
+            'database/migrations/2026_12_18_120000_extend_communication_workflow.php',
         ]])->assertExitCode(0);
         $this->assertSame($userColumns,Schema::getColumnListing('users'));
         foreach (['Administrador','Ventas'] as $role) Role::findOrCreate($role);
@@ -89,6 +91,98 @@ class CommunicationsTest extends TestCase
         Http::fake(['openrouter.ai/*'=>Http::response(['choices'=>[['message'=>['content'=>json_encode(['classification'=>$classification,'confidence'=>99,'body'=>$body])]]]])]);
     }
     private function messages() { return app(MailManager::class)->mailer('array')->getSymfonyTransport()->messages(); }
+
+    public function test_general_incoming_mail_uses_conversation_and_sent_quotes_and_copies_the_current_seller_once(): void
+    {
+        $delivery=$this->sent();$this->account();$captured=null;
+        Http::fake(function ($request) use (&$captured) {
+            $captured=json_decode($request['messages'][1]['content'],true);
+            return Http::response(['choices'=>[['message'=>['content'=>json_encode(['classification'=>'help','confidence'=>99,'body'=>'Hemos recibido su consulta y podemos aclarar el alcance del presupuesto enviado.'])]]]]);
+        });
+        $row=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'general-new@example.test','subject'=>'Una consulta',
+            'body'=>'¿Podrían aclarar el presupuesto que me enviaron?']);
+        $this->assertNull($row->quote_id);
+        app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'general-new@example.test','body'=>'Duplicado']);
+        $copy=CommunicationMessage::where('kind','inbound_copy')->sole();
+        $this->assertSame([$this->seller->email],$copy->recipients);
+        $task=DB::table('communication_automation_tasks')->where('message_id',$row->id)->first();
+        app(\App\Services\CommunicationAutomation::class)->process($task->id);
+        $this->assertSame($delivery->snapshot['number'],$captured['sent_quotes'][0]['number']);
+        $this->assertStringContainsString('¿Podrían aclarar',json_encode($captured['conversation'],JSON_UNESCAPED_UNICODE));
+        $reply=CommunicationMessage::where('kind','ai_reply')->sole();
+        $this->assertSame('sent',$reply->status);$this->assertSame($this->seller->email,$reply->sender_email);
+        $this->assertNotNull($row->fresh()->responded_at);$this->assertTrue($row->fresh()->attention_required);
+        app(\App\Services\CommunicationAutomation::class)->process($task->id);$this->assertSame(1,CommunicationMessage::where('kind','ai_reply')->count());
+        app(CommunicationService::class)->send($copy);$this->assertSame('sent',$copy->fresh()->status);
+    }
+    public function test_unread_is_distinct_from_attention_and_contacts_with_unread_mail_are_prioritized_within_scope(): void
+    {
+        $older=User::factory()->create(['email'=>'priority@example.test','owner_id'=>$this->seller->id])->syncRoles('Cliente');
+        $row=app(CommunicationInboundEmail::class)->record(['from'=>$older->email,'message_id'=>'priority-message@example.test','body'=>'Necesito ayuda.']);
+        $inbox=app(\App\Services\CommunicationInbox::class);
+        $query=User::role('Cliente')->select('users.id','users.name');$inbox->prioritizeContacts($query,$this->seller);
+        $this->assertSame($older->id,$query->first()->id);$this->assertSame(1,(int)$query->first()->unread_message_count);
+        $this->assertSame(['unread'=>1,'unattended'=>1,'pending'=>1],$inbox->counts($this->seller));
+        $this->actingAs($this->seller)->get(route('communications.index',['thread'=>$row->thread_id]))->assertOk();
+        $this->assertSame(['unread'=>0,'unattended'=>1,'pending'=>1],$inbox->counts($this->seller));
+        $this->post(route('communications.attention',$row))->assertRedirect();
+        $this->get(route('communications.index',['folder'=>'attention']))->assertOk()->assertViewHas('threads',fn ($threads)=>$threads->total()===1);
+        $this->post(route('communications.handled',$row))->assertRedirect();
+        $this->assertSame(0,$inbox->counts($this->seller)['pending']);
+        $this->get(route('communications.index',['folder'=>'handled']))->assertOk()->assertViewHas('threads',fn ($threads)=>$threads->total()===1);
+    }
+    public function test_reply_state_is_saved_even_if_a_worker_cached_the_schema_before_the_workflow_migration(): void
+    {
+        $incoming=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'legacy-schema@example.test','body'=>'Necesito orientación.']);
+        $outgoing=app(CommunicationService::class)->enqueue($incoming->thread,['kind'=>'manual','body'=>'Le acompañaremos.','reply_to_message_id'=>$incoming->id,
+            'created_by'=>$this->seller->id,'sent_at'=>now(),'status'=>'sent'],'legacy-schema-response');
+        $property=new \ReflectionProperty(\Illuminate\Database\Eloquent\Model::class,'guardableColumns');$before=$property->getValue();
+        $legacy=array_values(array_diff(Schema::getColumnListing('communication_messages'),['read_at','read_by','responded_at','responded_by','response_message_id','attention_required']));
+        $property->setValue(null,array_replace($before,[CommunicationMessage::class=>$legacy]));
+        try {
+            $inbox=app(\App\Services\CommunicationInbox::class);$inbox->classification($incoming,'help',99);
+            $this->assertTrue($incoming->fresh()->attention_required);
+            $inbox->replied($outgoing);$fresh=$incoming->fresh();
+            $this->assertNotNull($fresh->responded_at);$this->assertNotNull($fresh->read_at);$this->assertNotNull($fresh->handled_at);
+            $this->assertSame($outgoing->id,$fresh->response_message_id);$this->assertFalse($fresh->attention_required);
+            $this->actingAs($this->seller)->post(route('communications.attention',$incoming))->assertRedirect();
+            $this->assertTrue($incoming->fresh()->attention_required);$this->assertNull($incoming->fresh()->handled_at);
+            $this->post(route('crud.users.communications.handled',[$this->person,$incoming]))->assertRedirect();
+            $this->assertNotNull($incoming->fresh()->handled_at);$this->assertFalse($incoming->fresh()->attention_required);
+        } finally { $property->setValue(null,$before); }
+    }
+    public function test_quote_opt_out_from_another_conversation_is_respected_by_the_general_ai_worker(): void
+    {
+        $this->artisan('migrate',['--path'=>['database/migrations/2026_12_15_140000_create_quote_email_opt_outs.php']])->assertSuccessful();
+        app(\App\Services\CrmQuoteEmailPreferences::class)->block($this->person->email);
+        $incoming=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'opted-out-general@example.test','body'=>'Quisiera consultarles algo.']);
+        $context=app(\App\Services\CommunicationConversationContext::class)->forMessage($incoming);$this->assertTrue($context['prior_unsubscribe']);
+        $task=DB::table('communication_automation_tasks')->where('message_id',$incoming->id)->first();
+        app(\App\Services\CommunicationAutomation::class)->process($task->id);
+        $this->assertSame('review',DB::table('communication_automation_tasks')->where('id',$task->id)->value('status'));
+        $this->assertTrue($incoming->fresh()->attention_required);$this->assertSame(0,CommunicationMessage::where('kind','ai_reply')->count());
+        $this->assertSame(1,CommunicationMessage::where('kind','inbound_copy')->count());Http::assertNothingSent();
+    }
+    public function test_prompt_configuration_is_independent_from_mail_credentials_and_disabling_ai_keeps_seller_copies(): void
+    {
+        $this->actingAs($this->admin)->put(route('communications.prompts'),['reply_prompt'=>'Recuerda el historial y los servicios enviados.','summary_prompt'=>'Resumen corto.','auto_reply_enabled'=>0])->assertSessionHasNoErrors();
+        $this->assertSame('Recuerda el historial y los servicios enviados.',app(\App\Services\CrmQuoteCommunicationAi::class)->prompt('reply'));
+        $row=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'ai-disabled@example.test','body'=>'Necesito ayuda.']);
+        $task=DB::table('communication_automation_tasks')->where('message_id',$row->id)->first();
+        app(\App\Services\CommunicationAutomation::class)->process($task->id);
+        $this->assertSame(0,CommunicationMessage::where('kind','ai_reply')->count());
+        $this->assertSame(1,CommunicationMessage::where('kind','inbound_copy')->count());Http::assertNothingSent();
+        $this->actingAs($this->seller)->put(route('communications.prompts'),['reply_prompt'=>'Otro','summary_prompt'=>'Otro','auto_reply_enabled'=>1])->assertForbidden();
+    }
+    public function test_activity_dates_use_caracas_days_and_accept_an_upper_bound_without_a_start_date(): void
+    {
+        $thread=app(CommunicationService::class)->emailThread($this->person);
+        $thread->update(['last_message_at'=>Carbon::parse('2026-12-18 00:30:00','America/Bogota')]);
+        $this->actingAs($this->seller)->get(route('communications.index',['from'=>'2026-12-18','to'=>'2026-12-18']))
+            ->assertOk()->assertViewHas('threads',fn ($threads)=>$threads->total()===1);
+        $this->get(route('communications.index',['to'=>'2026-12-17']))->assertOk()->assertViewHas('threads',fn ($threads)=>$threads->total()===0);
+        $this->getJson(route('communications.index',['from'=>'2026-12-18','to'=>'2026-12-17']))->assertUnprocessable();
+    }
 
     public function test_owner_can_only_read_assigned_conversations_and_public_users_cannot_open_the_inbox(): void
     {
@@ -463,9 +557,12 @@ class CommunicationsTest extends TestCase
         $api->acknowledge(\Illuminate\Http\Request::create('/api/brightbean/outbox/ack','POST',['workspace_id'=>$payload['workspace_id'],
             'lease_token'=>$claimed[0]['lease_token'],'status'=>'submitted','external_id'=>$external]),BrightbeanOutboundMessage::sole());
         $this->assertSame('submitted',$out->fresh()->status);
+        $this->assertNull($thread->messages()->where('direction','in')->first()->responded_at);
         $payload['external_id']=$external; $payload['direction']='out'; $payload['status']='delivered'; $payload['text']='Le ayudaremos con mucho gusto.';
         $api->sync(\Illuminate\Http\Request::create('/api/brightbean/messages','POST',['messages'=>[$payload]]));
         $this->assertSame('delivered',$out->fresh()->status); $this->assertSame(2,$thread->messages()->count());
+        $this->assertNotNull($thread->messages()->where('direction','in')->first()->responded_at);
+        $this->get(route('communications.index',['folder'=>'answered']))->assertOk()->assertViewHas('threads',fn ($threads)=>$threads->total()===1);
     }
     public function test_a_new_form_response_has_its_own_identity_while_replaying_the_same_submission_is_idempotent(): void
     {
@@ -679,7 +776,7 @@ class CommunicationsTest extends TestCase
             $data=$request->data(); $captured=json_decode($data['messages'][1]['content'],true);
             return Http::response(['choices'=>[['message'=>['content'=>json_encode(['body'=>'Gracias por su interés. Nuestro equipo puede aclarar el alcance de la propuesta.'])]]]]);
         });
-        $before=CommunicationMessage::count(); $mailCount=$this->messages()->count();
+        $before=CommunicationMessage::count(); $mailCount=$this->messages()->count(); Queue::fake();
         $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$thread),[
             'message_id'=>$selected->id,'instructions'=>'Ofrece una llamada.',
         ])->assertOk()->assertJsonPath('quote_number',$snapshot['number'])->assertJsonPath('version',1)
@@ -700,7 +797,7 @@ class CommunicationsTest extends TestCase
         $this->assertStringNotContainsString('Un mensaje que todavía no fue enviado.',$history);
         $this->assertSame($before,CommunicationMessage::count());
         $this->assertSame($mailCount,$this->messages()->count());
-        Queue::assertNotPushed(\App\Jobs\SendCommunication::class);
+        Queue::assertNotPushed(\App\Jobs\SendCommunication::class,fn ($job)=>CommunicationMessage::find($job->messageId)?->kind==='ai_reply');
 
         $this->get(route('communications.index',['thread'=>$thread->id,'quote'=>$quote->id]))
             ->assertOk()->assertSee('Redactar con IA')->assertSee('Usar y editar borrador')
@@ -773,7 +870,7 @@ class CommunicationsTest extends TestCase
         $response->assertStatus(503)->assertJsonPath('message','No se pudo generar el borrador. Revisa la configuración de IA o inténtalo de nuevo.')
             ->assertDontSee('private-provider-error');
         $this->assertSame($before,CommunicationMessage::count()); $this->assertSame($mailCount,$this->messages()->count());
-        Queue::assertNotPushed(\App\Jobs\SendCommunication::class);
+        Queue::assertNotPushed(\App\Jobs\SendCommunication::class,fn ($job)=>CommunicationMessage::find($job->messageId)?->kind==='ai_reply');
     }
 
     public function test_manual_ai_draft_rejects_messages_without_an_eligible_quote_and_uses_no_provider(): void

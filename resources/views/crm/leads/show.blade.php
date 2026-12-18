@@ -60,6 +60,12 @@
 
     <details class="mb-3"><summary class="small text-muted">Zona horaria de las actividades</summary><div class="pt-3">@include('kalendia.partials.timezone', ['timezoneContextHelp' => 'Las actividades se muestran en la zona seleccionada.'])</div></details>
 
+    <section class="card" aria-labelledby="lead-forms-title">
+        <div class="card-header"><h2 id="lead-forms-title" class="h5 mb-0">Formularios recibidos</h2></div>
+        <div class="card-body">@include('crm.capture.partials.contact-responses',['events'=>$captureEvents??collect()])</div>
+        @if(($captureEvents??null) instanceof \Illuminate\Contracts\Pagination\Paginator && $captureEvents->hasPages())<div class="card-footer">{{ $captureEvents->links() }}</div>@endif
+    </section>
+
     <section class="card" aria-labelledby="lead-history-title">
         <div class="card-header d-flex align-items-center"><h2 id="lead-history-title" class="h5 mb-0">Actividades</h2><span class="small text-muted ml-auto">{{ $activities->total() }} registradas</span></div>
         <div class="card-body">

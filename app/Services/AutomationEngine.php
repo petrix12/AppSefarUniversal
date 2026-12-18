@@ -54,7 +54,8 @@ class AutomationEngine
             ->active()
             ->where('trigger_type', AutomationRule::TRIGGER_EVENT)
             ->where('trigger_event', $event)
-            ->where('entity_type', $client ? CustomFieldDefinition::ENTITY_CLIENT : 'global')
+            ->whereIn('entity_type', in_array($event,['crm.form_submitted','crm.cta_clicked'],true) && $client
+                ? [CustomFieldDefinition::ENTITY_CLIENT,'global'] : [$client ? CustomFieldDefinition::ENTITY_CLIENT : 'global'])
             ->with(['actions' => fn ($query) => $query->where('is_active', true)])
             ->get()
             ->sum(fn (AutomationRule $rule) => $this->queueRuleActions(
@@ -80,7 +81,8 @@ class AutomationEngine
         return AutomationRule::query()
             ->where('trigger_type', AutomationRule::TRIGGER_EVENT)
             ->where('trigger_event', $event)
-            ->where('entity_type', $client ? CustomFieldDefinition::ENTITY_CLIENT : 'global')
+            ->whereIn('entity_type', in_array($event,['crm.form_submitted','crm.cta_clicked'],true) && $client
+                ? [CustomFieldDefinition::ENTITY_CLIENT,'global'] : [$client ? CustomFieldDefinition::ENTITY_CLIENT : 'global'])
             ->with('actions')
             ->get()
             ->filter(fn (AutomationRule $rule) => $this->matchesConditions((array) $rule->conditions, $context))
@@ -444,6 +446,9 @@ class AutomationEngine
     {
         $config = (array) $run->action->config;
         $recipient = $this->resolveRecipient($config['recipient'] ?? 'owner', $client, $config);
+        if (!$recipient && ($config['recipient']??'owner')==='owner' && in_array($run->trigger_event,['crm.form_submitted','crm.cta_clicked'],true)) {
+            $recipient=User::whereKey(data_get($this->runtimeContext($run),'capture.owner_id'))->whereDoesntHave('roles',fn ($q)=>$q->where('name','Cliente'))->first();
+        }
 
         if (! $recipient) {
             throw new RuntimeException('No se pudo resolver el destinatario de la notificación automática.');

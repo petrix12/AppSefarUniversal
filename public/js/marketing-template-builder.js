@@ -26,7 +26,7 @@
         spacer: '<div style="height:30px">&nbsp;</div>',
         footer: '<div style="margin:26px 0 0;padding:20px 10px 0;border-top:1px solid #d9e1e4;text-align:center"><p style="margin:0;color:#6b7d86;font-family:Arial,sans-serif;font-size:13px;line-height:1.55" contenteditable="true">Sefar Universal<br>Estamos para acompañarte en cada paso.</p></div>',
     };
-    const labels = {hero:'Portada',heading:'Título',text:'Texto',button:'Botón',image:'Imagen',columns:'Dos columnas',highlight:'Destacado',divider:'Separador',spacer:'Espacio',footer:'Firma',imported:'HTML importado'};
+    const labels = {hero:'Portada',heading:'Título',text:'Texto',button:'Botón',image:'Imagen',columns:'Dos columnas',highlight:'Destacado',divider:'Separador',spacer:'Espacio',footer:'Firma',imported:'HTML importado',capture:'Formulario / CTA'};
     const defaults = ['hero', 'heading', 'text', 'button'];
     Object.keys(templates).forEach((key) => {
         templates[key] = templates[key].replaceAll('https://example.com', config.appUrl || 'https://app.sefaruniversal.com').replaceAll('#073b4c', theme.primary).replaceAll('#e5a326', theme.accent)
@@ -121,6 +121,7 @@
         doc.querySelectorAll('[data-sefar-brand-header]').forEach((header) => header.remove());
         doc.querySelectorAll('style,[data-sefar-preheader]').forEach((element) => element.remove());
         doc.querySelectorAll('h1,h2,h3,h4,p,li,a').forEach((element) => element.setAttribute('contenteditable', 'true'));
+        doc.querySelectorAll('[data-sefar-capture] [contenteditable]').forEach(element=>element.removeAttribute('contenteditable'));
         const nodes = [...doc.body.childNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE || node.textContent.trim());
         canvas.innerHTML = '';
         ensureBrandHeader();
@@ -128,7 +129,7 @@
             defaults.forEach((type) => add(type));
             return;
         }
-        nodes.forEach((node) => canvas.appendChild(makeBlock('imported', node.outerHTML || escapeHtml(node.textContent))));
+        nodes.forEach((node) => canvas.appendChild(makeBlock(node.nodeType===Node.ELEMENT_NODE&&(node.hasAttribute('data-sefar-capture')||node.querySelector('[data-sefar-capture]'))?'capture':'imported', node.outerHTML || escapeHtml(node.textContent))));
         if (canvas.dataset.textColor) applyTextColor(canvas, canvas.dataset.textColor);
         select(null);
         count();
@@ -140,6 +141,10 @@
             return;
         }
         const image = selectedBlock.querySelector('img'), link = selectedBlock.querySelector('a[href]');
+        if(selectedBlock.querySelector('[data-sefar-capture]')){
+            inspector.replaceChildren();const note=document.createElement('p');note.className='text-muted small';note.textContent='Recurso vinculado. Su título, mensaje y botón se toman del formulario o CTA publicado al enviar el correo.';
+            const button=document.createElement('button');button.type='button';button.className='btn btn-outline-primary btn-sm';button.textContent='Cambiar formulario o CTA';button.dataset.emailCapturePicker='';button.dataset.captureMode='visual';button.dataset.captureReplace='1';button.dataset.captureOptionsUrl=document.querySelector('[data-email-capture-picker][data-capture-mode="visual"]')?.dataset.captureOptionsUrl||'';inspector.append(note,button);actions.classList.remove('d-none');return;
+        }
         const style = selectedBlock.style, padding = parseInt(style.padding || '0', 10);
         inspector.innerHTML = `
             <p class="text-muted small">Editando: <strong>${escapeHtml(labels[selectedBlock.dataset.blockType] || 'Bloque')}</strong></p>
@@ -188,6 +193,15 @@
             }
         });
     };
+
+    document.addEventListener('sefar:email-capture-selected',event=>{
+        if(event.detail?.editor&&event.detail.editor!=='visual')return;
+        const asset=event.detail?.asset;if(!asset?.html)return;
+        const block=makeBlock('capture',sanitizeHtml(asset.html));
+        if(event.detail.replace&&selectedBlock?.querySelector('[data-sefar-capture]')){canvas.insertBefore(block,selectedBlock);selectedBlock.remove();}
+        else canvas.insertBefore(block,selectedBlock?.nextSibling||null);
+        select(block);count();
+    });
 
     document.querySelectorAll('[data-block]').forEach((button) => {
         button.addEventListener('dragstart', (event) => {

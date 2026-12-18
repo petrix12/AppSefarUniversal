@@ -51,6 +51,7 @@
                             <input type="hidden" name="reply_to_message_id" value="{{ $cosCommunicationMessages->where('direction', 'in')->last()?->id }}">
                             <label for="cos-comms-subject">Asunto</label><input id="cos-comms-subject" class="form-control mb-2" name="subject" maxlength="180" required value="{{ old('subject', $cosCommunicationMessages->last()?->subject) }}">
                             <label for="cos-comms-body">Mensaje</label><textarea id="cos-comms-body" class="form-control mb-2" name="body" rows="4" maxlength="12000" required>{{ old('body') }}</textarea>
+                            @include('components.email-capture-picker',['target'=>'#cos-comms-body'])
                             @if($cosCommunicationAccount?->ready())<button class="btn btn-primary">Enviar correo</button>@else<a class="btn btn-outline-primary" href="{{ route('communications.settings') }}">Configurar y probar correo</a>@endif
                         </form>
                     @elseif($cosCommunicationThread->external_source)

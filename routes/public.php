@@ -8,6 +8,7 @@ use App\Http\Controllers\RegisterV2Controller;
 use Illuminate\Support\Facades\Route;
 
 // Explicit public entry points. Internal application routes belong in web.php.
+Route::get('/f/{slug}',[\App\Http\Controllers\CrmCaptureController::class,'show'])->whereUuid('slug')->middleware('throttle:90,1')->name('crm.capture.public');
 // Personal proposal links authorize only their quote, including payment and receipts, without an account.
 Route::prefix('presupuesto/{token}')->where(['token'=>'[a-f0-9]{64}'])->middleware('throttle:60,1')->name('quotes.public.')->group(function () {
     $controller=\App\Http\Controllers\CrmQuotePublicController::class;

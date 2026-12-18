@@ -26,6 +26,8 @@ class AdminClientExportController extends Controller
         return response()->view('admin.client-exports', [
             'filters' => $filters, 'groups' => ClientRegistrationExport::GROUPS,
             'counts' => $counts, 'clients' => $clients,
+            'export'=>$export,'columns'=>ClientRegistrationExport::availableColumns(),'fields'=>ClientRegistrationExport::fields(),
+            'operators'=>ClientRegistrationExport::OPERATORS,'cosOptions'=>(new \App\Services\ClientExportCatalog)->options(),
         ])->header('Cache-Control', 'private, no-store');
     }
 
@@ -58,13 +60,35 @@ class AdminClientExportController extends Controller
             'q' => ['nullable', 'string', 'max:200'],
             'format' => ['nullable', Rule::in(['xlsx', 'csv'])],
             'page' => ['nullable', 'integer', 'min:1'],
+            'columns'=>['sometimes','array','min:1','max:100'],'columns.*'=>['required','string','distinct',Rule::in(array_keys(ClientRegistrationExport::availableColumns()))],
+            'match'=>['nullable',Rule::in(['all','any'])],'rules'=>['nullable','array','max:15'],
+            'rules.*.field'=>['required',Rule::in(array_keys(ClientRegistrationExport::fields()))],
+            'rules.*.operator'=>['required',Rule::in(array_keys(ClientRegistrationExport::OPERATORS))],
+            'rules.*.value'=>['nullable','string','max:500'],
+            'cos_id'=>['nullable','integer','min:1'],'cos_step_id'=>['nullable','integer','min:1'],'cos_subphase_id'=>['nullable','integer','min:1'],
+            'cos_missing'=>['nullable','boolean'],
         ]);
-        $filters = [
-            'group' => $filters['group'] ?? 'all',
-            'q' => trim($filters['q'] ?? ''),
-            'format' => $filters['format'] ?? 'xlsx',
-        ];
+        foreach ($filters['rules']??[] as $index=>$rule) {
+            $value=trim($rule['value']??''); $operator=$rule['operator']; $type=ClientRegistrationExport::type($rule['field']);
+            $error=null;
+            if (!in_array($operator,['empty','not_empty'],true)) {
+                if ($value==='') $error='Escribe un valor para el filtro.';
+                $values=in_array($operator,['between','in'],true)?array_map('trim',explode(',',$value)):[$value];
+                if ($operator==='between' && count($values)!==2) $error='Indica dos valores separados por coma.';
+                if ($type==='number' && collect($values)->contains(fn ($v)=>!is_numeric($v))) $error='Este campo necesita valores numéricos.';
+                if ($type==='date' && collect($values)->contains(fn ($v)=>!\DateTimeImmutable::createFromFormat('!Y-m-d',$v) || \DateTimeImmutable::createFromFormat('!Y-m-d',$v)->format('Y-m-d')!==$v)) $error='Usa fechas en formato AAAA-MM-DD.';
+                if ($type!=='text' && in_array($operator,['contains','not_contains'],true)) $error='Contiene solo se aplica a campos de texto.';
+                if ($operator==='between' && count($values)===2 && ($type==='number'?(float)$values[0]>(float)$values[1]:strcmp($values[0],$values[1])>0)) $error='El límite inicial debe ser menor o igual al final.';
+            }
+            if ($error) throw \Illuminate\Validation\ValidationException::withMessages(['rules.'.$index.'.value'=>$error]);
+        }
+        $options=(new \App\Services\ClientExportCatalog)->options();
+        foreach (['cos_id'=>'processes','cos_step_id'=>'steps','cos_subphase_id'=>'subphases'] as $key=>$collection) {
+            if (!empty($filters[$key]) && !isset($options[$collection][$filters[$key]])) throw \Illuminate\Validation\ValidationException::withMessages([$key=>'Selecciona un estatus COS disponible.']);
+        }
+        $filters=array_merge(['group'=>'all','q'=>'','format'=>'xlsx','match'=>'all','rules'=>[],'columns'=>ClientRegistrationExport::DEFAULT_COLUMNS],$filters);
+        unset($filters['page']); $filters['q']=trim($filters['q']);
 
-        return [$filters, new ClientRegistrationExport($filters['group'], $filters['q'])];
+        return [$filters, new ClientRegistrationExport($filters['group'], $filters['q'],$filters,$filters['columns'])];
     }
 }

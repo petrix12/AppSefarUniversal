@@ -99,8 +99,9 @@ class CommunicationGoogleOAuthTest extends TestCase
     {
         $seller = User::factory()->create(['email' => 'seller@example.test'])->syncRoles('Ventas');
         $other = User::factory()->create(['email' => 'other@example.test'])->syncRoles('Ventas');
-        $account = CommunicationMailAccount::create(['user_id' => $seller->id, 'email' => $seller->email,
+        $account = (new CommunicationMailAccount)->forceFill(['user_id' => $seller->id, 'email' => $seller->email,
             'display_name' => $seller->name, 'google_refresh_token' => 'seller-refresh-secret', 'enabled' => true, 'tested_at' => now()]);
+        $account->save();
         $account->refresh();
         $account->update(['tested_fingerprint' => $account->fingerprint()]);
 

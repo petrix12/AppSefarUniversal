@@ -1859,6 +1859,11 @@ class UserController extends Controller
         : null;
     $timing?->checkpoint('communications', 'Historial de comunicaciones del representado');
 
+    $cosCaptureEvents = $cosCommunicationsAllowed && Schema::hasTable('crm_capture_events')
+        ? \App\Models\CrmCaptureEvent::where('client_id',$user->id)->where('kind','crm.form_submitted')
+            ->with('asset:id,name,title')->latest('id')->limit(10)->get()
+        : collect();
+
     $teamleaderMigration = $this->getTeamleaderMigrationData($user);
     $timing?->checkpoint('teamleader', 'Datos locales de Teamleader');
     $processGrouping = app(\App\Services\CosProcessGroupingService::class)->forClient(
@@ -2283,6 +2288,7 @@ class UserController extends Controller
         'cosCommunicationThread',
         'cosCommunicationMessages',
         'cosCommunicationAccount',
+        'cosCaptureEvents',
         'teamleaderMigration',
         'teamleaderStatusMigration',
         'teamleaderProjectPayments',

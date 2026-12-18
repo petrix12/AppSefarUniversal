@@ -35,6 +35,7 @@ class ClientCommunicationController extends Controller
         $cosCommunicationMessages = $cosCommunicationThread
             ? $cosCommunicationThread->messages()->with('senderAccount:id,email,display_name')->orderBy('id')->get()
             : collect();
+        if ($cosCommunicationThread) app(\App\Services\CommunicationInbox::class)->read($cosCommunicationMessages,$request->user());
         $cosCommunicationAccount = CommunicationMailAccount::where('user_id', $request->user()->id)->first();
         $cosCommunicationsAllowed = true;
         return response()->view('crud.users.partials.communications-inbox', compact(
@@ -65,7 +66,7 @@ class ClientCommunicationController extends Controller
         if ($thread->contact_email !== $recipient) $thread->update(['contact_email' => $recipient]);
         $parent = !empty($data['reply_to_message_id'])
             ? $thread->messages()->whereKey($data['reply_to_message_id'])->where('direction', 'in')->firstOrFail()
-            : null;
+            : $thread->latestIncoming()->whereNull('handled_at')->first();
         $body = trim(\App\Support\RepresentedLanguage::label($data['body']));
         if ($body === '') throw ValidationException::withMessages(['body' => 'Escribe el mensaje.']);
         $message = $this->communications->enqueue($thread, [
@@ -83,7 +84,9 @@ class ClientCommunicationController extends Controller
         $this->authorizeClient($request, $user);
         abort_unless($message->thread()->where('client_id', $user->id)->exists(), 404);
         abort_unless($message->direction === 'in', 422);
-        $message->update(['handled_at' => now(), 'handled_by' => $request->user()->id]);
+        $fields=['handled_at'=>now(),'handled_by'=>$request->user()->id];
+        if (app(\App\Services\CommunicationInbox::class)->ready()) $fields+=['read_at'=>$message->read_at ?: now(),'read_by'=>$message->read_by ?: $request->user()->id,'attention_required'=>false];
+        $message->forceFill($fields)->save();
         return redirect()->to(route('crud.users.edit', $user) . '#client-communications-panel')->with('success', 'Respuesta marcada como atendida.');
     }
 }

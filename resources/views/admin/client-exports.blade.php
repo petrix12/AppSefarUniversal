@@ -68,6 +68,14 @@
                         <button type="submit" class="btn sefar-button cfrSefar">Aplicar filtros</button>
                         <a href="{{ route('admin.client-exports.index') }}" class="client-export-reset">Limpiar filtros</a>
                     </div>
+                    <div class="w-100 row">
+                        <div class="form-group col-md-4"><label for="export-cos">Proceso COS</label><select id="export-cos" name="cos_id" class="form-control"><option value="">Todos los procesos</option>@foreach($cosOptions['processes'] as $id=>$label)<option value="{{ $id }}" @selected((string)($filters['cos_id']??'')===(string)$id)>{{ $label }}</option>@endforeach</select></div>
+                        <div class="form-group col-md-4"><label for="export-step">Estatus COS</label><select id="export-step" name="cos_step_id" class="form-control"><option value="">Todos los estatus</option>@foreach($cosOptions['steps'] as $id=>$item)<option value="{{ $id }}" data-cos="{{ $item['cos_id'] }}" @selected((string)($filters['cos_step_id']??'')===(string)$id)>{{ $item['label'] }}</option>@endforeach</select></div>
+                        <div class="form-group col-md-4"><label for="export-subphase">Subfase COS</label><select id="export-subphase" name="cos_subphase_id" class="form-control"><option value="">Todas las subfases</option>@foreach($cosOptions['subphases'] as $id=>$item)<option value="{{ $id }}" data-cos="{{ $item['cos_id'] }}" data-step="{{ $item['step_id'] }}" @selected((string)($filters['cos_subphase_id']??'')===(string)$id)>{{ $item['label'] }}</option>@endforeach</select></div>
+                    </div>
+                    <label class="w-100"><input type="checkbox" name="cos_missing" value="1" @checked($filters['cos_missing']??false)> Solo representados sin estatus COS disponible</label>
+                    <div class="w-100"><h3 class="h5">Condiciones por campos</h3><select name="match" class="form-control w-auto" aria-label="Combinar condiciones"><option value="all" @selected($filters['match']==='all')>Cumple todas las condiciones</option><option value="any" @selected($filters['match']==='any')>Cumple cualquiera</option></select><div id="export-rules" class="mt-3"></div><button type="button" id="export-add-rule" class="btn btn-outline-primary">＋ Añadir condición</button><p class="small text-muted mt-2">Para «Es uno de» y «Entre», separa los valores con comas. Fechas: AAAA-MM-DD.</p></div>
+                    <div class="w-100"><h3 class="h5">Columnas y orden</h3><p class="small text-muted">Arrastra las tarjetas o usa las flechas. Después aplica los filtros para actualizar la vista previa y las descargas.</p><button type="button" data-columns="all" class="btn btn-sm btn-outline-primary">Seleccionar todas</button> <button type="button" data-columns="none" class="btn btn-sm btn-outline-secondary">Quitar selección</button><div class="export-columns mt-3" id="export-columns">@foreach(array_unique(array_merge($filters['columns'],array_keys($columns))) as $key)<div class="export-column" draggable="true"><label class="mb-0">⠿ <input type="checkbox" name="columns[]" value="{{ $key }}" @checked(in_array($key,$filters['columns'],true))> {{ $columns[$key] }}</label><span><button type="button" data-move="up" aria-label="Subir {{ $columns[$key] }}">↑</button><button type="button" data-move="down" aria-label="Bajar {{ $columns[$key] }}">↓</button></span></div>@endforeach</div><button class="btn btn-primary mt-3">Aplicar selección y filtros</button></div>
                 </form>
 
                 <div class="client-export-downloads">
@@ -76,10 +84,10 @@
                         <p class="client-export-note mb-0">La descarga incluye todos los resultados, aunque estén en varias páginas.</p>
                     </div>
                     <div class="sefar-actions">
-                        <a href="{{ route('admin.client-exports.download', ['group' => $filters['group'], 'q' => $filters['q'], 'format' => 'xlsx']) }}" class="btn sefar-button cfrSefar">
+                        <a href="{{ route('admin.client-exports.download', array_merge($filters,['format'=>'xlsx'])) }}" class="btn sefar-button cfrSefar">
                             <i class="fas fa-file-excel" aria-hidden="true"></i> Descargar Excel (.xlsx)
                         </a>
-                        <a href="{{ route('admin.client-exports.download', ['group' => $filters['group'], 'q' => $filters['q'], 'format' => 'csv']) }}" class="btn sefar-button cfrSefar">
+                        <a href="{{ route('admin.client-exports.download', array_merge($filters,['format'=>'csv'])) }}" class="btn sefar-button cfrSefar">
                             <i class="fas fa-file-csv" aria-hidden="true"></i> Descargar CSV
                         </a>
                     </div>
@@ -94,44 +102,20 @@
             <div class="card-body p-0">
                 <div class="table-responsive" role="region" aria-label="Vista previa de representados" tabindex="0">
                     <table class="table table-hover mb-0">
-                        <thead>
-                            <tr>
-                                <th scope="col">Representado</th>
-                                <th scope="col">Correo</th>
-                                <th scope="col">Teléfono</th>
-                                <th scope="col">Documento</th>
-                                <th scope="col">Servicio</th>
-                                <th scope="col" class="text-center">PAY</th>
-                                <th scope="col" class="text-center">CONTRATO</th>
-                                <th scope="col">Estado del registro</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse($clients as $client)
-                                <tr>
-                                    <td class="text-nowrap">{{ $client->name }}<small class="d-block text-muted">ID {{ $client->id }}</small></td>
-                                    <td>{{ $client->email }}</td>
-                                    <td class="text-nowrap">{{ filled($client->phone) ? $client->phone : '—' }}</td>
-                                    <td>{{ filled($client->passport) ? $client->passport : '—' }}</td>
-                                    <td>{{ filled($client->servicio) ? $client->servicio : '—' }}</td>
-                                    <td class="text-center">{{ $client->pay ?? 'Sin estado' }}</td>
-                                    <td class="text-center">{{ $client->getRawOriginal('contrato') ?? 'Sin estado' }}</td>
-                                    <td>{{ \App\Exports\ClientRegistrationExport::registrationStatus($client) }}</td>
-                                </tr>
-                            @empty
-                                <tr><td colspan="8" class="text-center text-muted p-4">No hay representados que coincidan con los filtros.</td></tr>
-                            @endforelse
-                        </tbody>
+                        <thead><tr>@foreach($export->headings() as $heading)<th>{{ $heading }}</th>@endforeach</tr></thead>
+                        <tbody>@forelse($clients as $client)<tr>@foreach($export->map($client) as $value)<td>{{ filled($value)?$value:'—' }}</td>@endforeach</tr>@empty<tr><td colspan="{{ count($export->columns) }}" class="p-4 text-muted text-center">No hay representados que coincidan con los filtros.</td></tr>@endforelse</tbody>
                     </table>
                 </div>
             </div>
             <div class="card-footer">{{ $clients->links() }}</div>
         </div>
     </div>
+<script type="application/json" id="export-catalog">{!! json_encode(['fields'=>$fields,'operators'=>$operators,'rules'=>$filters['rules']],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>
 @stop
-
+@section('js')<script src="{{ asset('js/client-export-builder.js') }}"></script>@stop
 @section('css')
     <style>
+        .export-columns{max-height:420px;overflow:auto;padding:4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.export-column{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;border:1px solid var(--sefar-border,#dce6ea);border-radius:10px;cursor:grab}.export-column button{border:0;background:transparent;color:var(--sefar-text,#093143)}.export-column.is-dragging{opacity:.4}.export-rule{display:grid;grid-template-columns:1fr 1fr 1.2fr auto;gap:10px;margin-bottom:12px}@media(max-width:700px){.export-rule{grid-template-columns:1fr 1fr}.export-rule input{grid-column:1/-1}}
         /* Reuse Sefar's palette, surfaces and button classes; scope layout changes to this page. */
         .client-exports .client-export-summary {
             position: relative;

@@ -118,6 +118,8 @@
     const events = [
         ["client.field_changed", "Cambia un dato del representado"],
         ["workflow.transitioned", "Cambia de etapa"],
+        ["crm.form_submitted", "Se envía un formulario"],
+        ["crm.cta_clicked", "Se ejecuta un CTA"],
         ...(catalog.sources || []).flatMap((s) =>
             s.events.map((e) => [
                 e.value,
@@ -309,10 +311,20 @@
                     get("trigger_event").value = v;
                 else if (v === "date_field")
                     get("entity_type").value = "client";
+                if (["crm.form_submitted","crm.cta_clicked"].includes(v)) get("entity_type").value="global";
                 sync();
             },
         );
         if (kind === "event") {
+            if (["crm.form_submitted","crm.cta_clicked"].includes(get("trigger_event").value)) {
+                select('Aplicar a',get('entity_type').value,[['global','Leads y representados'],['client','Solo representados existentes']],value=>{get('entity_type').value=value;sync();});
+                const list=C.conditionList(state.conditions),saved=list?.find(c=>c.path==='capture.id'&&c.operator==='equals');
+                const type=get('trigger_event').value==='crm.form_submitted'?'form':'cta';
+                if(list) select(type==='form'?'Formulario que inicia el flujo':'CTA que inicia el flujo',String(saved?.value||''),[['','Cualquiera'],...(catalog.captures||[]).filter(a=>a.type===type).map(a=>[String(a.id),a.name])],value=>{
+                    const next=list.filter(c=>c!==saved);if(value)next.push({path:'capture.id',operator:'equals',value:Number(value)});state.conditions=C.withConditions(state.conditions,next);sync();
+                });
+                info('Los contactos nuevos se guardan como leads. Los avisos pueden ir al responsable del formulario o CTA. Las tareas y cambios de expediente requieren un representado existente.');
+            }
             info(
                 "Se inicia cuando la App recibe este evento. Los filtros permiten precisar en qué casos continúa.",
             );
@@ -583,6 +595,9 @@
             return;
         }
         const paths = [
+            ['client.id','Representado existente (ID)'],
+            ['capture.id','Formulario o CTA (ID)'],['capture.name','Nombre del formulario o CTA'],['capture.lead_id','Lead registrado (ID)'],
+            ...(catalog.captures||[]).flatMap(a=>(a.fields||[]).map(f=>['capture.data.'+f.key,a.name+' · '+f.label])),
             ["client.name", "Nombre del representado"],
             ["client.email", "Correo del representado"],
             ["client.owner_id", "Responsable (ID)"],
@@ -923,6 +938,11 @@
         selected = "add";
         render();
     };
+    const addType=type=>{if(!Object.hasOwn(C.types,type)||state.actions.length>=30)return;state.actions.push(C.newAction(type));selected=state.actions.length-1;sync();};
+    document.querySelectorAll('[data-flow-type]').forEach(item=>{item.addEventListener('click',()=>addType(item.dataset.flowType));item.addEventListener('dragstart',event=>event.dataTransfer.setData('application/sefar-flow-action',item.dataset.flowType));});
+    document.querySelector('.flow-canvas').addEventListener('dragover',event=>event.preventDefault());
+    document.querySelector('.flow-canvas').addEventListener('drop',event=>{event.preventDefault();addType(event.dataTransfer.getData('application/sefar-flow-action'));});
+    form.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='s'){event.preventDefault();form.requestSubmit();}});
     function scale(value) {
         zoom = Math.max(0.5, Math.min(1.3, value));
         world.style.transform = `scale(${zoom})`;

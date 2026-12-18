@@ -8,12 +8,12 @@ use Illuminate\Support\Facades\Schema;
 /** Resolve calculated positions to the actual, editable COS definitions. */
 class CosStatusCatalog
 {
-    public function resolve(array $calculated): array
+    public function resolve(array $calculated, ?\Illuminate\Database\Eloquent\Collection $definitions = null): array
     {
-        if (! Schema::hasTable('cos') || ! Schema::hasTable('cos_fases')
-            || ! Schema::hasTable('cos_pasos') || ! Schema::hasTable('cos_subfases')) return [];
+        if ($definitions === null && (! Schema::hasTable('cos') || ! Schema::hasTable('cos_fases')
+            || ! Schema::hasTable('cos_pasos') || ! Schema::hasTable('cos_subfases'))) return [];
 
-        $definitions = Cos::with(['fases.pasos.subfases'])->get();
+        $definitions ??= Cos::with(['fases.pasos.subfases'])->get();
         $result = [];
         foreach ($calculated as $status) {
             if (! is_array($status)) continue;

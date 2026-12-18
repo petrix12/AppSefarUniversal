@@ -1,0 +1,6 @@
+@extends('adminlte::page')
+@section('title','Actividad de captación')
+@section('content_header')<a href="{{ route('crm.capture.edit',$asset) }}">← Editar diseño</a><h1>{{ $asset->name }} · Actividad</h1>@stop
+@section('content')
+@forelse($events as $event)<article class="card"><div class="card-body"><div class="d-flex justify-content-between"><strong>{{ $event->client?->name ?: $event->lead?->nombre ?: ($asset->type==='form'?'Pendiente de vincular':'Visita anónima') }}</strong><time>{{ $event->created_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</time></div><p class="small text-muted">{{ $event->dispatched_at?'Evento entregado al motor de automatizaciones':($event->error_code==='ambiguous_contact'?'Se necesita revisar la identidad del contacto':'Pendiente de automatizar') }}</p><dl>@foreach($event->data as $key=>$value)<dt>{{ collect($event->field_snapshot??[])->firstWhere('key',$key)['label']??$key }}</dt><dd>{{ is_scalar($value)?$value:json_encode($value,JSON_UNESCAPED_UNICODE) }}</dd>@endforeach</dl><a href="{{ route('automations.index') }}">Ver flujos y ejecuciones</a></div></article>@empty<div class="card p-5 text-center">Todavía no hay actividad.</div>@endforelse{{ $events->links() }}
+@stop

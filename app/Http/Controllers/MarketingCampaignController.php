@@ -257,7 +257,7 @@ class MarketingCampaignController extends Controller
         $data = $request->validate(['name' => ['required', 'string', 'max:150'], 'subject' => ['nullable', 'string', 'max:255'],
             'body_html' => ['required', 'string', 'max:1000000']]);
         $template->update(['name' => $data['name'], 'subject' => $data['subject'] ?? null,
-            'body_html' => $renderer->sanitize($data['body_html']), 'body_text' => $renderer->plainText($data['body_html'])]);
+            'body_html' => $renderer->sanitize($data['body_html']), 'body_text' => $renderer->plainText($data['body_html'],false)]);
         return redirect()->route('marketing.templates.edit', $template)->with('success', 'Plantilla actualizada.');
     }
 
@@ -289,7 +289,7 @@ class MarketingCampaignController extends Controller
             'name' => $data['name'],
             'subject' => $data['subject'] ?? null,
             'body_html' => $renderer->sanitize($data['body_html']),
-            'body_text' => $renderer->plainText($data['body_html']),
+            'body_text' => $renderer->plainText($data['body_html'],false),
             'created_by_user_id' => $request->user()->id,
         ]);
         return back()->with('success', 'Plantilla guardada.');
@@ -359,7 +359,7 @@ class MarketingCampaignController extends Controller
             'name' => $data['name'], 'subject' => $data['subject'], 'from_email' => $data['from_email'],
             'from_name' => $data['from_name'] ?? null, 'reply_to' => $data['reply_to'] ?? null,
             'marketing_list_id' => $data['marketing_list_id'], 'marketing_template_id' => $data['marketing_template_id'] ?? null,
-            'body_html' => $renderer->sanitize($data['body_html']), 'body_text' => $data['body_text'] ?? $renderer->plainText($data['body_html']),
+            'body_html' => $renderer->sanitize($data['body_html']), 'body_text' => $data['body_text'] ?? $renderer->plainText($data['body_html'],false),
             'status' => $data['delivery_mode'] === 'scheduled' ? MarketingCampaign::STATUS_SCHEDULED : MarketingCampaign::STATUS_DRAFT,
             'scheduled_at' => $data['delivery_mode'] === 'scheduled' ? $data['scheduled_at'] : null,
         ];

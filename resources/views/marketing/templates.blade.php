@@ -63,6 +63,7 @@
                             <button type="button" class="template-builder-palette" draggable="true" data-block="spacer"><i class="fas fa-arrows-alt-v"></i><span>Espacio</span></button>
                             <button type="button" class="template-builder-palette" draggable="true" data-block="footer"><i class="far fa-address-card"></i><span>Firma</span></button>
                         </div>
+                        @include('components.email-capture-picker',['mode'=>'visual'])
                     </div>
                 </div>
                 <div class="card card-outline card-secondary">

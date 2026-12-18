@@ -47,8 +47,11 @@ class CosWorkspacePresentationTest extends TestCase
         $data = $this->data(true);
         $html = view('crud.users.partials.workspace-navigation', $data + ['cosCommunicationsAllowed'=>false])->render();
         $this->assertStringNotContainsString('id="client-communications-tab"', $html);
+        $this->assertStringNotContainsString('id="client-capture-tab"', $html);
         $html = view('crud.users.partials.workspace-navigation', $data + ['cosCommunicationsAllowed'=>true])->render();
         $this->assertStringContainsString('id="client-communications-tab"', $html);
+        $this->assertStringContainsString('id="client-capture-tab"', $html);
+        $this->assertStringContainsString('Formularios recibidos', $html);
         $this->assertStringContainsString('data-cos-area="communications"', $html);
     }
 
@@ -58,7 +61,7 @@ class CosWorkspacePresentationTest extends TestCase
         foreach (['mystatus','meetings','personal_data','mypassword','familiars','payments','paymentspen','client-req','documents'] as $target) {
             $this->assertCount(1,$xpath->query('//*[@data-bs-target="#'.$target.'"]'));
         }
-        foreach (['teamleader-migration-tab','client-tasks-tab','client-chat-tab','client-notes-tab','change-history-tab','formulario-001-tab','admin-req-tab','basic-edit-tab'] as $id) {
+        foreach (['teamleader-migration-tab','client-tasks-tab','client-chat-tab','client-notes-tab','client-capture-tab','change-history-tab','formulario-001-tab','admin-req-tab','basic-edit-tab'] as $id) {
             $this->assertCount(0,$xpath->query('//*[@id="'.$id.'"]'));
         }
     }

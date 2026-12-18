@@ -22,6 +22,7 @@ class CommunicationSettingsController extends Controller
             'lastSync'=>\App\Models\Setting::get('communications.imap_last_sync'),
             'lastSyncError'=>\App\Models\Setting::get('communications.imap_last_error_at'),
             'summaryPrompt'=>app(CrmQuoteCommunicationAi::class)->prompt('summary'),'replyPrompt'=>app(CrmQuoteCommunicationAi::class)->prompt('reply'),
+            'autoReplyEnabled'=>app(\App\Services\CommunicationAutomation::class)->enabled(),
         ])->header('Cache-Control','private, no-store');
     }
     public function account(Request $request)
@@ -51,10 +52,10 @@ class CommunicationSettingsController extends Controller
     {
         abort_unless(app(CommunicationAccess::class)->administrator($request->user()),403);
         abort_unless(Schema::hasTable('settings'),503);
-        $data=$request->validate(['summary_prompt'=>'required|string|max:10000','reply_prompt'=>'required|string|max:10000',
+        $data=$request->validate(['summary_prompt'=>'nullable|string|max:10000','reply_prompt'=>'nullable|string|max:10000',
             'imap_host'=>'nullable|string|max:200|regex:/^[a-zA-Z0-9.-]+$/D','imap_port'=>'required|integer|in:993',
             'imap_username'=>'required|email:rfc|max:254','imap_folder'=>'required|string|max:100|regex:/^[^{}\r\n]+$/D','imap_password'=>'nullable|string|max:1000','action'=>'nullable|in:save,test']);
-        foreach (['summary','reply'] as $kind) Setting::set('communications.prompt_'.$kind,trim($data[$kind.'_prompt']));
+        foreach (['summary','reply'] as $kind) if (filled($data[$kind.'_prompt']??null)) Setting::set('communications.prompt_'.$kind,trim($data[$kind.'_prompt']));
         foreach (['host','port','username','folder'] as $field) Setting::set('communications.imap_'.$field,(string)($data['imap_'.$field]??''));
         if (filled($data['imap_password']??null)) Setting::set('communications.imap_password',Crypt::encryptString($data['imap_password']));
         Setting::set('communications.settings_updated_by',(string)$request->user()->id);
@@ -71,5 +72,14 @@ class CommunicationSettingsController extends Controller
             return back()->with('success','Conexión al buzón confirmada. No se importaron ni se enviaron mensajes durante esta prueba.');
         }
         return back()->with('success','Buzón y prompts de automatización actualizados.');
+    }
+    public function prompts(Request $request)
+    {
+        abort_unless(app(CommunicationAccess::class)->administrator($request->user()),403);
+        $data=$request->validate(['summary_prompt'=>'required|string|max:10000','reply_prompt'=>'required|string|max:10000','auto_reply_enabled'=>'required|boolean']);
+        foreach (['summary','reply'] as $kind) Setting::set('communications.prompt_'.$kind,trim($data[$kind.'_prompt']));
+        Setting::set('communications.auto_reply_enabled',$data['auto_reply_enabled']?'1':'0');
+        Setting::set('communications.settings_updated_by',(string)$request->user()->id);
+        return back()->with('success','Prompt y respuestas automáticas actualizados.');
     }
 }

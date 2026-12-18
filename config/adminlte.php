@@ -313,6 +313,7 @@ return [
                         ['text' => 'Mis tareas', 'url' => 'tasks', 'icon' => 'fas fa-fw fa-clipboard-list', 'can' => 'tasks.view'],
                         ['text' => 'Administrar tareas', 'url' => 'tasks/admin', 'icon' => 'fas fa-fw fa-cogs', 'can' => 'administrador'],
                         ['text' => 'Automatizaciones', 'route' => 'automations.index', 'icon' => 'fas fa-fw fa-bolt', 'can' => 'administrador'],
+                        ['text'=>'Formularios y CTAs','route'=>'crm.capture.index','icon'=>'fas fa-fw fa-mouse-pointer','can'=>'administrador'],
                         ['text' => 'Fuentes webhook', 'route' => 'admin.automation-webhooks.index', 'icon' => 'fas fa-fw fa-plug', 'can' => 'administrador'],
                         ['text' => 'Mapa de unificación', 'route' => 'unification-map.index', 'icon' => 'fas fa-fw fa-project-diagram', 'can' => 'administrador'],
                         ['text' => 'Resumen de tareas', 'url' => 'tasks/admin/summary', 'icon' => 'fas fa-fw fa-chart-bar', 'can' => 'administrador'],

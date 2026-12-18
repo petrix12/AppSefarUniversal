@@ -46,6 +46,7 @@ class RouteAuthenticationCoverageTest extends TestCase
             'two-factor-challenge', 'sanctum/csrf-cookie', 'terms-of-service', 'privacy-policy',
             'registerv2', 'registerv2/google', 'registerv2/google/callback', 'registerv2/google/cancelar', 'auth/google', 'registro-coordinador',
             'api/user/check-email', 'gracias', 'noservices',
+            'f/{slug}', // Published forms/CTAs expose only their public content.
             'banca-online-2026', 'banca-online-2026/{path}', 'pago-rapido', 'pago-rapido/{token}',
             'banca-online-2026-anterior', 'banca-online-2026-anterior/cliente', 'banca-online-2026-anterior/pago/{token}',
             'banca-online-2026-anterior/pago/{token}/stripe', 'banca-online-2026-anterior/gracias/{token}',
@@ -64,6 +65,7 @@ class RouteAuthenticationCoverageTest extends TestCase
             'api/marketing/ses-events', 'api/stripe/banca-online/webhook', 'api/webhooks/monday', 'api/webhooks/kalendia/stripe', 'api/webhooks/kalendia',
             'api/webhooks/{provider}', 'api/webhooks/stripe/admin/{account}',
             'api/stripe/quotes/webhook', 'api/stripe/quick-payments/webhook',
+            'api/capture/{slug}', // Validates the expiring URL signature before accepting a submission.
         ];
         $unprotected = [];
 

@@ -40,6 +40,7 @@
                             <button type="button" draggable="true" data-block="spacer" class="btn btn-outline-primary btn-sm">Espacio</button>
                         </div>
                         <div id="email-canvas" class="border rounded bg-white p-4" style="min-height:480px;max-width:700px;margin:auto" aria-label="Lienzo de email"></div>
+                        @include('components.email-capture-picker',['mode'=>'campaign'])
                         <textarea class="form-control mt-3" name="body_text" rows="3" placeholder="Versión de texto opcional">{{ old('body_text', $campaign->body_text) }}</textarea>
                     </div>
                     <div class="card-footer text-right"><button class="btn btn-primary"><i class="fas fa-save mr-1"></i>Guardar campaña</button></div>
@@ -64,6 +65,8 @@
         spacer: '<div style="height:28px">&nbsp;</div>'
     };
     canvas.innerHTML = input.value || blocks.heading + blocks.text;
+    document.addEventListener('sefar:email-capture-selected',event=>{if(event.detail?.editor!=='campaign'||!event.detail.asset?.html)return;const block=document.createElement('div');block.className='email-block border-top pt-2 mt-2';block.innerHTML=event.detail.asset.html;canvas.append(block);});
+    canvas.addEventListener('click',event=>{if(event.target.closest('[data-sefar-capture] a'))event.preventDefault();});
     document.querySelectorAll('#palette [draggable]').forEach(item => item.addEventListener('dragstart', event => event.dataTransfer.setData('block', item.dataset.block)));
     canvas.addEventListener('dragover', event => event.preventDefault());
     canvas.addEventListener('drop', event => { event.preventDefault(); const block = event.dataTransfer.getData('block'); if (blocks[block]) { canvas.insertAdjacentHTML('beforeend', '<div class="email-block border-top pt-2 mt-2">' + blocks[block] + '</div>'); } });

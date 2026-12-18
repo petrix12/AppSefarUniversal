@@ -44,6 +44,7 @@
                         <button type="button" class="template-builder-palette" draggable="true" data-block="spacer"><i class="fas fa-arrows-alt-v"></i><span>Espacio</span></button>
                         <button type="button" class="template-builder-palette" draggable="true" data-block="footer"><i class="far fa-address-card"></i><span>Firma</span></button>
                     </div>
+                    @include('components.email-capture-picker',['mode'=>'visual'])
                 </div></div>
                 <div class="card card-outline card-secondary"><div class="card-header"><h3 class="card-title"><i class="fas fa-magic mr-1"></i>Variables</h3></div><div class="card-body">
                     <p class="text-muted small">Selecciona un texto y añade una variable.</p><div class="template-builder-variables">

@@ -41,10 +41,10 @@
       case: ['familiars-tab','documents-tab','client-req-tab','admin-req-tab','etiquetado-tab'],
       finance: ['payments-tab','paymentspen-tab','negocios-tab'],
       meetings: ['meetings-tab'],
-      communications: ['client-communications-tab'],
+      communications: ['client-communications-tab','client-capture-tab'],
       internal: ['teamleader-migration-tab','client-tasks-tab','client-chat-tab','client-notes-tab']
     };
-    const labels = {profile: 'Información personal y cuenta', case: 'Documentos y familia', finance: 'Pagos y negocios', internal: 'Trabajo del equipo'};
+    const labels = {profile: 'Información personal y cuenta', case: 'Documentos y familia', finance: 'Pagos y negocios', communications: 'Conversaciones y formularios recibidos', internal: 'Trabajo del equipo'};
     const buttons = [...tabs.querySelectorAll('.nav-link')];
     Object.values(groups).flat().forEach((id) => {
       const button = buttons.find((candidate) => candidate.id === id);
@@ -58,7 +58,7 @@
     const display = (name) => {
       group = name;
       buttons.forEach((button) => { button.closest('li').hidden = !groups[name].includes(button.id); });
-      const singlePane = name === 'overview' || name === 'meetings' || name === 'communications';
+      const singlePane = name === 'overview' || name === 'meetings' || available(name).length === 1;
       tabs.hidden = singlePane;
       label.hidden = singlePane; label.textContent = labels[name] || '';
       areas.querySelectorAll('[data-cos-area]').forEach((button) => { button.setAttribute('aria-pressed', String(button.dataset.cosArea === name)); });

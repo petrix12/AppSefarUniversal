@@ -171,6 +171,55 @@ class AdminClientExportTest extends TestCase
             'group' => 'pay>=0', 'format' => 'sql',
         ]))->assertUnprocessable()->assertJsonValidationErrors(['group', 'format']);
     }
+    public function test_field_conditions_and_column_selection_match_preview_csv_and_xlsx_and_reject_private_fields(): void
+    {
+        User::factory()->create(['name'=>'María Pérez','email'=>'maria@example.test','pais_de_nacimiento'=>'Venezuela','pay'=>1,'passport'=>'00077'])->assignRole('Cliente');
+        User::factory()->create(['name'=>'Otra persona','pais_de_nacimiento'=>'España','pay'=>0])->assignRole('Cliente');
+        $filters=['columns'=>['passport','email','pais_de_nacimiento'],'rules'=>[
+            ['field'=>'pais_de_nacimiento','operator'=>'eq','value'=>'Venezuela'],['field'=>'pay','operator'=>'gte','value'=>'1']], 'match'=>'all'];
+        $this->actingAs($this->administrator())->get(route('admin.client-exports.index',$filters))->assertOk()->assertViewHas('clients',fn ($c)=>$c->total()===1);
+        $response=$this->get(route('admin.client-exports.download',$filters+['format'=>'csv']))->assertOk();$rows=$this->csvRows($response->streamedContent());
+        $this->assertSame(['Pasaporte / documento','Correo','País de nacimiento'],$rows[0]);$this->assertSame(['00077','maria@example.test','Venezuela'],$rows[1]);
+        $response=$this->get(route('admin.client-exports.download',$filters+['format'=>'xlsx']))->assertOk();$book=IOFactory::load($response->baseResponse->getFile()->getPathname());
+        $this->assertSame('00077',$book->getActiveSheet()->getCell('A2')->getValue());$this->assertSame(3,$book->getActiveSheet()->getHighestColumn()==='C'?3:0);$book->disconnectWorksheets();
+        $this->getJson(route('admin.client-exports.download',['columns'=>['password']]))->assertUnprocessable();
+        $this->getJson(route('admin.client-exports.download',['rules'=>[['field'=>'password','operator'=>'eq','value'=>'x']]]))->assertUnprocessable();
+        $this->getJson(route('admin.client-exports.download',['rules'=>[['field'=>'pay','operator'=>'gte','value'=>'no-numero']]]))->assertUnprocessable();
+    }
+    public function test_cos_filters_match_one_process_and_export_current_status_names(): void
+    {
+        \Schema::table('users',fn ($t)=>$t->json('arraycos')->nullable());
+        $this->artisan('migrate',['--path'=>[
+            'database/migrations/2025_12_10_093736_create_cos_table.php','database/migrations/2025_12_10_093825_create_cos_fases_table.php',
+            'database/migrations/2025_12_10_094020_create_cos_pasos_table.php','database/migrations/2025_12_10_094047_create_cos_subfases_table.php',
+        ]])->assertSuccessful();
+        $cos=\App\Models\Cos::create(['nombre'=>'Española Sefardi']);$phase=\App\Models\CosFase::create(['cos_id'=>$cos->id,'titulo'=>'genealogico','numero'=>1]);
+        $step=\App\Models\CosPaso::create(['fase_id'=>$phase->id,'numero'=>6,'titulo'=>'Investigación','nombre_corto'=>'Genealogía en proceso']);
+        $person=User::factory()->create(['email'=>'cos@example.test','arraycos'=>[['servicio'=>'Española Sefardi','currentStepGen'=>5,'currentStepJur'=>-1]]])->assignRole('Cliente');
+        User::factory()->create()->assignRole('Cliente');
+        $body=$this->actingAs($this->administrator())->get(route('admin.client-exports.download',['cos_id'=>$cos->id,'cos_step_id'=>$step->id,'columns'=>['email','cos_status'],'format'=>'csv']))->assertOk()->streamedContent();
+        $rows=$this->csvRows($body);$this->assertCount(2,$rows);$this->assertSame($person->email,$rows[1][0]);$this->assertStringContainsString('Genealogía en proceso',$rows[1][1]);
+        if ($folder=getenv('SEFAR_CRM_CAPTURE_DIR')) {
+            if (!is_dir($folder)) mkdir($folder,0777,true);
+            $html=$this->get(route('admin.client-exports.index',['cos_id'=>$cos->id,'cos_step_id'=>$step->id]))->getContent();
+            $html=preg_replace_callback('~https?://[^/"\s]+/((?:css|js|vendor|img|fonts)/[^"\s<>]*)~',fn ($m)=>'file:///'.str_replace('\\','/',public_path()).'/'.$m[1],$html);
+            file_put_contents($folder.'/export.html',$html);
+        }
+    }
+    public function test_crm_custom_fields_can_be_filtered_numerically_and_exported_in_the_selected_order(): void
+    {
+        $this->artisan('migrate',['--path'=>'database/migrations/2026_08_27_090000_create_unified_data_foundation_tables.php'])->assertSuccessful();
+        $definition=\App\Models\CustomFieldDefinition::create(['entity_type'=>'client','key'=>'score','label'=>'Puntuación','data_type'=>'number','is_active'=>true]);
+        $boolean=\App\Models\CustomFieldDefinition::create(['entity_type'=>'client','key'=>'allow_contact','label'=>'Permite contacto','data_type'=>'boolean','is_active'=>true]);
+        foreach ([['alta@example.test',100],['baja@example.test',9]] as [$email,$score]) {
+            $person=User::factory()->create(['email'=>$email])->assignRole('Cliente');
+            \App\Models\CustomFieldValue::create(['custom_field_definition_id'=>$definition->id,'entity_type'=>'client','entity_id'=>$person->id,'value'=>json_encode($score),'value_text'=>(string)$score]);
+            \App\Models\CustomFieldValue::create(['custom_field_definition_id'=>$boolean->id,'entity_type'=>'client','entity_id'=>$person->id,'value'=>json_encode($score>20),'value_text'=>$score>20?'true':'false']);
+        }
+        $body=$this->actingAs($this->administrator())->get(route('admin.client-exports.download',['format'=>'csv','columns'=>['custom.score','email'],
+            'rules'=>[['field'=>'custom.score','operator'=>'gte','value'=>'20'],['field'=>'custom.allow_contact','operator'=>'eq','value'=>'1']]]))->assertOk()->streamedContent();
+        $rows=$this->csvRows($body);$this->assertCount(2,$rows);$this->assertSame(['CRM · Puntuación','Correo'],$rows[0]);$this->assertSame(['100','alta@example.test'],$rows[1]);
+    }
 
     private function administrator(): User
     {

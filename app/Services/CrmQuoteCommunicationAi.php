@@ -23,14 +23,14 @@ class CrmQuoteCommunicationAi
         return 'Respetado/a {{nombre}},'."\n\n".'Le acompañamos con su presupuesto de {{servicio}}. Puede consultar el alcance, los honorarios y las condiciones en su propuesta. ¿Desea avanzar o necesita aclarar alguna duda? Atención al Representado está a su disposición.';
     }
 
-    public function reply(string $text, array $snapshot): array
+    public function reply(string $text, array $snapshot, array $conversation = []): array
     {
         // Unambiguous opt-outs must still stop reminders if the AI provider is unavailable.
         $plain=mb_strtolower(trim($text));
         if (preg_match('/no (?:me (?:env[ií]en|escriban)|deseo recibir|quiero recibir)|d[eé]nme de baja|unsubscribe/u',$plain)) return ['classification'=>'unsubscribe','confidence'=>100,'body'=>''];
         try {
-            $result=$this->request($this->prompt('reply').' Devuelve JSON {"classification":"positive|help|negative|unsubscribe|automatic|unknown","confidence":0,"body":"respuesta o vacío"}.',
-                $this->context($snapshot)+['incoming_message'=>mb_substr($text,0,8000)]);
+            $result=$this->request($this->prompt('reply').' Usa el historial cronológico y los presupuestos enviados como contexto; distingue los mensajes ya enviados de los pendientes. Si no hay presupuesto, responde a la consulta general con los datos conocidos. No supongas un servicio ni que un presupuesto esté pagado. Una consulta que pide ayuda se clasifica help. Nunca digas que no se envió un presupuesto si aparece en sent_quotes. Devuelve JSON {"classification":"positive|help|negative|unsubscribe|automatic|unknown","confidence":0,"body":"respuesta o vacío"}.',
+                ($snapshot?$this->context($snapshot):[])+$conversation+['incoming_message'=>mb_substr($text,0,8000)]);
             $validated=Validator::make($result,['classification'=>'required|in:positive,help,negative,unsubscribe,automatic,unknown','confidence'=>'required|integer|min:0|max:100','body'=>'nullable|string|max:2400'])->validate();
             $validated['body']=$this->text($validated['body']??'');
             return $validated;

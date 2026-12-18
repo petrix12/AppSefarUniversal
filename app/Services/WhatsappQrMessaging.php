@@ -62,6 +62,7 @@ class WhatsappQrMessaging
                     if ($sent) {
                         if ($sent->body!==$event['body']) throw new RuntimeException('Un envío QR confirmado no coincide con el evento recibido.');
                         $sent->update(['status'=>'sent','provider_message_id'=>$event['external_message_id'],'sent_at'=>$at,'error_code'=>null,'leased_until'=>null]);
+                        app(CommunicationInbox::class)->replied($sent);
                         if (!$thread->last_message_at || $at->greaterThan($thread->last_message_at)) $thread->update(['last_message_at'=>$at]);
                         continue;
                     }
@@ -112,6 +113,7 @@ class WhatsappQrMessaging
             if ($current->status==='sent' && $current->provider_message_id) return 'sent';
             $current->update(['status'=>$status,'provider_message_id'=>is_string($id)&&strlen($id)<=150?$id:null,
                 'sent_at'=>$status==='sent'?now():null,'error_code'=>$status==='sent'?null:'whatsapp_qr_unconfirmed','leased_until'=>null]);
+            if ($status==='sent') app(CommunicationInbox::class)->replied($current);
             return $status;
         });
     }

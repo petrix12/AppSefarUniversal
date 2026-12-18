@@ -6,3 +6,5 @@
 .comms-ai-preview{margin-top:10px;padding:12px;background:var(--cm-bg);border:1px solid var(--cm-line);border-radius:7px;font-size:12px}.comms-ai-preview p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;margin:8px 0 12px}
 .dark-mode .comms-optout{background:#583321;color:#ffe7db}
 @media(max-width:700px){.comms-ai-heading{flex-direction:column}.comms-ai-heading button{align-self:flex-start}}
+
+.comms-nav nav{max-height:68vh;overflow-y:auto}@media(max-width:1000px){.comms-nav nav{max-height:170px}}

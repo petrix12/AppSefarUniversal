@@ -103,10 +103,12 @@ class CrmQuoteAutomationService
             $form=data_get($incoming->headers,'form_kind');
             $analysis=in_array($form,['rejected','unsubscribed'],true)
                 ? ['classification'=>$form==='rejected'?'negative':'unsubscribe','confidence'=>100,'body'=>'']
-                : app(CrmQuoteCommunicationAi::class)->reply($incoming->body,$delivery->snapshot);
+                : (app(CommunicationAutomation::class)->enabled()
+                    ? app(CrmQuoteCommunicationAi::class)->reply($incoming->body,$delivery->snapshot,app(CommunicationConversationContext::class)->forMessage($incoming))
+                    : ['classification'=>'unknown','confidence'=>0,'body'=>'']);
             $incoming->update(['headers'=>array_merge($incoming->headers??[],['analysis'=>$analysis])]);
         }
-        $incoming->update(['classification'=>$analysis['classification'],'confidence'=>$analysis['confidence']]);
+        app(CommunicationInbox::class)->classification($incoming,$analysis['classification'],$analysis['confidence']);
         $classification=$analysis['classification'];
         if ($classification==='automatic') return null;
         if ($analysis['confidence'] < config('communications.ai_min_confidence',85) || $classification==='unknown') return null;
@@ -116,8 +118,10 @@ class CrmQuoteAutomationService
             return $this->negativeAlert($incoming,$quote);
         }
         if ($delivery->revision!==$quote->profile->revision || !in_array($classification,['positive','help'],true) || blank($analysis['body'])
-            || app(CrmQuoteEmailPreferences::class)->blocked($delivery->recipient_email)
-            || $incoming->thread->messages()->where('direction','in')->where('status','!=','deleted')->where('classification','unsubscribe')->exists()) return null;
+            || app(CrmQuoteEmailPreferences::class)->blocked($delivery->recipient_email)) return null;
+        if (!app(CommunicationAutomation::class)->enabled() || $incoming->handled_at
+            || $incoming->thread->messages()->where('classification','unsubscribe')->where('direction','in')->where('status','!=','deleted')->exists()
+            || $incoming->thread->messages()->where('reply_to_message_id',$incoming->id)->whereIn('kind',['manual','ai_reply'])->whereIn('status',['pending','processing','sent','delivered','read','uncertain'])->exists()) return null;
         if (CommunicationMessage::where('thread_id',$incoming->thread_id)->where('kind','ai_reply')->where('created_at','>=',now()->subDay())->count()>=config('communications.max_ai_replies_per_day',5)) return null;
         return app(CommunicationService::class)->enqueue($incoming->thread,[
             'kind'=>'ai_reply','quote_id'=>$quote->id,'subject'=>'Re: '.$quote->quote_number.' · '.$delivery->snapshot['service_name'],

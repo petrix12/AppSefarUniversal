@@ -2539,6 +2539,15 @@
                 <div class="tab-pane fade cos-workspace-panel" id="client-communications-panel" role="tabpanel" aria-labelledby="client-communications-tab">
                     @include('crud.users.partials.communications-inbox')
                 </div>
+                <div class="tab-pane fade cos-workspace-panel" id="client-capture-panel" role="tabpanel" aria-labelledby="client-capture-tab">
+                    <section class="card mt-4">
+                        <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap:.6rem">
+                            <h2 class="h4 mb-0">Formularios recibidos</h2>
+                            <a href="{{ route('crm.capture.client-responses',$user) }}" class="btn btn-sm btn-outline-primary">Ver todo el historial</a>
+                        </div>
+                        <div class="card-body">@include('crm.capture.partials.contact-responses',['events'=>$cosCaptureEvents??collect()])</div>
+                    </section>
+                </div>
                 @endif
                 @endif
 

@@ -1,0 +1,5 @@
+<table class="sefar-email-capture" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:22px 0;border-collapse:collapse;"><tr><td style="padding:24px;border:1px solid {{ $theme['accent-light'] }};border-left:4px solid {{ $theme['accent'] }};background:{{ $theme['primary-soft'] }};border-radius:10px;">
+<p style="margin:0 0 10px;font-size:20px;line-height:1.4;font-weight:800;color:{{ $theme['primary'] }};">{{ $asset->title }}</p>
+@if(filled($asset->body))<p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:{{ $theme['text'] }};">{!! nl2br(e($asset->body)) !!}</p>@endif
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="{{ $theme['primary'] }}" style="border-radius:8px;text-align:center;"><a class="sefar-email-action" href="{{ $url }}" style="display:inline-block;padding:14px 22px;background:{{ $theme['primary'] }};color:#ffffff;border-radius:8px;font-size:16px;line-height:1.4;font-weight:700;text-decoration:none;">{{ $asset->button }}</a></td></tr></table>
+</td></tr></table>

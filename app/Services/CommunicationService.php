@@ -52,7 +52,14 @@ class CommunicationService
         if (!$claimed) return $message->fresh()->status;
         try {
             $thread=$claimed->thread;
-            $internal=in_array($claimed->kind,['seller_notice','negative_alert'],true);
+            $internal=in_array($claimed->kind,['seller_notice','negative_alert','inbound_copy'],true);
+            if ($claimed->kind==='inbound_copy') {
+                $owner=$thread->client?->owner ?: $thread->lead?->assignee;
+                if (!$owner || $owner->hasRole('Cliente') || !filter_var($owner->email,FILTER_VALIDATE_EMAIL)) {
+                    $claimed->update(['status'=>'cancelled','leased_until'=>null]); return 'cancelled';
+                }
+                $claimed->update(['recipients'=>[$owner->email]]);
+            }
             if ($claimed->kind==='manual' && $claimed->created_by) {
                 $actor=User::findOrFail($claimed->created_by); app(CommunicationAccess::class)->thread($actor,$thread);
             }
@@ -86,6 +93,7 @@ class CommunicationService
             if (!$sent) { $claimed->update(['status'=>'cancelled','error_code'=>'recipient_suppressed','leased_until'=>null]); return 'cancelled'; }
             $claimed->update(['status'=>'sent','sent_at'=>now(),'provider_message_id'=>$claimed->mailLog?->provider_message_id,
                 'sender_email'=>$claimed->mailLog?->from_email,'leased_until'=>null]);
+            app(CommunicationInbox::class)->replied($claimed);
             return 'sent';
         } catch (\Throwable $exception) {
             $claimed->refresh();
@@ -122,6 +130,7 @@ class CommunicationService
             'body'=>$source->status==='deleted'?'':($source->text ?: '[Mensaje con contenido multimedia recibido en '.config('communications.channels.'.$source->platform,$source->platform).']'),
             'headers'=>$source->status==='deleted'?[]:array_merge($row->headers??[],['brightbean_body'=>$source->body]),'recipients'=>[], 'provider_message_id'=>$source->external_id,
             'received_at'=>$source->direction==='in'?$source->source_created_at:null,'sent_at'=>$source->direction==='out'?$source->source_created_at:null])->save();
+        if ($row->direction==='out' && in_array($row->status,['sent','delivered','read'],true)) app(CommunicationInbox::class)->replied($row);
         if (!$thread->last_message_at || $source->source_created_at->gt($thread->last_message_at)) $thread->update(['last_message_at'=>$source->source_created_at]);
     }
 }

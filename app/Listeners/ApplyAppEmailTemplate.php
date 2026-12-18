@@ -12,6 +12,13 @@ class ApplyAppEmailTemplate
     public function handle(MessageSending $event): void
     {
         $html = $event->message->getHtmlBody();
+        $captures=app(\App\Services\EmailCaptureBlocks::class);
+        $originalHtml=$html ?? '';
+        $recipient=$captures->hasReferences($originalHtml.' '.($event->message->getTextBody() ?? ''))
+            ? app(\App\Services\CrmCaptureLinks::class)->forMessage($event->message) : null;
+        if ($html) $html=$captures->html($html,false,$recipient);
+        if ($event->message->getTextBody()!==null) $event->message->text($captures->text($event->message->getTextBody(),$originalHtml,$recipient));
+        elseif ($originalHtml!==$html) $event->message->text(app(\App\Services\MarketingEmailRenderer::class)->plainText($originalHtml,true,$recipient));
         if (! $html || ! str_contains($html, 'data-sefar-email-template=')) {
             if (! $html) {
                 $html = '<p>'.nl2br(e($event->message->getTextBody() ?? '')).'</p>';

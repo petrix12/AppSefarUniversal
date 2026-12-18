@@ -9,6 +9,7 @@
         @else
             <textarea id="quote-content-{{ $key }}" name="content[{{ $key }}]" class="form-control" rows="{{ $key==='email_body'?12:(in_array($key,['benefits','introduction','conditions'])?5:3) }}">{{ old('content.'.$key,$content[$key]??'') }}</textarea>
             @if($key==='email_body')<small class="form-text text-muted">Puede usar **negrita**, *cursiva*, títulos con ## y listas con «- ». Las fases y las preguntas se destacan automáticamente. La fotografía y el diseño se aplican según el servicio.</small>@endif
+            @if($key==='email_body')@include('components.email-capture-picker',['target'=>'#quote-content-email_body'])@endif
         @endif
         @error('content.'.$key)<small class="text-danger">{{ $message }}</small>@enderror
     </div>

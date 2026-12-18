@@ -103,6 +103,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         Route::post('/enviar', [\App\Http\Controllers\CommunicationController::class,'send'])->middleware('throttle:20,1')->name('send');
         Route::post('/conversaciones/{thread}/borrador-ia', [\App\Http\Controllers\CommunicationController::class,'draftAi'])->whereNumber('thread')->middleware('throttle:10,1')->name('draft-ai');
         Route::post('/mensajes/{message}/atendido', [\App\Http\Controllers\CommunicationController::class,'handled'])->whereNumber('message')->name('handled');
+        Route::post('/mensajes/{message}/atencion', [\App\Http\Controllers\CommunicationController::class,'attention'])->whereNumber('message')->name('attention');
         Route::post('/conversaciones/{thread}/vincular', [\App\Http\Controllers\CommunicationController::class,'associate'])->whereNumber('thread')->name('associate');
         Route::get('/configuracion', [\App\Http\Controllers\CommunicationSettingsController::class,'settings'])->name('settings');
         Route::get('/configuracion/google', [\App\Http\Controllers\CommunicationGoogleMailController::class, 'redirect'])->middleware('throttle:10,1')->name('google.redirect');
@@ -120,7 +121,20 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
             ->whereNumber('qrAccount')->middleware('throttle:10,1')->name('whatsapp-qr.action');
         Route::post('/configuracion/cuenta', [\App\Http\Controllers\CommunicationSettingsController::class,'account'])->middleware('throttle:5,1')->name('account');
         Route::put('/configuracion/automatizacion', [\App\Http\Controllers\CommunicationSettingsController::class,'automation'])->name('automation');
+        Route::put('/configuracion/prompts', [\App\Http\Controllers\CommunicationSettingsController::class,'prompts'])->name('prompts');
     });
+    Route::middleware(['can:administrador','can:notCliente'])->prefix('admin/crm/capture')->name('crm.capture.')->group(function () {
+        $controller=\App\Http\Controllers\CrmCaptureController::class;
+        Route::get('/',[$controller,'listing'])->name('index');
+        Route::get('/create',[$controller,'create'])->name('create');
+        Route::post('/',[$controller,'save'])->name('store');
+        Route::get('/{asset}/edit',[$controller,'edit'])->whereNumber('asset')->name('edit');
+        Route::put('/{asset}',[$controller,'save'])->whereNumber('asset')->name('update');
+        Route::get('/{asset}/responses',[$controller,'responses'])->whereNumber('asset')->name('responses');
+    });
+    Route::get('/crm/capture/email-options',[\App\Http\Controllers\CrmCaptureController::class,'emailOptions'])->middleware('can:notCliente')->name('crm.capture.email-options');
+    Route::get('/crm/contacts/{user}/form-responses',[\App\Http\Controllers\CrmCaptureController::class,'clientResponses'])
+        ->middleware('can:notCliente')->whereNumber('user')->name('crm.capture.client-responses');
     Route::post('/adminlte/darkmode/toggle', [DarkModeController::class, 'toggle'])
         ->name('adminlte.darkmode.toggle');
 

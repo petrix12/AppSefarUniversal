@@ -19,6 +19,10 @@ class ProcessCommunications extends Command
             }
         }
         $limit=max(1,min(100,(int)$this->option('limit')));
+        if (Schema::hasTable('communication_automation_tasks')) {
+            \DB::table('communication_automation_tasks')->where(fn ($q)=>$q->where('status','pending')->orWhere(fn ($q)=>$q->where('status','processing')->where('leased_until','<',now())))
+                ->orderBy('id')->limit($limit)->get()->each(fn ($task)=>app(\App\Services\CommunicationAutomation::class)->process($task->id));
+        }
         // An interrupted provider call is reviewed instead of being sent a second time.
         CommunicationMessage::where('status','processing')->where('leased_until','<',now())->update(['status'=>'uncertain','error_code'=>'process_interrupted']);
         CrmQuoteAutomationTask::where(fn ($q)=>$q->where('status','pending')->orWhere(fn ($p)=>$p->where('status','processing')->where('leased_until','<',now())))

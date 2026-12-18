@@ -9,8 +9,9 @@ use DOMElement;
 
 class MarketingEmailRenderer
 {
-    public function plainText(string $html): string
+    public function plainText(string $html, bool $resolveCaptures=true, ?\App\Support\CrmCaptureRecipient $recipient=null): string
     {
+        $html=app(EmailCaptureBlocks::class)->html($html,$resolveCaptures?true:'source',$recipient);
         $html = preg_replace('#<(style|script)\b[^>]*>.*?</\1>#is', '', $html);
         $html = preg_replace('/<\/(?:p|h[1-6]|tr|div|li)>|<br\b[^>]*>/i', "\n", $html);
         return trim(preg_replace('/\n{3,}/', "\n\n", html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
@@ -25,14 +26,17 @@ class MarketingEmailRenderer
 
         return [
             'subject' => $this->personalize($subject, $recipient, false),
-            'html' => $this->personalize($sanitizedHtml, $recipient),
-            'text' => $this->personalize($text ?: $this->plainText($sanitizedHtml), $recipient, false),
+            'html' => $this->personalize(app(EmailCaptureBlocks::class)->html($sanitizedHtml), $recipient),
+            'text' => app(EmailCaptureBlocks::class)->text($this->personalize($text ?: $this->plainText($sanitizedHtml), $recipient, false),$sanitizedHtml),
         ];
     }
 
     public function render(MarketingCampaign $campaign, MarketingCampaignRecipient $recipient): array
     {
-        $html = $this->personalize($campaign->body_html, $recipient);
+        $captures=app(EmailCaptureBlocks::class);
+        $captureRecipient=$captures->hasReferences($campaign->body_html.' '.$campaign->body_text)
+            ? app(CrmCaptureLinks::class)->forEmail($recipient->email,['name'=>trim(($recipient->first_name ?: '').' '.($recipient->last_name ?: ''))]) : null;
+        $html = $this->personalize($captures->html($campaign->body_html,false,$captureRecipient), $recipient);
         $html = $this->rewriteLinks($html, $recipient);
         $unsubscribeUrl = route('marketing.unsubscribe.show', ['recipient' => $recipient->tracking_token]);
         $footer = '<p style="font-family:Arial,sans-serif;font-size:12px;color:#6c757d;text-align:center;margin:28px 0 0">'
@@ -46,7 +50,7 @@ class MarketingEmailRenderer
         return [
             'subject' => $this->personalize($campaign->subject, $recipient, false),
             'html' => $trackedHtml,
-            'text' => $this->personalize($campaign->body_text ?: $this->plainText($campaign->body_html), $recipient, false)
+            'text' => $captures->text($this->personalize($campaign->body_text ?: $this->plainText($campaign->body_html,true,$captureRecipient), $recipient, false),$campaign->body_html,$captureRecipient)
                 ."\n\nCancelar suscripción: {$unsubscribeUrl}",
         ];
     }

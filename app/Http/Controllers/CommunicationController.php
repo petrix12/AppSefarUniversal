@@ -35,7 +35,10 @@ class CommunicationController extends Controller
     {
         abort_unless($this->communications->ready(),503,'Aplica la migración de comunicaciones para abrir la bandeja.');
         $data=$request->validate(['thread'=>'nullable|integer|min:1','client'=>'nullable|integer|min:1','lead'=>'nullable|integer|min:1',
-            'q'=>'nullable|string|max:100','channel'=>'nullable|in:email,whatsapp,instagram,facebook,telegram','account'=>'nullable|string|regex:/^[a-f0-9]{64}$/D','folder'=>'nullable|in:all,replies,unread,negative,review,sent','quote'=>'nullable|integer|min:1','nuevo'=>'nullable|boolean']);
+            'q'=>'nullable|string|max:100','channel'=>'nullable|in:email,whatsapp,instagram,facebook,telegram','account'=>'nullable|string|regex:/^[a-f0-9]{64}$/D',
+            'folder'=>['nullable',\Illuminate\Validation\Rule::in(array_keys(\App\Services\CommunicationInbox::FOLDERS))],
+            'from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d','quote'=>'nullable|integer|min:1','nuevo'=>'nullable|boolean']);
+        if (!empty($data['from']) && !empty($data['to']) && $data['to']<$data['from']) throw ValidationException::withMessages(['to'=>'La fecha final debe ser igual o posterior a la inicial.']);
         $channelAccounts=app(\App\Services\CommunicationChannelAccounts::class)->forUser($request->user());
         $query=$this->access->scope(CommunicationThread::query(),$request->user());
         if (!empty($data['account'])) {
@@ -46,16 +49,11 @@ class CommunicationController extends Controller
         if (!empty($data['q'])) $query->where(fn ($q)=>$q->where('contact_name','like','%'.addcslashes($data['q'],'%_\\').'%')->orWhere('contact_email','like','%'.addcslashes($data['q'],'%_\\').'%'));
         if (!empty($data['channel'])) $query->where('channel',$data['channel']);
         if (!empty($data['quote'])) $query->whereHas('messages',fn ($m)=>$m->where('quote_id',$data['quote']));
+        if (!empty($data['from'])) $query->where('last_message_at','>=',\Carbon\Carbon::parse($data['from'],'America/Caracas')->startOfDay()->setTimezone(config('app.timezone')));
+        if (!empty($data['to'])) $query->where('last_message_at','<=',\Carbon\Carbon::parse($data['to'],'America/Caracas')->endOfDay()->setTimezone(config('app.timezone')));
         $folder=$data['folder']??'all';
-        if ($folder!=='all') $query->whereHas('messages',function ($m) use ($folder) {
-            if ($folder==='sent') $m->where('direction','out');
-            else { $m->where('direction','in')->where('status','!=','deleted');
-                if ($folder==='replies') $m->whereNotNull('quote_id');
-                if ($folder==='unread') $m->whereNull('handled_at');
-                if ($folder==='negative') $m->whereIn('classification',['negative','unsubscribe']);
-                if ($folder==='review') $m->whereNull('handled_at')->where(fn ($c)=>$c->whereNull('classification')->orWhere('classification','unknown')->orWhere('confidence','<',config('communications.ai_min_confidence',85)));
-            }
-        });
+        $inbox=app(\App\Services\CommunicationInbox::class);
+        $inbox->filter($query,$folder);
         if ($folder==='replies') $query->with('latestQuoteReply.quote:id,quote_number');
         $threads=$query->with('client:id,name,email,owner_id','lead:id,nombre,email,user_id','latestMessage')->withCount(['messages as pending_count'=>fn ($m)=>$m->where('direction','in')->whereNull('handled_at')->where('status','!=','deleted')->where(fn ($m)=>$m->whereNull('classification')->orWhere('classification','!=','automatic'))])
             ->orderByDesc('last_message_at')->paginate(25, ['*'], 'threads_page')->withQueryString();
@@ -67,11 +65,13 @@ class CommunicationController extends Controller
         if (!$selected && !$client && !$lead && empty($data['nuevo'])) $selected=$threads->first();
         $client??=$selected?->client; $lead??=$selected?->lead;
         $messages=$selected?$selected->messages()->with('quote:id,quote_number','senderAccount:id,email,display_name','mailLog')->latest('id')->paginate(50,['*'],'messages_page')->withQueryString():null;
+        if ($selected && !empty($data['thread']) && $messages) $inbox->read($messages->getCollection(),$request->user());
         $channels=($client || $lead)?$this->access->scope(CommunicationThread::query(),$request->user())
             ->when($client,fn ($t)=>$t->where('client_id',$client->id),fn ($t)=>$t->where('lead_id',$lead?->id))->latest('last_message_at')->get()->groupBy('channel'):collect();
         $hasUnsubscribe=$selected ? ($selected->messages()->where('direction','in')->where('status','!=','deleted')->where('classification','unsubscribe')->exists()
             || app(\App\Services\CrmQuoteEmailPreferences::class)->blocked($selected->contact_email ?: '')) : false;
         return response()->view('communications.index',compact('threads','selected','messages','client','lead','channels','folder','channelAccounts','hasUnsubscribe')+[
+            'inboxCounts'=>$inbox->counts($request->user()),
             'mailAccount'=>CommunicationMailAccount::where('user_id',$request->user()->id)->first(),'requestId'=>(string)Str::uuid(),'isAdministrator'=>$this->access->administrator($request->user()),
         ])->header('Cache-Control','private, no-store');
     }
@@ -114,7 +114,7 @@ class CommunicationController extends Controller
             if ($thread->contact_email!==$recipient) $thread->update(['contact_email'=>$recipient]);
             if (blank($data['subject']??'')) throw ValidationException::withMessages(['subject'=>'Escribe el asunto del correo.']);
         }
-        $parent=!empty($data['reply_to_message_id'])?$thread->messages()->whereKey($data['reply_to_message_id'])->where('direction','in')->firstOrFail():null;
+        $parent=!empty($data['reply_to_message_id'])?$thread->messages()->whereKey($data['reply_to_message_id'])->where('direction','in')->firstOrFail():$thread->latestIncoming()->whereNull('handled_at')->first();
         $body=trim(\App\Support\RepresentedLanguage::label($data['body']));
         if ($body==='') throw ValidationException::withMessages(['body'=>'Escribe el mensaje.']);
         if ($thread->channel!=='email' && mb_strlen($body)>4000) throw ValidationException::withMessages(['body'=>'Los mensajes de este canal admiten hasta 4.000 caracteres.']);
@@ -129,8 +129,17 @@ class CommunicationController extends Controller
     {
         $this->access->thread($request->user(),$message->thread);
         abort_unless($message->direction==='in',422);
-        $message->update(['handled_at'=>now(),'handled_by'=>$request->user()->id]);
+        $fields=['handled_at'=>now(),'handled_by'=>$request->user()->id];
+        if (app(\App\Services\CommunicationInbox::class)->ready()) $fields+=['read_at'=>$message->read_at ?: now(),'read_by'=>$message->read_by ?: $request->user()->id,'attention_required'=>false];
+        $message->forceFill($fields)->save();
         return back()->with('success','Respuesta marcada como atendida.');
+    }
+    public function attention(Request $request, CommunicationMessage $message)
+    {
+        $this->access->thread($request->user(),$message->thread);
+        abort_unless($message->direction==='in' && app(\App\Services\CommunicationInbox::class)->ready(),422);
+        $message->forceFill(['attention_required'=>true,'handled_at'=>null,'handled_by'=>null])->save();
+        return back()->with('success','Comunicación marcada para atención del equipo.');
     }
     public function associate(Request $request,CommunicationThread $thread)
     {

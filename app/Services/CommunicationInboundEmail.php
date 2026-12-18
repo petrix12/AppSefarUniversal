@@ -12,7 +12,7 @@ class CommunicationInboundEmail
         $identity=hash('sha256','email|'.config('communications.reply_to').'|'.trim($email['message_id'],"<> \t\r\n"));
         if ($existing=CommunicationMessage::where('source_key',$identity)->first()) return $existing;
         $references=$this->references(implode(' ',[$email['in_reply_to']??'',$email['references']??'']));
-        $original=$references ? CommunicationMessage::where('direction','out')->whereNotIn('kind',['seller_notice','negative_alert','test'])->whereHas('thread',fn ($q)=>$q->where('channel','email'))
+        $original=$references ? CommunicationMessage::where('direction','out')->whereNotIn('kind',['seller_notice','negative_alert','inbound_copy','test'])->whereHas('thread',fn ($q)=>$q->where('channel','email'))
             ->where(fn ($q)=>$q->whereIn('provider_message_id',$references)->orWhereHas('mailLog',fn ($m)=>$m->whereIn('provider_message_id',$references)))
             ->latest('id')->limit(20)->get()->first(fn ($m)=>in_array($from,array_map(fn ($email)=>mb_strtolower(trim($email)),$m->recipients),true)) : null;
         $delivery=$original?->quote_delivery_id ? CrmQuoteDelivery::find($original->quote_delivery_id) : null;
@@ -42,6 +42,7 @@ class CommunicationInboundEmail
             'classification'=>$auto?'automatic':null,'received_at'=>$email['received_at']??now(),
         ]);
         $thread->update(['last_message_at'=>now()]);
+        if ($row->wasRecentlyCreated && !$auto) app(CommunicationAutomation::class)->received($row);
         if ($row->wasRecentlyCreated && !$auto && $quoteId) app(CrmQuoteAutomationService::class)->incoming($row);
         return $row;
     }

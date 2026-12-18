@@ -20,7 +20,8 @@
     </td></tr>
     <tr><td class="sefar-email-header" style="padding:28px 32px 8px;font-size:16px;line-height:1.75;">
         @foreach($blocks as $block)
-            @if($block['type']==='phase' || $block['type']==='heading')
+            @if($block['type']==='capture'){{ $block['html'] }}
+            @elseif($block['type']==='phase' || $block['type']==='heading')
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;margin:12px 0 20px;border-collapse:collapse;"><tr><td style="padding:17px 20px;border-left:4px solid {{ $theme['accent'] }};background:{{ $theme['primary-soft'] }};">
                     <h2 style="margin:0;font-size:20px;line-height:1.4;color:{{ $theme['primary'] }};font-weight:800;">{{ $block['html'] }}</h2>
                 </td></tr></table>

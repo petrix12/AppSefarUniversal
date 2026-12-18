@@ -48,6 +48,11 @@ class CosStatusEmailTemplates
         ];
         $subject = $row?->subject ?? 'Actualización de tu proceso';
         $html = $row?->body_html ?? view('mail.cos-status-default', ['vars' => $vars])->render();
+        $authoredHtml=$html;
+        $captures=app(EmailCaptureBlocks::class);
+        $recipient=$captures->hasReferences($html.' '.$row?->body_text) && $user->hasRole('Cliente')
+            ? app(CrmCaptureLinks::class)->forEmail($user->email, [], $user) : null;
+        $html=$captures->html($html,false,$recipient);
         $text = $row?->body_text;
         $substitute = fn ($value, $escape) => preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/i', fn ($m) => $escape ? e((string)($vars[$m[1]] ?? '')) : (string)($vars[$m[1]] ?? ''), $value);
         $subject = preg_replace('/[\r\n]+/', ' ', $substitute($subject, false));
@@ -58,6 +63,7 @@ class CosStatusEmailTemplates
         }, $html);
         $html = app(MarketingEmailRenderer::class)->sanitize($substitute($html, true));
         $text = $text ? $substitute($text, false) : app(MarketingEmailRenderer::class)->plainText($html);
+        $text=$captures->text($text,$authoredHtml,$recipient);
         return ['subject' => $subject, 'html' => $html, 'text' => $text, 'template_id' => $row?->id];
     }
 }
