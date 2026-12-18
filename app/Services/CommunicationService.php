@@ -52,6 +52,7 @@ class CommunicationService
         if (!$claimed) return $message->fresh()->status;
         try {
             $thread=$claimed->thread;
+            $sharedSender=$claimed->kind==='manual' && data_get($claimed->headers,'sender')==='app';
             $internal=in_array($claimed->kind,['seller_notice','negative_alert','inbound_copy'],true);
             if ($claimed->kind==='inbound_copy') {
                 $owner=$thread->client?->owner ?: $thread->lead?->assignee;
@@ -62,6 +63,10 @@ class CommunicationService
             }
             if ($claimed->kind==='manual' && $claimed->created_by) {
                 $actor=User::findOrFail($claimed->created_by); app(CommunicationAccess::class)->thread($actor,$thread);
+            }
+            if ($sharedSender) {
+                abort_unless(isset($actor) && app(CommunicationAccess::class)->administrator($actor) && !$claimed->sender_account_id && $thread->channel==='email',403);
+                app(SharedCommunicationMail::class)->accountFor($actor,'app');
             }
             if (!$internal && $thread->client) app(ClientRestrictionService::class)->assertDeliverable($thread->client);
             if ($thread->whatsapp_qr_account_id) return app(WhatsappQrMessaging::class)->send($claimed);
@@ -86,8 +91,9 @@ class CommunicationService
                 throw ValidationException::withMessages(['contact'=>'Cambió el correo del contacto; revise el destinatario antes de volver a enviar.']);
             }
             if ($account && !$account->ready()) throw ValidationException::withMessages(['account'=>'La cuenta de correo necesita una prueba de envío.']);
-            if ($claimed->kind==='manual' && !$account?->ready()) throw ValidationException::withMessages(['account'=>'Configure y pruebe su correo antes de enviar.']);
-            $mailer=app(SellerMailAccountService::class)->mailer($account,$internal || (!$account && $claimed->quote?->profile?->delivery_provider==='ses'));
+            if ($claimed->kind==='manual' && !$sharedSender && (!$account?->ready() || (isset($actor) && (int)$account->user_id!==(int)$actor->id))) throw ValidationException::withMessages(['account'=>'Configure y pruebe su correo antes de enviar.']);
+            $mailer=$sharedSender ? app(SharedCommunicationMail::class)->mailer()
+                : app(SellerMailAccountService::class)->mailer($account,$internal || (!$account && $claimed->quote?->profile?->delivery_provider==='ses'));
             $sent=$mailer->to($claimed->recipients)->send(new \App\Mail\CommunicationMail($claimed));
             $claimed->refresh();
             if (!$sent) { $claimed->update(['status'=>'cancelled','error_code'=>'recipient_suppressed','leased_until'=>null]); return 'cancelled'; }

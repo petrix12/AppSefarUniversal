@@ -16,7 +16,8 @@
     $folderLabels=\App\Services\CommunicationInbox::FOLDERS;
     $isEmail=!$selected || $selected->channel==='email';
     $isExternal=filled($selected?->external_source);
-    $canCompose=($selected || $client || $lead) && (!$isEmail || $mailAccount?->ready());
+    $sharedSenderReady=$isAdministrator && app(\App\Services\SharedCommunicationMail::class)->ready();
+    $canCompose=($selected || $client || $lead) && (!$isEmail || $mailAccount?->ready() || $sharedSenderReady);
     $aiReplies=$messages?->getCollection()->filter(fn ($entry)=>$entry->direction==='in' && $entry->status!=='deleted' && $entry->classification!=='automatic' && $entry->quote_id);
     $aiDefault=request('quote') ? $aiReplies?->first(fn ($entry)=>(int)$entry->quote_id===(int)request('quote')) : $aiReplies?->first();
     $aiDefaultSubject=$aiDefault ? (\Illuminate\Support\Str::startsWith($aiDefault->subject??'','Re:') ? $aiDefault->subject : 'Re: '.($aiDefault->subject ?: ($aiDefault->quote ? 'Presupuesto '.$aiDefault->quote->quote_number : 'Su consulta'))) : '';
@@ -114,7 +115,8 @@
             <form method="POST" action="{{ route('communications.send') }}" class="comms-compose" id="comms-compose">@csrf
                 <input type="hidden" name="request_id" value="{{ $requestId }}"><input type="hidden" name="thread_id" value="{{ $selected?->id }}"><input type="hidden" name="client_id" value="{{ $client?->id }}"><input type="hidden" name="lead_id" value="{{ $lead?->id }}"><input type="hidden" name="reply_to_message_id" id="comms-reply-id">
                 @if($isEmail && $hasUnsubscribe)<div class="comms-optout" role="note"><strong>Solicitud de no recibir correos</strong><span>Esta conversación registra una solicitud anterior de no recibir más correos. Revisa la preferencia del representado antes de enviar.</span></div>@endif
-                <div class="comms-sender"><span>{{ $isEmail?'De:':'Canal:' }} <strong>{{ $isEmail?($mailAccount?->ready()?$mailAccount->email:'Configura tu cuenta de correo'):($labels[$selected->channel]??$selected->channel) }}</strong></span><span id="comms-reply-label"></span></div>
+                @if($isEmail)@include('components.communication-sender',['account'=>$mailAccount,'id'=>'comms-sender'])@endif
+                <div class="comms-sender">@unless($isEmail)<span>Canal: <strong>{{ $labels[$selected->channel]??$selected->channel }}</strong></span>@endunless<span id="comms-reply-label"></span></div>
                 @if($isEmail)<label class="sr-only" for="comms-subject">Asunto</label><input id="comms-subject" name="subject" maxlength="180" placeholder="Asunto del correo" value="{{ old('subject') }}" required>@endif
                 <label class="sr-only" for="comms-body">Mensaje</label><textarea id="comms-body" name="body" rows="5" maxlength="{{ $isEmail?12000:4000 }}" placeholder="Escribe un mensaje cercano, claro y directo…" required>{{ old('body') }}</textarea>
                 @if($isEmail)@include('components.email-capture-picker',['target'=>'#comms-body'])@endif

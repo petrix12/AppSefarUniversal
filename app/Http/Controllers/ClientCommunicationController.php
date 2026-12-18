@@ -50,7 +50,7 @@ class ClientCommunicationController extends Controller
         $data = $request->validate([
             'request_id' => 'required|uuid', 'thread_id' => 'nullable|integer|min:1',
             'subject' => 'nullable|string|max:180', 'body' => 'required|string|max:12000',
-            'reply_to_message_id' => 'nullable|integer|min:1',
+            'reply_to_message_id' => 'nullable|integer|min:1', 'sender' => 'nullable|in:personal,app',
         ]);
         $thread = !empty($data['thread_id'])
             ? $this->thread($user, (int) $data['thread_id'])
@@ -58,8 +58,8 @@ class ClientCommunicationController extends Controller
         abort_unless($thread->channel === 'email', 422, 'Desde COS solo se pueden iniciar conversaciones por correo.');
         abort_if(filled($thread->external_source), 422, 'Este historial se importa desde una plataforma externa. Responde desde su plataforma de origen.');
 
-        $account = CommunicationMailAccount::where('user_id', $request->user()->id)->first();
-        if (!$account?->ready()) throw ValidationException::withMessages(['body' => 'Configura y prueba tu correo para enviar desde tu dirección.']);
+        $sender=$data['sender']??'personal';
+        $account=app(\App\Services\SharedCommunicationMail::class)->accountFor($request->user(),$sender);
         if (blank($data['subject'] ?? '')) throw ValidationException::withMessages(['subject' => 'Escribe el asunto del correo.']);
         $recipient = $user->email;
         if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) throw ValidationException::withMessages(['body' => 'Este contacto necesita un correo válido.']);
@@ -71,10 +71,11 @@ class ClientCommunicationController extends Controller
         if ($body === '') throw ValidationException::withMessages(['body' => 'Escribe el mensaje.']);
         $message = $this->communications->enqueue($thread, [
             'created_by' => $request->user()->id, 'subject' => $data['subject'], 'body' => $body,
-            'sender_account_id' => $account->id, 'reply_to_message_id' => $parent?->id,
-            'quote_id' => $parent?->quote_id, 'headers' => ['in_reply_to' => $parent?->provider_message_id],
+            'sender_account_id' => $account?->id, 'reply_to_message_id' => $parent?->id,
+            'quote_id' => $parent?->quote_id, 'headers' => ['in_reply_to' => $parent?->provider_message_id,'sender'=>$sender],
         ], 'manual:' . $request->user()->id . ':' . $data['request_id']);
-        abort_unless((int) $message->thread_id === (int) $thread->id && $message->body === $body && $message->subject === $data['subject'], 409, 'El envío ya fue utilizado para otro mensaje.');
+        abort_unless((int)$message->created_by===(int)$request->user()->id && (int) $message->thread_id === (int) $thread->id && $message->body === $body && $message->subject === $data['subject']
+            && (int)$message->sender_account_id===(int)$account?->id && data_get($message->headers,'sender','personal')===$sender, 409, 'El envío ya fue utilizado para otro mensaje.');
         \App\Jobs\SendCommunication::dispatchAfterResponse($message->id);
         return redirect()->to(route('crud.users.edit', $user) . '#client-communications-panel')->with('success', 'Mensaje en cola.');
     }

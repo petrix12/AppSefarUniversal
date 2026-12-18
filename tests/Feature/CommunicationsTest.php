@@ -92,6 +92,104 @@ class CommunicationsTest extends TestCase
     }
     private function messages() { return app(MailManager::class)->mailer('array')->getSymfonyTransport()->messages(); }
 
+    private function sharedMailbox(bool $tested=true): \App\Services\SharedCommunicationMail
+    {
+        foreach (['host'=>'smtp.example.test','port'=>'587','encryption'=>'tls','username'=>'app@sefaruniversal.eu','password'=>\Illuminate\Support\Facades\Crypt::encryptString('shared-private-password')] as $key=>$value) {
+            \App\Models\Setting::set('communications.shared_smtp_'.$key,$value);
+        }
+        $service=$this->partialMock(\App\Services\SharedCommunicationMail::class);
+        $service->shouldReceive('transport')->andReturnUsing(fn ()=>app(MailManager::class)->mailer('array')->getSymfonyTransport())->byDefault();
+        \App\Models\Setting::set('communications.shared_enabled','1');
+        \App\Models\Setting::set('communications.shared_tested_fingerprint',$tested?$service->fingerprint():'');
+        return $service;
+    }
+
+    public function test_administrator_can_send_from_the_shared_mailbox_without_a_personal_account_even_when_ses_is_active(): void
+    {
+        $this->sharedMailbox();\App\Models\Setting::set('app_mail.provider','ses');$this->actingAs($this->admin);
+        $this->get(route('crud.users.communications.index',$this->person))->assertOk()->assertSee('value="app" selected',false)->assertSee('Enviar correo');
+        $payload=['client_id'=>$this->person->id,'request_id'=>(string)Str::uuid(),'sender'=>'app','subject'=>'Su consulta','body'=>'Le acompañamos en su siguiente paso.',
+            'from'=>'other@example.test','sender_account_id'=>123];
+        $this->post(route('communications.send'),$payload)->assertRedirect();$this->post(route('communications.send'),$payload)->assertRedirect();
+        $row=CommunicationMessage::sole();$this->assertNull($row->sender_account_id);$this->assertSame($this->admin->id,$row->created_by);$this->assertSame('app',data_get($row->headers,'sender'));
+        $this->assertSame('sent',app(CommunicationService::class)->send($row));$this->assertSame('sent',app(CommunicationService::class)->send($row));$this->assertCount(1,$this->messages());
+        $email=$this->messages()->sole()->getOriginalMessage();$this->assertSame('app@sefaruniversal.eu',$email->getFrom()[0]->getAddress());
+        $this->assertSame('app@sefaruniversal.eu',$email->getReplyTo()[0]->getAddress());$this->assertSame($this->person->email,$email->getTo()[0]->getAddress());
+        $this->assertStringContainsString('sefar-email-card',$email->getHtmlBody());$this->assertStringNotContainsString('shared-private-password',$email->toString());
+        $this->assertSame('app_smtp',$row->fresh()->mailLog->provider);$this->assertSame('app@sefaruniversal.eu',$row->fresh()->sender_email);
+        $this->account($this->admin);$payload['sender']='personal';$this->post(route('communications.send'),$payload)->assertStatus(409);
+        $this->assertSame(1,CommunicationMessage::count());Http::assertNothingSent();
+    }
+    public function test_administrator_selects_either_identity_from_the_inbox_and_the_represented_profile(): void
+    {
+        $this->sharedMailbox();$this->account($this->admin);$this->actingAs($this->admin);
+        $this->get(route('communications.index',['client'=>$this->person->id]))->assertOk()->assertSee('id="comms-sender"',false)->assertSee('value="app"',false)->assertSee('app@sefaruniversal.eu · Correo de la app');
+        $this->get(route('crud.users.communications.index',$this->person))->assertOk()->assertSee('id="cos-comms-sender"',false)->assertSee('value="app"',false)->assertSee('Enviar correo');
+        $this->post(route('crud.users.communications.send',$this->person),['request_id'=>(string)Str::uuid(),'sender'=>'app','subject'=>'Desde su ficha','body'=>'Su siguiente paso queda registrado.'])->assertRedirect();
+        $shared=CommunicationMessage::sole();$this->assertSame('sent',app(CommunicationService::class)->send($shared));
+        $this->post(route('communications.send'),['client_id'=>$this->person->id,'request_id'=>(string)Str::uuid(),'sender'=>'personal','subject'=>'Desde mi cuenta','body'=>'Un mensaje personal.'])->assertRedirect();
+        $personal=CommunicationMessage::latest('id')->first();$this->assertSame('sent',app(CommunicationService::class)->send($personal));
+        $this->assertSame($this->admin->email,$personal->fresh()->sender_email);$this->assertSame('seller_smtp',$personal->fresh()->mailLog->provider);
+        $this->assertSame('app@sefaruniversal.eu',$shared->fresh()->sender_email);
+        if ($folder=getenv('SEFAR_SHARED_SENDER_DIR')) {
+            if (!is_dir($folder)) mkdir($folder,0777,true);
+            $local=fn ($html)=>preg_replace_callback('~https?://[^/"\s]+/((?:css|js|vendor|img|fonts)/[^"\s<>]*)~',fn ($m)=>'file:///'.str_replace('\\','/',public_path()).'/'.$m[1],$html);
+            file_put_contents($folder.'/inbox.html',$local($this->get(route('communications.index',['client'=>$this->person->id]))->getContent()));
+            file_put_contents($folder.'/profile.html',$local($this->get(route('crud.users.communications.index',$this->person))->getContent()));
+            file_put_contents($folder.'/shared-settings.html',$local($this->get(route('communications.settings'))->getContent()));
+        }
+    }
+    public function test_a_seller_cannot_select_or_forge_the_shared_sender_and_revoking_admin_blocks_a_queued_send(): void
+    {
+        $this->sharedMailbox();$this->account();$this->actingAs($this->seller);
+        $this->get(route('communications.index',['client'=>$this->person->id]))->assertOk()->assertDontSee('name="sender"',false);
+        $this->get(route('crud.users.communications.index',$this->person))->assertOk()->assertDontSee('name="sender"',false);
+        $payload=['client_id'=>$this->person->id,'request_id'=>(string)Str::uuid(),'sender'=>'app','subject'=>'No autorizado','body'=>'Mensaje'];
+        $this->post(route('communications.send'),$payload)->assertForbidden();$this->post(route('crud.users.communications.send',$this->person),$payload)->assertForbidden();
+        $this->post(route('communications.shared-account'),['action'=>'disconnect'])->assertForbidden();
+        $thread=app(CommunicationService::class)->emailThread($this->person);
+        $forged=app(CommunicationService::class)->enqueue($thread,['kind'=>'manual','created_by'=>$this->seller->id,'subject'=>'Forjado','body'=>'No enviar','headers'=>['sender'=>'app']],'forged-shared');
+        $this->assertSame('failed',app(CommunicationService::class)->send($forged));$this->assertCount(0,$this->messages());
+        $this->actingAs($this->admin)->post(route('communications.send'),$payload)->assertRedirect();$queued=CommunicationMessage::latest('id')->first();
+        $this->admin->syncRoles('Ventas');$this->assertSame('failed',app(CommunicationService::class)->send($queued));$this->assertCount(0,$this->messages());
+    }
+    public function test_shared_configuration_requires_a_test_stays_encrypted_and_can_be_paused_before_delivery(): void
+    {
+        $service=$this->sharedMailbox(false);$this->assertFalse($service->ready());$this->actingAs($this->admin);
+        $this->post(route('communications.send'),['client_id'=>$this->person->id,'request_id'=>(string)Str::uuid(),'sender'=>'app','subject'=>'Consulta','body'=>'Texto'])->assertSessionHasErrors('sender');
+        $data=['action'=>'test','shared_host'=>'smtp.example.test','shared_port'=>587,'shared_encryption'=>'tls','shared_username'=>'app@sefaruniversal.eu','shared_password'=>''];
+        $this->post(route('communications.shared-account'),$data)->assertSessionHasNoErrors()->assertRedirect();$this->assertTrue($service->ready());
+        $message=$this->messages()->sole()->getOriginalMessage();$this->assertSame($this->admin->email,$message->getTo()[0]->getAddress());$this->assertSame('app@sefaruniversal.eu',$message->getFrom()[0]->getAddress());
+        $this->assertNotSame('shared-private-password',\App\Models\Setting::get('communications.shared_smtp_password'));
+        $this->get(route('communications.settings'))->assertOk()->assertSee('Correo compartido de la app')->assertDontSee('shared-private-password');
+        $this->actingAs($this->seller)->get(route('communications.settings'))->assertOk()->assertDontSee('id="shared-mail"',false)->assertDontSee('shared-private-password');
+        $this->actingAs($this->admin);$data['action']='save';$this->post(route('communications.shared-account'),$data)->assertSessionHasNoErrors();$this->assertTrue($service->ready());
+        $this->post(route('communications.send'),['client_id'=>$this->person->id,'request_id'=>(string)Str::uuid(),'sender'=>'app','subject'=>'Pendiente','body'=>'En cola'])->assertRedirect();$queued=CommunicationMessage::sole();
+        $this->post(route('communications.shared-account'),['action'=>'disconnect'])->assertRedirect();$this->assertFalse($service->ready());
+        $this->assertSame('failed',app(CommunicationService::class)->send($queued));$this->assertCount(1,$this->messages());
+    }
+    public function test_changing_shared_credentials_invalidates_the_test_and_a_failed_test_does_not_reenable_it(): void
+    {
+        $service=$this->sharedMailbox();$this->actingAs($this->admin);
+        $data=['action'=>'save','shared_host'=>'changed.example.test','shared_port'=>465,'shared_encryption'=>'ssl','shared_username'=>'app@sefaruniversal.eu','shared_password'=>'new-shared-private-password'];
+        $this->post(route('communications.shared-account'),$data)->assertSessionHasNoErrors();$this->assertFalse($service->ready());
+        $service->shouldReceive('transport')->andThrow(new \Symfony\Component\Mailer\Exception\TransportException('private test transport failure'))->once();
+        $data['action']='test';$this->post(route('communications.shared-account'),$data)->assertSessionHasErrors('shared_mail')->assertSessionMissing('_old_input.shared_password');
+        $this->assertFalse($service->ready());$this->assertCount(0,$this->messages());$this->assertSame(0,CommunicationMessage::count());
+        $this->get(route('communications.settings'))->assertOk()->assertDontSee('new-shared-private-password')->assertDontSee('private test transport failure');
+    }
+    public function test_shared_smtp_can_reuse_the_central_google_mailbox_credentials_without_exposing_them(): void
+    {
+        config(['mail.mailers.smtp.username'=>'another@example.test','mail.mailers.smtp.password'=>'unrelated-smtp-password']);
+        \App\Models\Setting::set('communications.imap_host','imap.gmail.com');\App\Models\Setting::set('communications.imap_username','app@sefaruniversal.eu');
+        \App\Models\Setting::set('communications.imap_password',\Illuminate\Support\Facades\Crypt::encryptString('central-mail-password'));
+        $service=app(\App\Services\SharedCommunicationMail::class);$settings=$service->settings();
+        $this->assertSame('smtp.gmail.com',$settings['host']);$this->assertSame('central-mail-password',$settings['password']);$this->assertFalse($service->ready());
+        $this->actingAs($this->admin)->get(route('communications.settings'))->assertOk()->assertSee('smtp.gmail.com')->assertDontSee('central-mail-password')->assertDontSee('unrelated-smtp-password');
+        config(['mail.mailers.smtp.username'=>'app@sefaruniversal.eu','mail.mailers.smtp.host'=>'central-smtp.example.test','mail.mailers.smtp.password'=>'central-smtp-password']);
+        $settings=$service->settings();$this->assertSame('central-smtp.example.test',$settings['host']);$this->assertSame('central-smtp-password',$settings['password']);
+    }
+
     public function test_general_incoming_mail_uses_conversation_and_sent_quotes_and_copies_the_current_seller_once(): void
     {
         $delivery=$this->sent();$this->account();$captured=null;

@@ -13,9 +13,11 @@
             <p class="text-muted">Todavía no hay conversaciones registradas.</p>
             <form method="POST" action="{{ route('crud.users.communications.send', $user) }}" class="border rounded p-3">
                 @csrf<input type="hidden" name="request_id" value="{{ $cosCommunicationRequestId }}">
+                @include('components.communication-sender',['account'=>$cosCommunicationAccount,'id'=>'cos-comms-sender'])
                 <label for="cos-comms-subject">Asunto</label><input id="cos-comms-subject" class="form-control mb-2" name="subject" maxlength="180" required value="{{ old('subject') }}">
                 <label for="cos-comms-body">Mensaje</label><textarea id="cos-comms-body" class="form-control mb-2" name="body" rows="4" maxlength="12000" required>{{ old('body') }}</textarea>
-                @if($cosCommunicationAccount?->ready())<button class="btn btn-primary">Enviar correo</button>@else<a class="btn btn-outline-primary" href="{{ route('communications.settings') }}">Configurar y probar correo</a>@endif
+                @include('components.email-capture-picker',['target'=>'#cos-comms-body'])
+                @if($cosCommunicationAccount?->ready() || (app(\App\Services\CommunicationAccess::class)->administrator(auth()->user()) && app(\App\Services\SharedCommunicationMail::class)->ready()))<button class="btn btn-primary">Enviar correo</button>@else<a class="btn btn-outline-primary" href="{{ route('communications.settings') }}">Configurar y probar correo</a>@endif
             </form>
         @else
             <div class="row">
@@ -49,10 +51,11 @@
                         <form method="POST" action="{{ route('crud.users.communications.send', $user) }}" class="border rounded p-3">
                             @csrf<input type="hidden" name="request_id" value="{{ $cosCommunicationRequestId }}"><input type="hidden" name="thread_id" value="{{ $cosCommunicationThread?->id }}">
                             <input type="hidden" name="reply_to_message_id" value="{{ $cosCommunicationMessages->where('direction', 'in')->last()?->id }}">
+                            @include('components.communication-sender',['account'=>$cosCommunicationAccount,'id'=>'cos-comms-sender'])
                             <label for="cos-comms-subject">Asunto</label><input id="cos-comms-subject" class="form-control mb-2" name="subject" maxlength="180" required value="{{ old('subject', $cosCommunicationMessages->last()?->subject) }}">
                             <label for="cos-comms-body">Mensaje</label><textarea id="cos-comms-body" class="form-control mb-2" name="body" rows="4" maxlength="12000" required>{{ old('body') }}</textarea>
                             @include('components.email-capture-picker',['target'=>'#cos-comms-body'])
-                            @if($cosCommunicationAccount?->ready())<button class="btn btn-primary">Enviar correo</button>@else<a class="btn btn-outline-primary" href="{{ route('communications.settings') }}">Configurar y probar correo</a>@endif
+                            @if($cosCommunicationAccount?->ready() || (app(\App\Services\CommunicationAccess::class)->administrator(auth()->user()) && app(\App\Services\SharedCommunicationMail::class)->ready()))<button class="btn btn-primary">Enviar correo</button>@else<a class="btn btn-outline-primary" href="{{ route('communications.settings') }}">Configurar y probar correo</a>@endif
                         </form>
                     @elseif($cosCommunicationThread->external_source)
                         <p class="alert alert-info mb-0">Historial importado desde {{ $cosCommunicationThread->external_source }}. Responde desde su plataforma de origen.</p>

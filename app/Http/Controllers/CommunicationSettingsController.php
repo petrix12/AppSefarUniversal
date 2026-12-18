@@ -4,7 +4,7 @@ use App\Exceptions\CommunicationMailboxConnectionException;
 use App\Models\{CommunicationMailAccount,Setting,CommunicationMessage};
 use App\Services\{CommunicationAccess,CommunicationMailbox,CrmQuoteCommunicationAi,SellerMailAccountService};
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\{Crypt,Schema};
+use Illuminate\Support\Facades\{Crypt,DB,Schema};
 use Illuminate\Validation\ValidationException;
 
 class CommunicationSettingsController extends Controller
@@ -14,16 +14,56 @@ class CommunicationSettingsController extends Controller
         abort_unless(Schema::hasTable('communication_mail_accounts'),503,'Aplica la migración de comunicaciones.');
         $admin=app(CommunicationAccess::class)->administrator($request->user());
         $mailbox=app(CommunicationMailbox::class)->settings(); unset($mailbox['password']);
+        $sharedMail=$admin?app(\App\Services\SharedCommunicationMail::class)->settings():[];unset($sharedMail['password']);
         return response()->view('communications.settings',[
             'account'=>CommunicationMailAccount::where('user_id',$request->user()->id)->first(),'isAdministrator'=>$admin,
             'googleConnected'=>filled(CommunicationMailAccount::where('user_id',$request->user()->id)->value('google_refresh_token')),
             'googleConfigured'=>app(\App\Services\GoogleMailAccountService::class)->configured(),
             'mailbox'=>$mailbox,'mailboxReady'=>app(CommunicationMailbox::class)->ready(),
+            'sharedMail'=>$sharedMail,'sharedMailReady'=>$admin && app(\App\Services\SharedCommunicationMail::class)->ready(),
             'lastSync'=>\App\Models\Setting::get('communications.imap_last_sync'),
             'lastSyncError'=>\App\Models\Setting::get('communications.imap_last_error_at'),
             'summaryPrompt'=>app(CrmQuoteCommunicationAi::class)->prompt('summary'),'replyPrompt'=>app(CrmQuoteCommunicationAi::class)->prompt('reply'),
             'autoReplyEnabled'=>app(\App\Services\CommunicationAutomation::class)->enabled(),
         ])->header('Cache-Control','private, no-store');
+    }
+    public function sharedAccount(Request $request)
+    {
+        abort_unless(app(CommunicationAccess::class)->administrator($request->user()),403);
+        abort_unless(Schema::hasTable('settings'),503,'Aplica la migración de configuración antes de conectar el buzón.');
+        $action=$request->validate(['action'=>'required|in:save,test,disconnect'])['action'];
+        if ($action==='disconnect') {
+            Setting::set('communications.shared_enabled','0');Setting::set('communications.shared_tested_fingerprint','');
+            return back()->with('success','Envíos desde el buzón compartido pausados.');
+        }
+        $data=$request->validate(['shared_host'=>'required|string|max:200|regex:/^[a-zA-Z0-9.-]+$/D',
+            'shared_port'=>'required|integer|in:465,587,2525','shared_encryption'=>'required|in:tls,ssl',
+            'shared_username'=>'required|string|max:254','shared_password'=>'nullable|string|max:1000']);
+        $service=app(\App\Services\SharedCommunicationMail::class);$settings=$service->settings();$previous=$service->fingerprint($settings);
+        foreach (['host','port','encryption','username'] as $key) $settings[$key]=$data['shared_'.$key];
+        $settings['port']=(int)$settings['port'];
+        if (filled($data['shared_password']??null)) $settings['password']=$data['shared_password'];
+        if (blank($settings['password'])) throw ValidationException::withMessages(['shared_password'=>'Introduce las credenciales autorizadas del buzón compartido.']);
+        DB::transaction(function () use ($settings,$previous,$service,$action,$request) {
+            foreach (['host','port','encryption','username'] as $key) Setting::set('communications.shared_smtp_'.$key,(string)$settings[$key]);
+            Setting::set('communications.shared_smtp_password',Crypt::encryptString($settings['password']));
+            Setting::set('communications.shared_enabled','1');Setting::set('communications.shared_updated_by',(string)$request->user()->id);
+            if (!hash_equals($previous,$service->fingerprint($settings)) || $action==='test') Setting::set('communications.shared_tested_fingerprint','');
+        });
+        if ($action==='test') {
+            try {
+                $testedFingerprint=$service->fingerprint();
+                $test=new CommunicationMessage(['subject'=>'Prueba del buzón compartido · Sefar Universal','kind'=>'test','recipients'=>[$request->user()->email],
+                    'body'=>'Esta prueba confirma el envío desde app@sefaruniversal.eu para los administradores de Sefar Universal.']);
+                $sent=$service->mailer(true)->to($request->user()->email)->send(new \App\Mail\CommunicationMail($test));
+                if (!$sent) throw new \RuntimeException('Prueba sin confirmar.');
+                if (!hash_equals($testedFingerprint,$service->fingerprint())) throw new \RuntimeException('La configuración cambió durante la prueba.');
+                Setting::set('communications.shared_tested_fingerprint',$testedFingerprint);
+            } catch (\Throwable $e) {
+                throw ValidationException::withMessages(['shared_mail'=>'No se pudo confirmar el envío desde app@sefaruniversal.eu. Revisa el servidor y las credenciales del buzón compartido.']);
+            }
+        }
+        return back()->with('success',$action==='test'?'Buzón compartido probado y disponible para los administradores.':'Configuración compartida guardada. Envía una prueba para habilitar el remitente.');
     }
     public function account(Request $request)
     {

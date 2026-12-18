@@ -23,7 +23,7 @@ class AppMailTransport implements TransportInterface
 {
     public ?AppMailLog $lastLog = null;
 
-    public function __construct(private ?string $providerOverride = null, private bool $isTest = false, private ?int $sellerAccountId = null) {}
+    public function __construct(private ?string $providerOverride = null, private bool $isTest = false, private ?int $sellerAccountId = null, private bool $sharedMailbox = false) {}
 
     public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
     {
@@ -31,7 +31,10 @@ class AppMailTransport implements TransportInterface
         // Resolve on every send, including long-lived queue workers.
         $provider = $this->providerOverride ?? $settings->provider();
         $account = null;
-        if ($this->sellerAccountId) {
+        if ($this->sharedMailbox) {
+            if ($this->sellerAccountId || (!$this->isTest && !app(\App\Services\SharedCommunicationMail::class)->ready())) throw new TransportException('Configure y pruebe el buzón compartido antes de enviar.');
+            $provider = 'app_smtp';
+        } elseif ($this->sellerAccountId) {
             $account = \App\Models\CommunicationMailAccount::findOrFail($this->sellerAccountId);
             if (!$this->isTest && !$account->ready()) throw new TransportException('Configure y pruebe el correo del vendedor antes de enviar.');
             $provider = filled($account->google_refresh_token) ? 'google_gmail' : 'seller_smtp';
@@ -43,7 +46,13 @@ class AppMailTransport implements TransportInterface
         $recipients = array_values(array_filter($envelope->getRecipients(), fn ($recipient) => ! $delivery->blocked($recipient->getAddress())));
         if (! $recipients) return null;
         $envelope = new Envelope($envelope->getSender(), $recipients);
-        if ($account && $message instanceof Email) {
+        if ($this->sharedMailbox && $message instanceof Email) {
+            $sender = new Address(\App\Services\SharedCommunicationMail::ADDRESS, 'Sefar Universal');
+            $message->from($sender);
+            $message->getHeaders()->remove('Sender');$message->getHeaders()->remove('Return-Path');
+            $message->replyTo(\App\Services\SharedCommunicationMail::ADDRESS);
+            $envelope = new Envelope($sender, $envelope->getRecipients());
+        } elseif ($account && $message instanceof Email) {
             $sender = new Address($account->email, $account->display_name);
             $message->from($sender);
             $message->getHeaders()->remove('Sender'); $message->getHeaders()->remove('Return-Path');
@@ -88,8 +97,9 @@ class AppMailTransport implements TransportInterface
             $message->getHeaders()->add(new MetadataHeader('app_mail_log_id', (string) $log->id));
         }
         try {
-            $transport = $account ? app(\App\Services\SellerMailAccountService::class)->transport($account)
-                : ($provider === 'ses' ? app(AppMailSesFactory::class)->make() : app(MailManager::class)->mailer($settings->originalMailer())->getSymfonyTransport());
+            $transport = $this->sharedMailbox ? app(\App\Services\SharedCommunicationMail::class)->transport()
+                : ($account ? app(\App\Services\SellerMailAccountService::class)->transport($account)
+                : ($provider === 'ses' ? app(AppMailSesFactory::class)->make() : app(MailManager::class)->mailer($settings->originalMailer())->getSymfonyTransport()));
             $sent = $transport->send($message, $envelope);
             if (! $sent) throw new TransportException('El proveedor no confirmó la aceptación del correo.');
         } catch (\Throwable $exception) {

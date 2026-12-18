@@ -29,6 +29,7 @@ class Handler extends ExceptionHandler
         'password',
         'password_confirmation',
         'imap_password',
+        'shared_password',
     ];
 
     /**

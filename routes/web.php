@@ -120,6 +120,7 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
         Route::post('/whatsapp-qr/{qrAccount}/accion', [\App\Http\Controllers\WhatsappQrAccountController::class,'action'])
             ->whereNumber('qrAccount')->middleware('throttle:10,1')->name('whatsapp-qr.action');
         Route::post('/configuracion/cuenta', [\App\Http\Controllers\CommunicationSettingsController::class,'account'])->middleware('throttle:5,1')->name('account');
+        Route::post('/configuracion/cuenta-compartida', [\App\Http\Controllers\CommunicationSettingsController::class,'sharedAccount'])->middleware('throttle:5,1')->name('shared-account');
         Route::put('/configuracion/automatizacion', [\App\Http\Controllers\CommunicationSettingsController::class,'automation'])->name('automation');
         Route::put('/configuracion/prompts', [\App\Http\Controllers\CommunicationSettingsController::class,'prompts'])->name('prompts');
     });

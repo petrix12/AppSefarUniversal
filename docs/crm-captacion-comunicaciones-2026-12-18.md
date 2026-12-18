@@ -16,6 +16,16 @@ Se utiliza el cron habitual `schedule:run` cada minuto. Continúan `communicatio
 
 ## Respuestas con contexto y copias al vendedor
 
+### Remitente compartido para administradores
+
+En el editor de Comunicaciones y en la ficha del representado, los administradores disponen de **Enviar desde** con su cuenta personal y **app@sefaruniversal.eu · Correo de la app**. Pueden usar el buzón compartido aunque no tengan cuenta personal conectada. Los vendedores mantienen su cuenta personal. El remitente escogido se conserva al poner el mensaje en cola; cada comunicación registra el administrador que la creó y el remitente que aceptó el proveedor.
+
+La conexión se configura una sola vez en **Comunicaciones → Mi correo y conexiones → Correo compartido de la app**. El servidor y las credenciales se aprovechan del SMTP existente si corresponde a `app@sefaruniversal.eu`, o de la conexión central de Google cuando utiliza esa misma cuenta y una contraseña de aplicación. El formulario permite completar otros servidores SMTP autorizados. **Guardar y enviar prueba a mi correo** prueba la conexión enviando al administrador actual y habilita el remitente para todos los administradores. Las contraseñas se guardan cifradas y no se incluyen en las vistas ni en los datos recuperados tras errores de validación.
+
+Este envío usa la conexión SMTP del buzón compartido con From y Reply-To `app@sefaruniversal.eu`, incluso si Amazon SES está seleccionado para otros correos de la app. Mantiene la plantilla visual de Sefar, el historial, el seguimiento de respuestas y las restricciones de entrega existentes. Al cambiar las credenciales se requiere una nueva prueba. **Pausar buzón compartido** impide nuevos envíos con esa identidad, incluidos los pendientes de procesar. El trabajador vuelve a verificar los permisos del administrador y la cuenta elegida antes de enviar. No se cambian los remitentes de campañas, presupuestos automáticos o notificaciones por añadir esta opción.
+
+No requiere una migración nueva ni cambios en `users`; utiliza la tabla de configuración existente. Tras desplegar, reiniciar los trabajadores para que carguen el nuevo transporte y realizar la prueba del buzón desde la pantalla de configuración.
+
 En **Comunicaciones → Mi correo y conexiones → Respuesta automática con IA**, Administración puede editar el prompt de respuesta, el prompt de resumen y el interruptor de respuesta automática, sin modificar las credenciales IMAP.
 
 Cada correo humano recibido de un representado o lead identificado crea una copia para su responsable actual. Contiene remitente, asunto, texto y enlace al historial de la app. La recepción no necesita estar vinculada a un presupuesto para crear la copia. La copia usa el correo de la app, se registra como aviso interno y no se interpreta como respuesta al representado. Al ejecutar el envío se vuelve a comprobar la asignación; sin responsable válido se omite. Un mismo Message-ID no duplica copias.

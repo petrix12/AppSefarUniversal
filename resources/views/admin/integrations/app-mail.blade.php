@@ -120,7 +120,7 @@
                         @forelse($logs ?? [] as $log)
                             <tr>
                                 <td class="text-nowrap">{{ $log->created_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</td>
-                                <td>{{ $log->provider === 'ses' ? 'Amazon SES' : 'Habitual' }} @if($log->is_test)<span class="badge badge-light">Prueba</span>@endif</td>
+                                <td>{{ match($log->provider) {'ses'=>'Amazon SES','app_smtp'=>'Buzón compartido','seller_smtp'=>'SMTP personal','google_gmail'=>'Google',default=>'Habitual'} }} @if($log->is_test)<span class="badge badge-light">Prueba</span>@endif</td>
                                 <td>{{ implode(', ', $log->recipients) }}</td>
                                 <td>{{ $log->subject }}</td>
                                 <td>{{ \App\Models\AppMailLog::STATUSES[$log->status] ?? $log->status }} @if($log->error_code)<small class="d-block text-muted">{{ $log->error_code }}</small>@endif</td>

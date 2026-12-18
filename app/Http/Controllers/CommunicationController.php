@@ -96,7 +96,9 @@ class CommunicationController extends Controller
     public function send(Request $request)
     {
         $data=$request->validate(['request_id'=>'required|uuid','thread_id'=>'nullable|integer|min:1','client_id'=>'nullable|integer|min:1','lead_id'=>'nullable|integer|min:1',
-            'subject'=>'nullable|string|max:180','body'=>'required|string|max:12000','reply_to_message_id'=>'nullable|integer|min:1']);
+            'subject'=>'nullable|string|max:180','body'=>'required|string|max:12000','reply_to_message_id'=>'nullable|integer|min:1','sender'=>'nullable|in:personal,app']);
+        $sender=$data['sender']??'personal';
+        if ($sender==='app') abort_unless($this->access->administrator($request->user()),403);
         if (!empty($data['thread_id'])) { $thread=CommunicationThread::findOrFail($data['thread_id']); $this->access->thread($request->user(),$thread); }
         else {
             abort_unless((!empty($data['client_id']))!==(!empty($data['lead_id'])),422,'Seleccione un representado o solicitante.');
@@ -106,9 +108,9 @@ class CommunicationController extends Controller
         abort_if(filled($thread->external_source),422,'Este historial se importa desde una plataforma externa. Responde desde su plataforma de origen.');
         if ($thread->whatsapp_qr_account_id) abort_unless(app(\App\Services\WhatsappQrGateway::class)->ready() && \App\Models\WhatsappQrAccount::whereKey($thread->whatsapp_qr_account_id)->where('enabled',true)->exists(),422,'Este número QR está pausado o todavía no está habilitado.');
         $account=null;
+        abort_if($sender==='app' && $thread->channel!=='email',422,'El buzón compartido solo envía correos.');
         if ($thread->channel==='email') {
-            $account=CommunicationMailAccount::where('user_id',$request->user()->id)->first();
-            if (!$account?->ready()) throw ValidationException::withMessages(['body'=>'Configura y prueba tu correo para enviar desde tu dirección.']);
+            $account=app(\App\Services\SharedCommunicationMail::class)->accountFor($request->user(),$sender);
             $recipient=$thread->client?->email ?: $thread->lead?->email ?: $thread->contact_email;
             if (!filter_var($recipient,FILTER_VALIDATE_EMAIL)) throw ValidationException::withMessages(['body'=>'Este contacto necesita un correo válido.']);
             if ($thread->contact_email!==$recipient) $thread->update(['contact_email'=>$recipient]);
@@ -120,8 +122,9 @@ class CommunicationController extends Controller
         if ($thread->channel!=='email' && mb_strlen($body)>4000) throw ValidationException::withMessages(['body'=>'Los mensajes de este canal admiten hasta 4.000 caracteres.']);
         $message=$this->communications->enqueue($thread,['created_by'=>$request->user()->id,'subject'=>$data['subject']??null,'body'=>$body,
             'sender_account_id'=>$account?->id,'reply_to_message_id'=>$parent?->id,'quote_id'=>$parent?->quote_id,
-            'headers'=>['in_reply_to'=>$parent?->provider_message_id]],'manual:'.$request->user()->id.':'.$data['request_id']);
-        abort_unless((int)$message->created_by===(int)$request->user()->id && (int)$message->thread_id===(int)$thread->id && $message->body===$body && $message->subject===($data['subject']??null),409,'El envío ya fue utilizado para otro mensaje.');
+            'headers'=>['in_reply_to'=>$parent?->provider_message_id,'sender'=>$sender]],'manual:'.$request->user()->id.':'.$data['request_id']);
+        abort_unless((int)$message->created_by===(int)$request->user()->id && (int)$message->thread_id===(int)$thread->id && $message->body===$body && $message->subject===($data['subject']??null)
+            && (int)$message->sender_account_id===(int)$account?->id && data_get($message->headers,'sender','personal')===$sender,409,'El envío ya fue utilizado para otro mensaje.');
         \App\Jobs\SendCommunication::dispatchAfterResponse($message->id);
         return redirect()->route('communications.index',['thread'=>$thread->id])->with('success','Mensaje en cola. Su estado se actualizará al confirmarlo el proveedor.');
     }

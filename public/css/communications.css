@@ -8,3 +8,4 @@
 @media(max-width:700px){.comms-ai-heading{flex-direction:column}.comms-ai-heading button{align-self:flex-start}}
 
 .comms-nav nav{max-height:68vh;overflow-y:auto}@media(max-width:1000px){.comms-nav nav{max-height:170px}}
+.communication-sender-choice label{font-size:12px;font-weight:700}.communication-sender-choice select{display:block;box-sizing:border-box;width:100%;max-width:100%;height:auto;min-height:42px;padding:10px 12px;border:1px solid var(--cm-line,var(--sefar-border,#dce6ea));border-radius:8px;background:var(--cm-bg,var(--sefar-card-bg,#fff));color:var(--cm-ink,var(--sefar-text,#093143));font-size:13px}.communication-sender-choice small{font-size:11px;line-height:1.6}.dark-mode .communication-sender-choice select{background:#071522;color:#e9f1f3;border-color:#243a49}.communication-sender-choice select:focus-visible{outline:2px solid var(--sefar-accent,#a17f48);outline-offset:2px}
