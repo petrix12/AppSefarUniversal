@@ -26,7 +26,9 @@ Este envío usa la conexión SMTP del buzón compartido con From y Reply-To `app
 
 No requiere una migración nueva ni cambios en `users`; utiliza la tabla de configuración existente. Tras desplegar, reiniciar los trabajadores para que carguen el nuevo transporte y realizar la prueba del buzón desde la pantalla de configuración.
 
-En **Comunicaciones → Mi correo y conexiones → Respuesta automática con IA**, Administración puede editar el prompt de respuesta, el prompt de resumen y el interruptor de respuesta automática, sin modificar las credenciales IMAP.
+En **Comunicaciones → Mi correo y conexiones → Prompt general de Comunicaciones**, Administración edita un único prompt para responder los correos de la bandeja. Se utiliza tanto en la autorrespuesta como al pulsar **Redactar con IA**, con o sin un presupuesto vinculado. El texto guardado se conserva y los cambios se aplican a las siguientes generaciones, sin modificar las credenciales IMAP. El resumen de servicios para seguimientos de presupuestos queda como ajuste adicional desplegable; no hace falta editarlo para guardar el prompt general.
+
+El borrador manual responde al correo seleccionado. Cuando no está vinculado a un presupuesto usa el historial de esa conversación y, si existen, los presupuestos enviados al mismo contacto. Cuando sí está vinculado conserva la versión enviada y sus condiciones; una vinculación inconsistente o ambigua requiere revisión antes de generar. Los mensajes automáticos, eliminados, vacíos o sin texto accesible no se utilizan para preparar borradores. Generar o insertar un borrador nunca lo envía: el equipo puede revisarlo y editarlo antes de pulsar enviar.
 
 Cada correo humano recibido de un representado o lead identificado crea una copia para su responsable actual. Contiene remitente, asunto, texto y enlace al historial de la app. La recepción no necesita estar vinculada a un presupuesto para crear la copia. La copia usa el correo de la app, se registra como aviso interno y no se interpreta como respuesta al representado. Al ejecutar el envío se vuelve a comprobar la asignación; sin responsable válido se omite. Un mismo Message-ID no duplica copias.
 

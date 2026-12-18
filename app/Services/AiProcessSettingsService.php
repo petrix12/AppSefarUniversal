@@ -12,7 +12,7 @@ class AiProcessSettingsService
 
     private const DEFAULTS = [
         'quote_communications' => [
-            'label' => 'Presupuestos: resúmenes y respuestas', 'description' => 'Resume el servicio y clasifica respuestas para la bandeja de comunicaciones.',
+            'label' => 'Comunicaciones: respuestas y seguimientos', 'description' => 'Responde correos generales y consultas sobre presupuestos con el contexto de la conversación.',
             'model' => self::DEFAULT_MODEL, 'fallback_models' => [self::FALLBACK_MODEL], 'timeout_seconds' => 30, 'max_tokens' => 1600,
         ],
         'email_template_generation' => [

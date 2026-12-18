@@ -116,10 +116,11 @@ class CommunicationSettingsController extends Controller
     public function prompts(Request $request)
     {
         abort_unless(app(CommunicationAccess::class)->administrator($request->user()),403);
-        $data=$request->validate(['summary_prompt'=>'required|string|max:10000','reply_prompt'=>'required|string|max:10000','auto_reply_enabled'=>'required|boolean']);
-        foreach (['summary','reply'] as $kind) Setting::set('communications.prompt_'.$kind,trim($data[$kind.'_prompt']));
+        $data=$request->validate(['summary_prompt'=>'sometimes|nullable|string|max:10000','reply_prompt'=>'required|string|max:10000','auto_reply_enabled'=>'required|boolean']);
+        Setting::set('communications.prompt_reply',trim($data['reply_prompt']));
+        if (filled($data['summary_prompt']??null)) Setting::set('communications.prompt_summary',trim($data['summary_prompt']));
         Setting::set('communications.auto_reply_enabled',$data['auto_reply_enabled']?'1':'0');
         Setting::set('communications.settings_updated_by',(string)$request->user()->id);
-        return back()->with('success','Prompt y respuestas automáticas actualizados.');
+        return back()->with('success','Prompt general de Comunicaciones y autorrespuesta actualizados.');
     }
 }

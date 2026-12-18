@@ -971,14 +971,86 @@ class CommunicationsTest extends TestCase
         Queue::assertNotPushed(\App\Jobs\SendCommunication::class,fn ($job)=>CommunicationMessage::find($job->messageId)?->kind==='ai_reply');
     }
 
-    public function test_manual_ai_draft_rejects_messages_without_an_eligible_quote_and_uses_no_provider(): void
+    public function test_manual_ai_draft_uses_the_general_prompt_for_a_conversation_without_any_quote(): void
     {
+        $this->account();
         $thread=app(CommunicationService::class)->emailThread($this->person);
         $message=$thread->messages()->create(['source_key'=>hash('sha256','unrelated-draft'),'direction'=>'in','kind'=>'manual',
             'status'=>'received','body'=>'Consulta sin presupuesto.','recipients'=>[]]);
-        Http::fake();
+        $captured=null;$system=null;$prompt='Atiende la consulta general con claridad y ofrece acompañamiento.';
+        \App\Models\Setting::set('communications.prompt_reply',$prompt);
+        Http::fake(function ($request) use (&$captured,&$system) {
+            $captured=json_decode($request['messages'][1]['content'],true);$system=$request['messages'][0]['content'];
+            return Http::response(['choices'=>[['message'=>['content'=>'{"body":"Podemos orientarle con su consulta. ¿Qué información necesita?"}']]]]);
+        });
+        $before=CommunicationMessage::count();$mailCount=$this->messages()->count();
         $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$thread),['message_id'=>$message->id])
-            ->assertUnprocessable()->assertJsonValidationErrors('message_id');
+            ->assertOk()->assertJsonPath('quote_number',null)->assertJsonPath('version',null)->assertJsonPath('has_opt_out',false)
+            ->assertJsonPath('body','Podemos orientarle con su consulta. ¿Qué información necesita?');
+        $this->assertStringStartsWith($prompt,$system);$this->assertSame('Consulta sin presupuesto.',$captured['incoming_message']);
+        $this->assertSame([],$captured['sent_quotes']);$this->assertArrayNotHasKey('quote_state',$captured);$this->assertArrayNotHasKey('total',$captured);
+        $this->assertSame($before,CommunicationMessage::count());$this->assertSame($mailCount,$this->messages()->count());
+        $page=$this->get(route('communications.index',['thread'=>$thread->id]))->assertOk()->assertSee('data-default-id="'.$message->id.'"',false)->assertSee('prompt general de Comunicaciones');
+        if ($folder=getenv('SEFAR_GENERAL_PROMPT_DIR')) {
+            if (!is_dir($folder)) mkdir($folder,0777,true);
+            $local=fn ($html)=>preg_replace_callback('~https?://[^/"\s]+/((?:css|js|vendor|img|fonts)/[^"\s<>]*)~',fn ($m)=>'file:///'.str_replace('\\','/',public_path()).'/'.$m[1],$html);
+            file_put_contents($folder.'/general-inbox.html',$local($page->getContent()));
+            file_put_contents($folder.'/general-settings.html',$local($this->actingAs($this->admin)->get(route('communications.settings'))->getContent()));
+        }
+    }
+
+    public function test_one_saved_general_prompt_is_used_by_manual_and_automatic_replies_with_or_without_a_quote(): void
+    {
+        $this->account();$prompt='PROMPT GENERAL COMPARTIDO: responde las consultas con claridad.';$summary='RESUMEN DE SEGUIMIENTO INDEPENDIENTE';
+        \App\Models\Setting::set('communications.prompt_summary',$summary);
+        $this->actingAs($this->admin)->put(route('communications.prompts'),['reply_prompt'=>$prompt,'auto_reply_enabled'=>1])->assertSessionHasNoErrors();
+        $this->assertSame($summary,\App\Models\Setting::get('communications.prompt_summary'));
+        $systems=[];
+        Http::fake(function ($request) use (&$systems) {
+            $systems[]=$request['messages'][0]['content'];
+            return Http::response(['choices'=>[['message'=>['content'=>'{"classification":"help","confidence":99,"body":"Nuestro equipo puede ayudarle con su consulta."}']]]]);
+        });
+        $general=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'shared-prompt-general@example.test','body'=>'¿Cómo puedo completar mis datos?']);
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$general->thread),['message_id'=>$general->id])->assertOk();
+        $task=DB::table('communication_automation_tasks')->where('message_id',$general->id)->first();
+        app(\App\Services\CommunicationAutomation::class)->process($task->id);
+        $delivery=$this->sent();$quoteReply=$this->inbox($delivery,'¿Pueden aclarar el alcance?','shared-prompt-quote@example.test');
+        $this->postJson(route('communications.draft-ai',$quoteReply->thread),['message_id'=>$quoteReply->id])->assertOk()->assertJsonPath('quote_number',$delivery->snapshot['number']);
+        $quoteTask=CrmQuoteAutomationTask::where('message_id',$quoteReply->id)->where('kind','reply')->firstOrFail();
+        app(CrmQuoteAutomationService::class)->process($quoteTask->id);
+        $this->assertCount(4,$systems);
+        foreach ($systems as $system) { $this->assertStringStartsWith($prompt,$system);$this->assertStringNotContainsString($summary,$system); }
+        $this->assertSame(2,CommunicationMessage::where('kind','ai_reply')->where('status','sent')->count());
+        $this->actingAs($this->admin)->get(route('communications.settings'))->assertOk()->assertSee('Prompt general para responder correos')->assertSee($prompt);
+    }
+
+    public function test_a_general_draft_includes_sent_quote_context_and_excludes_internal_unsent_future_or_foreign_messages(): void
+    {
+        $delivery=$this->sent();$thread=app(CommunicationService::class)->emailThread($this->person);
+        $thread->messages()->create(['source_key'=>hash('sha256','general-private'),'direction'=>'out','kind'=>'inbound_copy','status'=>'sent','body'=>'Aviso privado al equipo','recipients'=>[]]);
+        $thread->messages()->create(['source_key'=>hash('sha256','general-unsent'),'direction'=>'out','kind'=>'manual','status'=>'pending','body'=>'Borrador aún no enviado','recipients'=>[]]);
+        $selected=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'general-context@example.test','subject'=>'Mi próxima gestión','body'=>'¿Qué necesito para avanzar?']);
+        $thread->messages()->create(['source_key'=>hash('sha256','general-future'),'direction'=>'in','kind'=>'manual','status'=>'received','body'=>'Mensaje posterior a la selección','recipients'=>[]]);
+        $other=User::factory()->create(['name'=>'Otra persona privada','email'=>'foreign@example.test'])->syncRoles('Cliente');$this->sent($this->quote($other));
+        $captured=null;
+        Http::fake(function ($request) use (&$captured) {
+            $captured=json_decode($request['messages'][1]['content'],true);
+            return Http::response(['choices'=>[['message'=>['content'=>'{"body":"Podemos revisar el próximo paso de su gestión."}']]]]);
+        });
+        $this->actingAs($this->seller)->postJson(route('communications.draft-ai',$thread),['message_id'=>$selected->id])->assertOk()->assertJsonPath('quote_number',null);
+        $this->assertSame($delivery->snapshot['number'],$captured['sent_quotes'][0]['number']);$this->assertCount(1,$captured['sent_quotes']);
+        $this->assertSame('Mi próxima gestión',$captured['incoming_subject']);
+        $encoded=json_encode($captured,JSON_UNESCAPED_UNICODE);
+        foreach (['Aviso privado al equipo','Borrador aún no enviado','Mensaje posterior a la selección','Otra persona privada'] as $excluded) $this->assertStringNotContainsString($excluded,$encoded);
+    }
+
+    public function test_general_drafts_still_reject_automatic_deleted_empty_or_unavailable_incoming_messages(): void
+    {
+        $thread=app(CommunicationService::class)->emailThread($this->person);Http::fake();$this->actingAs($this->seller);
+        foreach ([['classification'=>'automatic','body'=>'Fuera de oficina'],['status'=>'deleted','body'=>'Borrado'],['body'=>''],['body'=>'Adjuntos','headers'=>['content_unavailable'=>true]]] as $i=>$attributes) {
+            $message=$thread->messages()->create($attributes+['source_key'=>hash('sha256','invalid-general-'.$i),'direction'=>'in','kind'=>'manual','status'=>'received','recipients'=>[]]);
+            $this->postJson(route('communications.draft-ai',$thread),['message_id'=>$message->id])->assertUnprocessable()->assertJsonValidationErrors('message_id');
+        }
         Http::assertNothingSent();
     }
 }

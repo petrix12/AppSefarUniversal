@@ -18,7 +18,7 @@
     $isExternal=filled($selected?->external_source);
     $sharedSenderReady=$isAdministrator && app(\App\Services\SharedCommunicationMail::class)->ready();
     $canCompose=($selected || $client || $lead) && (!$isEmail || $mailAccount?->ready() || $sharedSenderReady);
-    $aiReplies=$messages?->getCollection()->filter(fn ($entry)=>$entry->direction==='in' && $entry->status!=='deleted' && $entry->classification!=='automatic' && $entry->quote_id);
+    $aiReplies=$messages?->getCollection()->filter(fn ($entry)=>$entry->direction==='in' && $entry->status!=='deleted' && $entry->classification!=='automatic' && filled($entry->body) && !data_get($entry->headers,'content_unavailable'));
     $aiDefault=request('quote') ? $aiReplies?->first(fn ($entry)=>(int)$entry->quote_id===(int)request('quote')) : $aiReplies?->first();
     $aiDefaultSubject=$aiDefault ? (\Illuminate\Support\Str::startsWith($aiDefault->subject??'','Re:') ? $aiDefault->subject : 'Re: '.($aiDefault->subject ?: ($aiDefault->quote ? 'Presupuesto '.$aiDefault->quote->quote_number : 'Su consulta'))) : '';
 @endphp
@@ -122,7 +122,7 @@
                 @if($isEmail)@include('components.email-capture-picker',['target'=>'#comms-body'])@endif
                 @if($isEmail && $selected)
                 <div class="comms-ai" id="comms-ai" data-role-ai-private data-url="{{ route('communications.draft-ai',$selected) }}" data-default-id="{{ $aiDefault?->id }}" data-default-quote="{{ $aiDefault?->quote?->quote_number }}" data-default-subject="{{ $aiDefaultSubject }}">
-                    <div class="comms-ai-heading"><div><strong>Respuesta con IA</strong><p>Usa el presupuesto enviado y los mensajes recientes. Revisa y edita el borrador antes de enviarlo.</p></div><button type="button" class="btn btn-outline-primary btn-sm" id="comms-ai-generate"><i class="fas fa-magic" aria-hidden="true"></i> Redactar con IA</button></div>
+                    <div class="comms-ai-heading"><div><strong>Respuesta con IA</strong><p>Usa el prompt general de Comunicaciones, el correo seleccionado y su historial. Revisa y edita el borrador antes de enviarlo.</p>@if($isAdministrator)<a href="{{ route('communications.settings') }}#communication-ai-settings">Editar prompt general</a>@endif</div><button type="button" class="btn btn-outline-primary btn-sm" id="comms-ai-generate"><i class="fas fa-magic" aria-hidden="true"></i> Redactar con IA</button></div>
                     <label for="comms-ai-instructions">¿Qué quieres comunicar? <span>(opcional)</span></label>
                     <input id="comms-ai-instructions" maxlength="1000" placeholder="Por ejemplo: agradecer su interés y ofrecer una llamada">
                     <small>El contexto se enviará a OpenRouter. Generar un borrador no envía ningún correo.</small>

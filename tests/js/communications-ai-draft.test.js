@@ -84,3 +84,21 @@ test('shows an error without replacing the message when the AI provider fails', 
     assert.equal(env.nodes['comms-body'].value,'Texto propio');
     assert.equal(env.nodes['comms-ai-generate'].disabled,false);
 });
+
+test('generates a general email draft without requiring quote metadata or replacing the message automatically', async () => {
+    let request;
+    const env=setup(async (_url,options)=>{request=JSON.parse(options.body);return {ok:true,json:async()=>({
+        body:'Nuestro equipo le orientará con su consulta.',quote_number:null,version:null,is_current_version:null,has_opt_out:false,
+    })};},'Una respuesta que estoy preparando');
+    env.nodes['comms-ai'].dataset.defaultQuote='';
+    env.nodes['comms-ai'].dataset.defaultSubject='Re: Mi consulta general';
+    await env.nodes['comms-ai-generate'].handlers.click();
+    assert.equal(request.message_id,'42');
+    assert.equal(env.nodes['comms-subject'].value,'Re: Mi consulta general');
+    assert.equal(env.nodes['comms-ai-preview'].hidden,false);
+    assert.match(env.nodes['comms-ai-status'].textContent,/correo seleccionado y su historial/);
+    assert.doesNotMatch(env.nodes['comms-ai-status'].textContent,/null|undefined|versión/);
+    assert.equal(env.nodes['comms-body'].value,'Una respuesta que estoy preparando');
+    env.window.allowReplace=true;env.nodes['comms-ai-use'].handlers.click();
+    assert.equal(env.nodes['comms-body'].value,'Nuestro equipo le orientará con su consulta.');
+});

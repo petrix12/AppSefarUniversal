@@ -60,10 +60,10 @@
         const instructions=document.getElementById('comms-ai-instructions');
         generate.addEventListener('click',async()=>{
             if(!replyId.value&&ai.dataset.defaultId)selectReply(ai.dataset.defaultId,ai.dataset.defaultSubject,ai.dataset.defaultQuote);
-            if(!replyId.value){aiStatus.textContent='Selecciona «Responder» en un mensaje vinculado a un presupuesto.';return;}
+            if(!replyId.value){aiStatus.textContent='Selecciona «Responder» en el correo que quieres contestar.';return;}
             const selectedId=replyId.value;
             aiPreview.hidden=true;draftFor='';generate.disabled=true;
-            aiStatus.textContent='Preparando el borrador con el contexto del presupuesto…';
+            aiStatus.textContent='Preparando el borrador con el prompt general y el historial…';
             try{
                 const response=await fetch(ai.dataset.url,{
                     method:'POST',
@@ -75,8 +75,8 @@
                 if(replyId.value!==selectedId){aiStatus.textContent='Cambiaste la respuesta seleccionada. Genera un nuevo borrador.';return;}
                 if(typeof payload.body!=='string'||!payload.body.trim())throw new Error('La IA no devolvió un borrador. Inténtalo de nuevo.');
                 aiPreviewText.textContent=payload.body;draftFor=selectedId;aiPreview.hidden=false;
-                aiStatus.textContent='Borrador basado en '+payload.quote_number+' · versión '+payload.version+
-                    (payload.is_current_version?'':'. Corresponde a una versión anterior; revisa sus condiciones.')+
+                aiStatus.textContent=(payload.quote_number ? 'Borrador basado en '+payload.quote_number+' · versión '+payload.version+
+                    (payload.is_current_version?'':'. Corresponde a una versión anterior; revisa sus condiciones.') : 'Borrador basado en el correo seleccionado y su historial.')+
                     (payload.has_opt_out?' Hay una solicitud de no recibir correos en esta conversación.':'');
             }catch(error){aiStatus.textContent=error.message||'No se pudo generar el borrador. Inténtalo de nuevo.';}
             finally{generate.disabled=false;}

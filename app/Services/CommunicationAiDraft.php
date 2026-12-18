@@ -18,6 +18,16 @@ class CommunicationAiDraft
         if ($message->classification==='automatic' || blank($message->body) || data_get($message->headers,'content_unavailable')) {
             throw ValidationException::withMessages(['message_id'=>'Selecciona una respuesta del representado con texto disponible.']);
         }
+        if (!$message->quote_id) {
+            if ($message->quote_delivery_id) throw ValidationException::withMessages(['message_id'=>'Revisa la vinculación de este correo antes de redactar.']);
+            $context=app(CommunicationConversationContext::class)->forMessage($message);
+            return [
+                'body'=>$this->ai->draft([],$context['conversation'],['prior_unsubscribe'=>$context['prior_unsubscribe'],'today'=>$context['today']],$instructions,$context+[
+                    'incoming_message'=>mb_substr($message->body,0,8000),'incoming_subject'=>$message->subject,
+                ]),
+                'quote_number'=>null,'version'=>null,'is_current_version'=>null,'has_opt_out'=>$context['prior_unsubscribe'],
+            ];
+        }
         $quote=CrmQuote::with('profile')->find($message->quote_id);
         $sameContact=$quote && (($thread->client_id && (int)$thread->client_id===(int)$quote->client_id)
             || ($thread->lead_id && (int)$thread->lead_id===(int)$quote->lead_id));
