@@ -92,6 +92,184 @@ class CommunicationsTest extends TestCase
     }
     private function messages() { return app(MailManager::class)->mailer('array')->getSymfonyTransport()->messages(); }
 
+    private function followupSchema(array $interested=['budget@example.test','crisantoantonio@gmail.com','crisantoantonio@sefarvzla.com']): void
+    {
+        config(['communications.followup_interested'=>$interested]);
+        $this->artisan('migrate',['--path'=>[
+            'database/migrations/2026_03_23_220808_create_tasks_table.php','database/migrations/2026_04_15_082120_make_contact_id_nullable_in_tasks_table.php',
+            'database/migrations/2026_05_25_081000_add_task_pool_policy_to_tasks_table.php','database/migrations/2026_05_25_170000_create_notifications_table.php',
+            'database/migrations/2026_12_18_130000_create_crm_capture_tools.php','database/migrations/2026_12_18_150000_create_crm_followups.php',
+        ]])->assertSuccessful();
+        \Illuminate\Support\Facades\Bus::fake([\App\Jobs\ProcessCrmFollowup::class,\App\Jobs\ProcessCommunicationAutomation::class,\App\Jobs\ProcessCrmQuoteAutomation::class]);
+    }
+
+    public function test_incoming_followup_creates_one_owner_task_and_alerts_info_and_both_crisanto_addresses_without_duplicates(): void
+    {
+        $this->followupSchema();$budget=User::factory()->create(['email'=>'budget@example.test'])->syncRoles('Ventas');
+        $incoming=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-1@example.test','subject'=>'Necesito orientación','body'=>'Quiero revisar mi siguiente paso.']);
+        app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-1@example.test','body'=>'Reintento']);
+        $followup=\App\Models\CrmFollowup::sole();$this->assertSame(0,CommunicationMessage::where('kind','inbound_copy')->count());
+        \Illuminate\Support\Facades\Bus::assertDispatchedAfterResponseTimes(\App\Jobs\ProcessCrmFollowup::class,1);
+        $service=app(\App\Services\CrmFollowupService::class);$service->process($followup->id);$service->process($followup->id);
+        $task=\App\Models\Task::sole();$this->assertSame($this->seller->id,$task->user_id);$this->assertSame($this->person->id,$task->contact_id);$this->assertTrue($task->skip_hubspot_reassignment);
+        $this->assertSame($task->id,$followup->fresh()->task_id);$this->assertSame(1,$this->seller->notifications()->count());$this->assertSame(1,$budget->notifications()->count());
+        $emails=$this->messages()->map(fn($sent)=>$sent->getOriginalMessage()->getTo()[0]->getAddress())->all();
+        $this->assertEqualsCanonicalizing(['seller@example.test','info@sefaruniversal.com','budget@example.test','crisantoantonio@gmail.com','crisantoantonio@sefarvzla.com'],$emails);
+        $this->assertCount(5,array_unique($emails));$this->assertSame(5,$followup->recipients()->where('email_status','sent')->count());
+        foreach ($this->messages() as $sent) { $mail=$sent->getOriginalMessage();$this->assertStringContainsString('sefar-email-card',$mail->getHtmlBody());$this->assertStringContainsString($service->url($followup),$mail->getTextBody());$this->assertSame([],$mail->getCc()); }
+        $ownerMail=$this->messages()->first(fn($sent)=>$sent->getOriginalMessage()->getTo()[0]->getAddress()===$this->seller->email)->getOriginalMessage();
+        $this->assertStringContainsString('Quiero revisar mi siguiente paso.',$ownerMail->getTextBody());
+        $this->assertSame(1,$followup->recipients()->where('user_id',$budget->id)->count());Http::assertNothingSent();
+    }
+
+    public function test_followup_shows_internal_read_and_provider_status_to_authorized_interested_accounts_only(): void
+    {
+        $this->followupSchema();$budget=User::factory()->create(['email'=>'budget@example.test'])->syncRoles('Ventas');
+        $incoming=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-view@example.test','body'=>'Una consulta que necesita seguimiento.']);
+        $followup=\App\Models\CrmFollowup::sole();$service=app(\App\Services\CrmFollowupService::class);$service->process($followup->id);
+        $notice=$budget->notifications()->sole();$link=$notice->data['action_url'];
+        $this->getJson($link)->assertUnauthorized();$this->actingAs($budget)->get($link)->assertOk()->assertSee('Una consulta que necesita seguimiento.')->assertSee('Aviso registrado')->assertSee('Aceptado por el proveedor')->assertSee('Sin cuenta interna identificada');
+        $this->patch(route('notifications.read',$notice->id))->assertRedirect($link);
+        $recipient=$followup->recipients()->where('user_id',$budget->id)->sole();$recipient->mailLog->update(['status'=>'delivered','delivered_at'=>now()]);
+        $this->get($link)->assertOk()->assertSee('Leída en la app')->assertSee('Entregado al servidor de destino');
+        $this->get(route('communications.index',['thread'=>$incoming->thread_id]))->assertNotFound();
+        $this->actingAs($this->person)->get($link)->assertForbidden();$stranger=User::factory()->create()->syncRoles('Ventas');$this->actingAs($stranger)->get($link)->assertForbidden();
+        $this->actingAs($this->seller)->get($link)->assertOk();$this->actingAs($this->admin)->get($link)->assertOk();
+        if ($folder=getenv('SEFAR_FOLLOWUP_DIR')) {
+            if (!is_dir($folder)) mkdir($folder,0777,true);$local=fn($html)=>preg_replace_callback('~https?://[^/"\s]+/((?:css|js|vendor|img|fonts)/[^"\s<>]*)~',fn($m)=>'file:///'.str_replace('\\','/',public_path()).'/'.$m[1],$html);
+            file_put_contents($folder.'/followup.html',$local($this->get($link)->getContent()));file_put_contents($folder.'/settings.html',$local($this->get(route('communications.settings'))->getContent()));
+        }
+    }
+
+    public function test_followup_policy_accepts_both_crisanto_mailboxes_and_deduplicates_only_exact_addresses(): void
+    {
+        $this->followupSchema();$this->actingAs($this->admin)->put(route('communications.followups.settings'),[
+            'events'=>['email','form'],'interested_emails'=>"Crisanto Bello <crisantoantonio@gmail.com>,\nCrisanto <crisantoantonio@sefarvzla.com>\ncrisantoantonio@sefarvzla.com",'email_interested'=>1,'due_days'=>2,
+        ])->assertSessionHasNoErrors();
+        $policy=app(\App\Services\CrmFollowupPolicy::class)->get();$this->assertSame(['crisantoantonio@gmail.com','crisantoantonio@sefarvzla.com'],$policy['interested_emails']);
+        $this->postJson(route('communications.send'),['request_id'=>(string)Str::uuid()])->assertUnprocessable();
+        $this->actingAs($this->seller)->put(route('communications.followups.settings'),['events'=>[],'email_interested'=>0,'due_days'=>0])->assertForbidden();
+        $this->actingAs($this->admin)->put(route('communications.followups.settings'),['events'=>['email'],'interested_emails'=>'correo-mal','email_interested'=>1,'due_days'=>0])->assertSessionHasErrors('interested_emails');
+    }
+
+    public function test_completed_form_and_initial_quote_use_the_same_followup_task_and_interest_notifications(): void
+    {
+        $this->followupSchema([]);
+        $asset=\App\Models\CrmCaptureAsset::create(['slug'=>(string)Str::uuid(),'type'=>'form','name'=>'Solicitud de orientación','title'=>'Formulario','button'=>'Enviar','is_active'=>true,
+            'fields'=>[['key'=>'email','type'=>'email','label'=>'Correo','required'=>true]]]);
+        $event=app(\App\Services\CrmCaptureService::class)->submit($asset,['request_id'=>(string)Str::uuid(),'answers'=>['email'=>$this->person->email]]);
+        $service=app(\App\Services\CrmFollowupService::class);$form=\App\Models\CrmFollowup::sole();$service->process($form->id);$service->process($form->id);
+        $this->assertSame('form',$form->source_type);$this->assertSame($event->id,$form->source_id);$this->assertSame(1,\App\Models\Task::count());
+        $delivery=$this->sent();$quoteFollowup=\App\Models\CrmFollowup::where('source_type','quote')->sole();$service->process($quoteFollowup->id);
+        app(CrmQuoteAutomationService::class)->sent($delivery);$service->process($quoteFollowup->id);
+        $this->assertSame(2,\App\Models\Task::count());$this->assertSame(2,\App\Models\CrmFollowup::count());$this->assertSame(0,CrmQuoteAutomationTask::where('kind','seller_notice')->count());
+        $this->assertSame(2,$this->seller->notifications()->count());$this->assertSame(5,$this->messages()->count());
+    }
+
+    public function test_a_followup_without_an_owner_still_informs_info_and_never_notifies_a_represented_account(): void
+    {
+        $this->followupSchema([$this->person->email]);$this->person->update(['owner_id'=>null]);
+        app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-no-owner@example.test','body'=>'Necesito ayuda.']);
+        $followup=\App\Models\CrmFollowup::sole();app(\App\Services\CrmFollowupService::class)->process($followup->id);
+        $this->assertSame('owner_unassigned',$followup->fresh()->error_code);$this->assertSame(0,\App\Models\Task::count());
+        $mail=$this->messages()->sole()->getOriginalMessage();$this->assertSame('info@sefaruniversal.com',$mail->getTo()[0]->getAddress());$this->assertSame(0,$this->person->notifications()->count());
+    }
+
+    public function test_email_followup_does_not_resend_uncertain_deliveries_and_keeps_the_task_and_internal_notice(): void
+    {
+        $this->followupSchema([]);$transport=new class extends \Illuminate\Mail\Transport\ArrayTransport {
+            public int $attempts=0;
+            public function send(\Symfony\Component\Mime\RawMessage $message,?\Symfony\Component\Mailer\Envelope $envelope=null): ?\Symfony\Component\Mailer\SentMessage {
+                $this->attempts++;throw new \Symfony\Component\Mailer\Exception\TransportException('Provider response timeout');
+            }
+        };
+        app(MailManager::class)->mailer('array')->setSymfonyTransport($transport);
+        app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-timeout@example.test','body'=>'Mi seguimiento.']);
+        $row=\App\Models\CrmFollowup::sole();$service=app(\App\Services\CrmFollowupService::class);$service->process($row->id);$service->process($row->id);
+        $this->assertSame(2,$transport->attempts);$this->assertSame(2,$row->recipients()->where('email_status','uncertain')->count());
+        $this->assertSame(1,\App\Models\Task::count());$this->assertSame(1,$this->seller->notifications()->count());
+        $this->travel(6)->minutes();$this->artisan('communications:followups')->assertSuccessful();$this->travelBack();$this->assertSame(2,$transport->attempts);
+        // A full batch of old timeouts must not prevent the next new notice from being processed.
+        app(MailManager::class)->mailer('array')->setSymfonyTransport(new \Illuminate\Mail\Transport\ArrayTransport());
+        app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-after-timeout@example.test','body'=>'Nueva consulta.']);
+        $next=\App\Models\CrmFollowup::latest('id')->firstOrFail();$this->artisan('communications:followups',['--limit'=>1])->assertSuccessful();
+        $this->assertSame(2,\App\Models\Task::count());$this->assertSame(2,$next->recipients()->where('email_status','sent')->count());$this->assertSame(2,$transport->attempts);
+        $recipient=$row->recipients()->firstOrFail();$recipient->mailLog->update(['status'=>'delivered','delivered_at'=>now()]);
+        $this->artisan('communications:followups',['--limit'=>1])->assertSuccessful();$this->assertSame('sent',$recipient->fresh()->email_status);
+        $this->assertCount(2,$this->messages());
+    }
+
+    public function test_automatic_replies_can_use_app_mailbox_instead_of_the_connected_seller_account(): void
+    {
+        $this->sharedMailbox();$this->account();$this->actingAs($this->admin)->put(route('communications.prompts'),[
+            'reply_prompt'=>'Responde las consultas con claridad.','auto_reply_enabled'=>1,'auto_reply_sender'=>'app',
+        ])->assertSessionHasNoErrors();
+        $this->ai('help');$incoming=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'auto-app@example.test','body'=>'¿Cómo puedo avanzar?']);
+        $task=DB::table('communication_automation_tasks')->where('message_id',$incoming->id)->first();app(\App\Services\CommunicationAutomation::class)->process($task->id);
+        $reply=CommunicationMessage::where('kind','ai_reply')->sole();$this->assertSame('sent',$reply->status);$this->assertSame('app@sefaruniversal.eu',$reply->sender_email);$this->assertNull($reply->sender_account_id);
+        $this->assertSame('app_smtp',$reply->mailLog->provider);$this->assertSame('app@sefaruniversal.eu',$this->messages()->last()->getOriginalMessage()->getReplyTo()[0]->getAddress());
+        $this->assertNotNull($incoming->fresh()->responded_at);
+    }
+
+    public function test_shared_autoreply_requires_a_verified_mailbox_and_is_blocked_if_paused_before_delivery(): void
+    {
+        $this->sharedMailbox(false);$this->actingAs($this->admin)->put(route('communications.prompts'),[
+            'reply_prompt'=>'Instrucciones generales.','auto_reply_enabled'=>1,'auto_reply_sender'=>'app',
+        ])->assertSessionHasErrors('auto_reply_sender');
+        $this->sharedMailbox();\App\Models\Setting::set('communications.auto_reply_sender','app');
+        $thread=app(CommunicationService::class)->emailThread($this->person);
+        $reply=app(CommunicationService::class)->enqueue($thread,['kind'=>'ai_reply','subject'=>'Su consulta','body'=>'Respuesta preparada'],'shared-auto-paused');
+        \App\Models\Setting::set('communications.shared_enabled','0');$this->assertSame('failed',app(CommunicationService::class)->send($reply));$this->assertCount(0,$this->messages());
+    }
+
+    public function test_followups_are_committed_before_processing_and_a_new_owner_is_used_for_pending_work(): void
+    {
+        $this->followupSchema([]);$service=app(\App\Services\CrmFollowupService::class);
+        try {
+            DB::transaction(function () {
+                $thread=app(CommunicationService::class)->emailThread($this->person);
+                $message=$thread->messages()->create(['source_key'=>hash('sha256','rolled-followup'),'direction'=>'in','status'=>'received','kind'=>'manual','body'=>'Mensaje de prueba','recipients'=>[]]);
+                app(\App\Services\CrmFollowupService::class)->email($message);throw new \RuntimeException('rollback-followup');
+            });
+        } catch (\RuntimeException $e) { $this->assertSame('rollback-followup',$e->getMessage()); }
+        $this->assertSame(0,\App\Models\CrmFollowup::count());$this->assertSame(0,\App\Models\Task::count());
+        app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-new-owner@example.test','body'=>'Atender mi consulta.']);
+        $followup=\App\Models\CrmFollowup::sole();$newOwner=User::factory()->create(['email'=>'new-advisor@example.test'])->syncRoles('Ventas');$this->person->update(['owner_id'=>$newOwner->id]);
+        $this->artisan('communications:followups')->assertSuccessful();
+        $this->assertSame($newOwner->id,\App\Models\Task::sole()->user_id);$this->assertSame(0,$this->seller->notifications()->count());$this->assertSame(1,$newOwner->notifications()->count());
+        $emails=$this->messages()->map(fn($sent)=>$sent->getOriginalMessage()->getTo()[0]->getAddress())->all();$this->assertEqualsCanonicalizing(['info@sefaruniversal.com','new-advisor@example.test'],$emails);
+    }
+
+    public function test_followup_list_is_scoped_and_disabling_email_for_interested_accounts_keeps_internal_notices(): void
+    {
+        $this->followupSchema(['budget@example.test']);$budget=User::factory()->create(['email'=>'budget@example.test'])->syncRoles('Ventas');
+        $this->actingAs($this->admin)->put(route('communications.followups.settings'),[
+            'events'=>['email'],'interested_emails'=>$budget->email,'email_interested'=>0,'due_days'=>2,
+        ])->assertSessionHasNoErrors();
+        $incoming=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-internal-only@example.test','body'=>'Mi solicitud de información.']);
+        $row=\App\Models\CrmFollowup::sole();app(\App\Services\CrmFollowupService::class)->process($row->id);
+        $this->assertSame('2026-12-06',\App\Models\Task::sole()->due_date->format('Y-m-d'));
+        $this->assertSame(1,$budget->notifications()->count());$this->assertSame(1,$row->recipients()->where('email_status','disabled')->count());$this->assertCount(2,$this->messages());
+        $this->actingAs($this->seller)->get(route('communications.index',['thread'=>$incoming->thread_id]))->assertOk()->assertSee('Ver avisos internos y tarea');
+        $this->actingAs($budget)->get(route('communications.followups.index'))->assertOk()->assertSee('Correo recibido');
+        $other=User::factory()->create()->syncRoles('Ventas');$this->actingAs($other)->get(route('communications.followups.show',$row))->assertForbidden();
+        $this->artisan('migrate',['--path'=>'database/migrations/2026_10_20_120000_add_client_block_fields_to_users_table.php'])->assertSuccessful();
+        DB::table('user_access_blocks')->insert(['user_id'=>$this->person->id,'reason'=>'manual','blocked_at'=>now()]);
+        $this->actingAs($budget)->get(route('communications.followups.index'))->assertOk()->assertViewHas('followups',fn($rows)=>$rows->isEmpty());
+        $this->get(route('communications.followups.show',$row))->assertForbidden();
+        $this->actingAs($this->admin)->get(route('communications.followups.index'))->assertOk()->assertSee($this->person->name);
+    }
+
+    public function test_rebinding_a_conversation_cancels_followup_delivery_to_the_previous_contact_owner(): void
+    {
+        $this->followupSchema([]);$incoming=app(CommunicationInboundEmail::class)->record(['from'=>$this->person->email,'message_id'=>'followup-rebound@example.test','body'=>'No divulgar al otro contacto.']);
+        $followup=\App\Models\CrmFollowup::sole();$other=User::factory()->create(['owner_id'=>$this->admin->id])->syncRoles('Cliente');
+        $incoming->thread->update(['client_id'=>$other->id]);app(\App\Services\CrmFollowupService::class)->process($followup->id);
+        $this->assertSame('source_unavailable',$followup->fresh()->error_code);$this->assertSame(0,\App\Models\Task::count());$this->assertCount(0,$this->messages());
+        $this->actingAs($this->seller)->get(route('communications.followups.show',$followup))->assertForbidden();
+        $this->actingAs($this->admin)->get(route('communications.followups.show',$followup))->assertOk()->assertDontSee('No divulgar al otro contacto.');
+    }
+
     private function sharedMailbox(bool $tested=true): \App\Services\SharedCommunicationMail
     {
         foreach (['host'=>'smtp.example.test','port'=>'587','encryption'=>'tls','username'=>'app@sefaruniversal.eu','password'=>\Illuminate\Support\Facades\Crypt::encryptString('shared-private-password')] as $key=>$value) {

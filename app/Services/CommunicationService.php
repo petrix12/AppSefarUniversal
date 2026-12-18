@@ -52,7 +52,13 @@ class CommunicationService
         if (!$claimed) return $message->fresh()->status;
         try {
             $thread=$claimed->thread;
-            $sharedSender=$claimed->kind==='manual' && data_get($claimed->headers,'sender')==='app';
+            $sharedAutomatic=$claimed->kind==='ai_reply' && app(CommunicationAutomation::class)->fromApp();
+            $sharedSender=($claimed->kind==='manual' && data_get($claimed->headers,'sender')==='app') || $sharedAutomatic;
+            if ($claimed->kind==='ai_reply' && !app(CommunicationAutomation::class)->enabled()) { $claimed->update(['status'=>'cancelled','error_code'=>'automatic_replies_disabled','leased_until'=>null]);return 'cancelled'; }
+            if ($sharedAutomatic) {
+                if (!app(SharedCommunicationMail::class)->ready()) throw ValidationException::withMessages(['account'=>'El buzón compartido necesita una prueba de envío.']);
+                $claimed->update(['sender_account_id'=>null]);$claimed->unsetRelation('senderAccount');
+            }
             $internal=in_array($claimed->kind,['seller_notice','negative_alert','inbound_copy'],true);
             if ($claimed->kind==='inbound_copy') {
                 $owner=$thread->client?->owner ?: $thread->lead?->assignee;
@@ -64,7 +70,7 @@ class CommunicationService
             if ($claimed->kind==='manual' && $claimed->created_by) {
                 $actor=User::findOrFail($claimed->created_by); app(CommunicationAccess::class)->thread($actor,$thread);
             }
-            if ($sharedSender) {
+            if ($sharedSender && !$sharedAutomatic) {
                 abort_unless(isset($actor) && app(CommunicationAccess::class)->administrator($actor) && !$claimed->sender_account_id && $thread->channel==='email',403);
                 app(SharedCommunicationMail::class)->accountFor($actor,'app');
             }

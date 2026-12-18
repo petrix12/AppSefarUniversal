@@ -65,6 +65,7 @@ class CommunicationController extends Controller
         if (!$selected && !$client && !$lead && empty($data['nuevo'])) $selected=$threads->first();
         $client??=$selected?->client; $lead??=$selected?->lead;
         $messages=$selected?$selected->messages()->with('quote:id,quote_number','senderAccount:id,email,display_name','mailLog')->latest('id')->paginate(50,['*'],'messages_page')->withQueryString():null;
+        if ($messages && Schema::hasTable('crm_followups')) $messages->getCollection()->load('internalFollowup','quoteInternalFollowup');
         if ($selected && !empty($data['thread']) && $messages) $inbox->read($messages->getCollection(),$request->user());
         $channels=($client || $lead)?$this->access->scope(CommunicationThread::query(),$request->user())
             ->when($client,fn ($t)=>$t->where('client_id',$client->id),fn ($t)=>$t->where('lead_id',$lead?->id))->latest('last_message_at')->get()->groupBy('channel'):collect();

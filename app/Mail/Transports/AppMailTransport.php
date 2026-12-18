@@ -92,6 +92,10 @@ class AppMailTransport implements TransportInterface
             if (is_string($captureNotice) && ctype_digit($captureNotice) && Schema::hasTable('crm_capture_owner_notifications')) {
                 \App\Models\CrmCaptureOwnerNotification::whereKey($captureNotice)->where('email_status', 'sending')->update(['app_mail_log_id' => $log->id]);
             }
+            $followupRecipient=$message->getHeaders()->get('X-Sefar-Followup-Recipient')?->getBodyAsString();
+            if (is_string($followupRecipient) && ctype_digit($followupRecipient) && Schema::hasTable('crm_followup_recipients')) {
+                \App\Models\CrmFollowupRecipient::whereKey($followupRecipient)->where('email_status','sending')->update(['app_mail_log_id'=>$log->id]);
+            }
         }
         if ($provider === 'ses' && $log && $message instanceof Email) {
             $message->getHeaders()->add(new MetadataHeader('app_mail_log_id', (string) $log->id));

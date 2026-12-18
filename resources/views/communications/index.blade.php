@@ -28,6 +28,7 @@
     <aside class="comms-nav" aria-label="Bandejas">
         <span class="comms-eyebrow">SEFAR UNIVERSAL</span><h2>Tu bandeja</h2>
         <a class="comms-new" href="{{ route('communications.index',['nuevo'=>1]) }}#comms-contact-search"><i class="fas fa-plus" aria-hidden="true"></i> Nueva conversación</a>
+        <a class="comms-new" href="{{ route('communications.followups.index') }}"><i class="fas fa-tasks" aria-hidden="true"></i> Avisos y tareas</a>
         <nav>@foreach($folderLabels as $key=>$label)<a href="{{ route('communications.index',array_filter(array_merge(request()->only(['q','channel','account','from','to']),['folder'=>$key]))) }}" class="{{ $folder===$key?'is-active':'' }}"><i class="fas fa-{{ $key==='replies'?'reply':($key==='negative'?'flag':'inbox') }}" aria-hidden="true"></i>{{ $label }} @if(isset($inboxCounts[$key]))<span class="comms-count">{{ $inboxCounts[$key] }}</span>@endif</a>@endforeach</nav>
         <div class="comms-nav-foot"><strong>Una historia, todos los canales</strong><p>El correo, los números de WhatsApp y las redes conectadas quedan en el historial del representado.</p><a href="{{ route('communications.settings') }}">Configurar mi correo</a>@if($isAdministrator)<br><a href="{{ route('communications.channel-accounts') }}">Números y redes sociales</a>@endif</div>
     </aside>
@@ -102,6 +103,8 @@
                                 @if(!$entry->attention_required)<form method="POST" action="{{ route('communications.attention',$entry) }}">@csrf<button class="comms-text-button">Requiere atención</button></form>@endif
                             @endif
                         </div>
+                        @php $internalFollowup=$entry->relationLoaded('internalFollowup')?($entry->internalFollowup ?: $entry->quoteInternalFollowup):null; @endphp
+                        @if($internalFollowup)<p class="mb-0 mt-2"><a href="{{ route('communications.followups.show',$internalFollowup) }}">Ver avisos internos y tarea</a></p>@endif
                     </article>
                 @empty<div class="comms-empty"><i class="far fa-envelope" aria-hidden="true"></i><h3>Inicia la conversación</h3><p>Tu mensaje quedará guardado aquí junto con las respuestas del representado.</p></div>@endforelse
             </div>

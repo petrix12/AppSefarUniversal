@@ -97,6 +97,11 @@ use App\Http\Controllers\MarketingCampaignController;
 // Todas las rutas internas requieren sesión, incluso al cargar este archivo por separado.
 // Los accesos públicos y las integraciones se registran en archivos independientes.
 Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->group(function () {
+    Route::middleware('can:notCliente')->prefix('comunicaciones/seguimientos')->name('communications.followups.')->group(function () {
+        Route::get('/',[\App\Http\Controllers\CrmFollowupController::class,'listing'])->name('index');
+        Route::put('/configuracion',[\App\Http\Controllers\CrmFollowupController::class,'settings'])->name('settings');
+        Route::get('/{followup}',[\App\Http\Controllers\CrmFollowupController::class,'show'])->whereNumber('followup')->name('show');
+    });
     Route::middleware('can:communications.use')->prefix('comunicaciones')->name('communications.')->group(function () {
         Route::get('/', [\App\Http\Controllers\CommunicationController::class,'inbox'])->name('index');
         Route::get('/contactos', [\App\Http\Controllers\CommunicationController::class,'contacts'])->name('contacts');

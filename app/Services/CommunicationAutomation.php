@@ -8,13 +8,16 @@ use Illuminate\Support\Str;
 
 class CommunicationAutomation
 {
-    public function enabled(): bool { return (string)Setting::get('communications.auto_reply_enabled','1')==='1'; }
+    public function enabled(): bool { return !Schema::hasTable('settings') || (string)Setting::get('communications.auto_reply_enabled','1')==='1'; }
+    public function fromApp(): bool { return Schema::hasTable('settings') && Setting::get('communications.auto_reply_sender','responsible')==='app'; }
     public function received(CommunicationMessage $message): void
     {
         if ($message->direction!=='in' || $message->classification==='automatic' || $message->thread->channel!=='email' || filled($message->thread->external_source)) return;
         $thread=$message->thread;
+        $followups=app(CrmFollowupService::class);
+        if ($followups->ready()) $followups->email($message);
         $owner=$thread->client?->owner ?: $thread->lead?->assignee;
-        if ($owner && !$owner->hasRole('Cliente') && filter_var($owner->email,FILTER_VALIDATE_EMAIL)) {
+        if (!$followups->ready() && $owner && !$owner->hasRole('Cliente') && filter_var($owner->email,FILTER_VALIDATE_EMAIL)) {
             $copy=app(CommunicationService::class)->enqueue($thread,[
                 'kind'=>'inbound_copy','subject'=>Str::limit('Correo recibido de '.($thread->client?->name ?: $thread->lead?->nombre ?: $message->sender_email),170,''),
                 'body'=>'De: '.$message->sender_email."\n".'Asunto: '.$message->subject."\n\n".($message->body ?: '[Respuesta sin texto disponible; revisar los adjuntos en el buzón]').

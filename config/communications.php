@@ -15,4 +15,9 @@ return [
     ],
     'ai_min_confidence' => 85,
     'max_ai_replies_per_day' => 5,
+    'followup_interested' => [
+        'crisantoantonio@sefarvzla.com','crisantoantonio@gmail.com','atejeda@sefarvzla.com','aux.rrhh@sefarvzla.com',
+        'admin.presidencia@sefarvzla.com','gflorez@sefarvzla.com','admin.sefar@sefarvzla.com','presupuestossefar@sefarvzla.com',
+        'sistemasccs@sefarvzla.com','automatizacion@sefaruniversal.com',
+    ],
 ];

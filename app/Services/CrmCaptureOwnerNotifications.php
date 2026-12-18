@@ -14,6 +14,7 @@ class CrmCaptureOwnerNotifications
     /** Called in the response transaction; no external effects until it commits. */
     public function prepare(CrmCaptureEvent $event): void
     {
+        if (app(CrmFollowupService::class)->ready()) { app(CrmFollowupService::class)->form($event);return; }
         if ($event->kind !== 'crm.form_submitted' || !$event->client_id || !Schema::hasTable('crm_capture_owner_notifications')) return;
         $client = $event->client;
         $owner = $client?->owner_id ? User::find($client->owner_id) : null;

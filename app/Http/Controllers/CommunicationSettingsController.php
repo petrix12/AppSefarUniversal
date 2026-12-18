@@ -25,6 +25,8 @@ class CommunicationSettingsController extends Controller
             'lastSyncError'=>\App\Models\Setting::get('communications.imap_last_error_at'),
             'summaryPrompt'=>app(CrmQuoteCommunicationAi::class)->prompt('summary'),'replyPrompt'=>app(CrmQuoteCommunicationAi::class)->prompt('reply'),
             'autoReplyEnabled'=>app(\App\Services\CommunicationAutomation::class)->enabled(),
+            'autoReplySender'=>app(\App\Services\CommunicationAutomation::class)->fromApp()?'app':'responsible',
+            'followupPolicy'=>$admin?app(\App\Services\CrmFollowupPolicy::class)->get():[],
         ])->header('Cache-Control','private, no-store');
     }
     public function sharedAccount(Request $request)
@@ -116,10 +118,13 @@ class CommunicationSettingsController extends Controller
     public function prompts(Request $request)
     {
         abort_unless(app(CommunicationAccess::class)->administrator($request->user()),403);
-        $data=$request->validate(['summary_prompt'=>'sometimes|nullable|string|max:10000','reply_prompt'=>'required|string|max:10000','auto_reply_enabled'=>'required|boolean']);
+        $data=$request->validate(['summary_prompt'=>'sometimes|nullable|string|max:10000','reply_prompt'=>'required|string|max:10000','auto_reply_enabled'=>'required|boolean','auto_reply_sender'=>'sometimes|required|in:app,responsible']);
+        $sender=$data['auto_reply_sender']??Setting::get('communications.auto_reply_sender','responsible');
+        if ($data['auto_reply_enabled'] && $sender==='app' && !app(\App\Services\SharedCommunicationMail::class)->ready()) throw ValidationException::withMessages(['auto_reply_sender'=>'Prueba primero el buzón compartido app@sefaruniversal.eu desde la sección Correo compartido de la app.']);
         Setting::set('communications.prompt_reply',trim($data['reply_prompt']));
         if (filled($data['summary_prompt']??null)) Setting::set('communications.prompt_summary',trim($data['summary_prompt']));
         Setting::set('communications.auto_reply_enabled',$data['auto_reply_enabled']?'1':'0');
+        Setting::set('communications.auto_reply_sender',$sender);
         Setting::set('communications.settings_updated_by',(string)$request->user()->id);
         return back()->with('success','Prompt general de Comunicaciones y autorrespuesta actualizados.');
     }

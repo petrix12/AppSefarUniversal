@@ -17,7 +17,9 @@ class CrmQuoteAutomationService
     {
         if (!Schema::hasTable('communication_messages')) return;
         app(CommunicationService::class)->quoteSent($delivery->fresh());
-        if ($delivery->kind==='initial' && ($delivery->quote->client?->owner_id || $delivery->quote->lead?->user_id)) {
+        $followups=app(CrmFollowupService::class);
+        if ($followups->ready()) $followups->quote($delivery);
+        if (!$followups->ready() && $delivery->kind==='initial' && ($delivery->quote->client?->owner_id || $delivery->quote->lead?->user_id)) {
             $this->task($delivery->quote,'seller_notice','seller:'.$delivery->id,['delivery_id'=>$delivery->id]);
         }
     }
@@ -50,6 +52,7 @@ class CrmQuoteAutomationService
             'headers'=>['form_kind'=>$kind],
         ]);
         $thread->update(['last_message_at'=>now()]);
+        if ($message->wasRecentlyCreated) app(CrmFollowupService::class)->email($message);
         $this->task($quote,'reply','reply:'.$message->id,['message_id'=>$message->id,'delivery_id'=>$delivery->id]);
     }
     public function process(int $id): void
