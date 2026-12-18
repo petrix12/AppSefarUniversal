@@ -88,6 +88,14 @@ class RegisterV2Controller extends Controller
                     ->first();
 
                 if ($userCheck) {
+                    // A public registration must never turn a staff account into a represented account.
+                    // Check the stored flag too: an accidental Cliente role disables isSuperadmin().
+                    if ($userCheck->getAttribute('is_superadmin') || ! $userCheck->hasRole('Cliente')
+                        || $userCheck->roles()->where('name', '!=', 'Cliente')->exists()) {
+                        throw ValidationException::withMessages([
+                            'email' => 'Ya existe una cuenta con estos datos. Inicia sesión en esa cuenta para continuar.',
+                        ]);
+                    }
                     if ($googleProfile) {
                         throw ValidationException::withMessages(['passport' => 'Ya existe una cuenta con estos datos. Inicia sesión en esa cuenta para continuar.']);
                     }
