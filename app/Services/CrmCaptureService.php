@@ -9,6 +9,7 @@ class CrmCaptureService
     public function submit(CrmCaptureAsset $asset,array $input, ?\App\Support\CrmCaptureRecipient $recipient=null): CrmCaptureEvent
     {
         abort_unless($asset->is_active,404);
+        app(PublicRegistrationGuard::class)->validate(array_intersect_key($input, array_flip(['website', 'registration_website'])));
         $base=Validator::make($input,['request_id'=>'required|uuid','website'=>'nullable|size:0','answers'=>'sometimes|array'])->validate();
         $rules=[];
         foreach ($asset->type==='form'?($asset->fields??[]):[] as $field) {
@@ -19,6 +20,7 @@ class CrmCaptureService
             $rules[$field['key']]=$r;
         }
         $values=Validator::make($input['answers']??[],$rules)->validate();
+        app(PublicRegistrationGuard::class)->validate($values, PublicRegistrationGuard::NAME_FIELDS, 'email', 'answers.', checkHoneypot: false);
         $hash=hash('sha256',json_encode($recipient ? ['answers'=>$values,'recipient'=>$recipient->identity()] : $values,JSON_THROW_ON_ERROR));
         return DB::transaction(function () use ($asset,$base,$values,$hash,$recipient) {
             CrmCaptureAsset::whereKey($asset->id)->lockForUpdate()->firstOrFail();

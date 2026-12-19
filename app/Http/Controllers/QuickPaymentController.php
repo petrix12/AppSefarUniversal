@@ -16,6 +16,7 @@ class QuickPaymentController extends Controller
     }
     public function store(Request $request,QuickPaymentCheckout $checkout)
     {
+        app(\App\Services\PublicRegistrationGuard::class)->validate($request->all(), ['payer_name'], 'payer_email');
         $data=$request->validate(['request_key'=>['required','regex:/^[a-f0-9]{64}$/D'],'payer_name'=>['required','string','max:150','not_regex:/[\x00-\x1F]/'],
             'payer_email'=>['required','email:rfc','max:254'],'payment_concept'=>['required','string','max:500','not_regex:/[<>\x00-\x1F\x7F]/u'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D']]);
         try {$payment=$checkout->begin($data);}

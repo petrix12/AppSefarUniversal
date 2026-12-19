@@ -29,6 +29,7 @@ class RegistrationMeetingWebhookTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['registration_security.email_verification_required' => false]); // Isolate appointment/payment behavior from the confirmation workflow.
         Carbon::setTestNow(Carbon::parse('2026-11-19 12:00:00', 'UTC'));
         config(['cache.default' => 'array', 'kalendia.token' => null, 'registration_meetings.notify_n8n' => true, 'registration_meetings.enabled' => true,
             'registration_meetings.url' => 'https://n8n.example.test/webhook/registration']);
@@ -85,7 +86,7 @@ class RegistrationMeetingWebhookTest extends TestCase
         $event = RegistrationMeetingWebhook::firstOrFail();
         $this->assertSame('sent', $event->status);
         Http::assertSent(fn ($request) => $request['event_id'] === $event->event_id && $request['formulario'] === '000'
-            && $request['pasaporte'] === 'TEST-PASSPORT' && $request['correo_electronico'] === 'fake@example.test'
+            && $request['pasaporte'] === 'TEST-PASSPORT' && $request['correo_electronico'] === 'fake@correo.invalid'
             && $request['factura_id'] === $invoice->id && !isset($request['reunion_fecha_hora'])
             && $request->hasHeader('Idempotency-Key', $event->event_id));
     }
@@ -197,7 +198,7 @@ class RegistrationMeetingWebhookTest extends TestCase
     private function paidRegistration(): array
     {
         $user = User::factory()->create(['name' => 'Persona Ficticia', 'nombres' => 'Persona', 'apellidos' => 'Ficticia',
-            'email' => 'fake@example.test', 'phone' => '000000000', 'passport' => 'TEST-PASSPORT']);
+            'email' => 'fake@correo.invalid', 'phone' => '000000000', 'passport' => 'TEST-PASSPORT']);
         $name = 'Nacionalidad Portuguesa por Conyuge';
         $service = Servicio::create(['nombre' => $name, 'id_hubspot' => $name]);
         $context = app(RegistrationMeetingService::class)->contextForService($service);
@@ -209,7 +210,7 @@ class RegistrationMeetingWebhookTest extends TestCase
 
     private function input(string $service): array
     {
-        return ['nombres' => 'Persona', 'apellidos' => 'Ficticia', 'email' => 'fake@example.test', 'passport' => 'TEST-PASSPORT',
+        return ['nombres' => 'Persona', 'apellidos' => 'Ficticia', 'email' => 'fake@correo.invalid', 'passport' => 'TEST-PASSPORT',
             'phone' => '000000000', 'pais_de_nacimiento' => 'Pais de prueba', 'servicio' => $service, 'rol' => 'cliente'];
     }
 }

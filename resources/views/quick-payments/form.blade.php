@@ -11,6 +11,7 @@
     @if($errors->any())<div class="alert alert-danger" role="alert">{{ $errors->first() }}</div>@endif
     <form class="sefar-form" method="POST" action="{{ route('quick-payments.store') }}">
         @csrf
+        <x-registration-honeypot />
         <input type="hidden" name="request_key" value="{{ old('request_key', $token) }}">
         <label for="payer_name"><span>Nombre</span><input class="form-control @error('payer_name') is-invalid @enderror" id="payer_name" name="payer_name" type="text" maxlength="150" autocomplete="name" value="{{ old('payer_name') }}" required @disabled(!$configured)></label>
         <label for="payer_email"><span>Correo electrónico</span><input class="form-control @error('payer_email') is-invalid @enderror" id="payer_email" name="payer_email" type="email" maxlength="254" autocomplete="email" value="{{ old('payer_email') }}" required @disabled(!$configured)></label>

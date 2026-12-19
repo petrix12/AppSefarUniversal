@@ -18,6 +18,7 @@ class InternalAccountRoleProtectionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['registration_security.email_verification_required' => false]); // Ensure role checks, rather than a missing confirmation, reject these submissions.
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:',
             'cache.default' => 'array', 'session.driver' => 'array', 'app.key' => 'base64:'.base64_encode(str_repeat('r', 32))]);
         DB::purge('sqlite');
@@ -36,7 +37,7 @@ class InternalAccountRoleProtectionTest extends TestCase
     #[DataProvider('internalAccounts')]
     public function test_public_registration_cannot_change_staff_roles_or_registration_data(array $roles, bool $superadmin, string $matchingField): void
     {
-        $user = User::factory()->create(['email' => 'staff@example.test', 'passport' => 'STAFF-13515', 'servicio' => 'original', 'pay' => 2]);
+        $user = User::factory()->create(['email' => 'staff@correo.invalid', 'passport' => 'STAFF-13515', 'servicio' => 'original', 'pay' => 2]);
         $user->syncRoles($roles);
         $user->forceFill(['is_superadmin' => $superadmin])->save();
         $beforeRoles = $user->getRoleNames()->all();
@@ -53,7 +54,7 @@ class InternalAccountRoleProtectionTest extends TestCase
         $this->assertSame($superadmin, $fresh->is_superadmin);
         $this->assertSame('original', $fresh->servicio);
         $this->assertSame(2, (int) $fresh->pay);
-        $this->assertSame('staff@example.test', $fresh->email);
+        $this->assertSame('staff@correo.invalid', $fresh->email);
         $this->assertDatabaseCount('users', 1);
         $this->assertDatabaseCount('compras', 0);
         $this->assertDatabaseCount('agclientes', 0);
@@ -78,7 +79,7 @@ class InternalAccountRoleProtectionTest extends TestCase
 
     public function test_existing_represented_accounts_keep_the_registration_flow(): void
     {
-        $user = User::factory()->create(['email' => 'represented@example.test', 'passport' => 'REPRESENTED-123', 'pay' => 0]);
+        $user = User::factory()->create(['email' => 'represented@correo.invalid', 'passport' => 'REPRESENTED-123', 'pay' => 0]);
         $input = array_replace($this->input(), ['email' => $user->email, 'passport' => $user->passport]);
 
         $this->post('/registerv2', $input)->assertOk()->assertSessionHasNoErrors();
@@ -93,13 +94,13 @@ class InternalAccountRoleProtectionTest extends TestCase
 
     public function test_bulk_default_role_assignment_skips_superadmins_and_uses_the_role_name(): void
     {
-        $super = User::factory()->create(['email' => 'super@example.test']);
+        $super = User::factory()->create(['email' => 'super@correo.invalid']);
         $super->syncRoles([]);
         $super->forceFill(['is_superadmin' => true])->save();
-        $legacy = User::factory()->create(['email' => 'legacy@example.test']);
+        $legacy = User::factory()->create(['email' => 'legacy@correo.invalid']);
         $legacy->syncRoles([]);
-        $staff = User::factory()->create(['email' => 'sales@example.test'])->syncRoles(['Ventas']);
-        $mixed = User::factory()->create(['email' => 'mixed@example.test'])->syncRoles(['Administrador', 'Cliente']);
+        $staff = User::factory()->create(['email' => 'sales@correo.invalid'])->syncRoles(['Ventas']);
+        $mixed = User::factory()->create(['email' => 'mixed@correo.invalid'])->syncRoles(['Administrador', 'Cliente']);
         $mixed->forceFill(['is_superadmin' => true])->save();
         $this->assertNotSame(5, Role::findByName('Cliente')->id);
 
@@ -118,7 +119,7 @@ class InternalAccountRoleProtectionTest extends TestCase
 
     private function input(): array
     {
-        return ['nombres' => 'Persona', 'apellidos' => 'De prueba', 'email' => 'new@example.test',
+        return ['nombres' => 'Persona', 'apellidos' => 'De prueba', 'email' => 'new@correo.invalid',
             'passport' => 'NEW-12345', 'phone' => '000000000', 'pais_de_nacimiento' => 'Pais de prueba',
             'servicio' => 'registration-test', 'rol' => 'cliente', 'pay' => '0', 'antepasados' => '0'];
     }

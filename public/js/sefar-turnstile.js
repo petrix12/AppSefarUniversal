@@ -18,6 +18,8 @@
                 action: element.dataset.action,
                 size,
                 theme: 'auto',
+                'response-field': element.dataset.responseField !== 'false',
+                appearance: element.dataset.appearance || 'always',
             });
             widgets.set(element, id);
             element.dataset.rendered = 'true';
@@ -39,7 +41,12 @@
         });
     }
 
-    window.SefarTurnstile = { render: renderWidgets, reset: resetWidgets, remove: removeWidgets };
+    function response(root = document) {
+        const element = containers(root).find(element => widgets.has(element));
+        return element && window.turnstile?.getResponse ? window.turnstile.getResponse(widgets.get(element)) : '';
+    }
+
+    window.SefarTurnstile = { render: renderWidgets, reset: resetWidgets, remove: removeWidgets, response };
     window.sefarTurnstileReady = () => renderWidgets();
     document.addEventListener('DOMContentLoaded', () => renderWidgets());
 })();

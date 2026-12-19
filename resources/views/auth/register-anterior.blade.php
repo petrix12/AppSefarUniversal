@@ -70,6 +70,7 @@
 
         <form method="POST" action="{{ route('register') }}">
             @csrf
+            <x-registration-honeypot />
 
             {{-- Campos ocultos --}}
             <input type="hidden" name="nombres" value="{{ $nombres }}" />
@@ -128,6 +129,8 @@
                 </div>
             @endif
 
+            <x-registration-email-verification />
+            <x-turnstile action="register" />
             <div class="flex items-center justify-end mt-4">
                 <a class="underline text-sm text-gray-600 hover:text-gray-900" href="{{ route('login') }}">
                     {{ __('Already registered?') }}

@@ -22,6 +22,7 @@ class TemporaryServicePricesTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['registration_security.email_verification_required' => false]); // These cases isolate pricing; confirmation has its own feature tests.
         config(['cache.default' => 'array', 'session.driver' => 'array', 'app.key' => 'base64:'.base64_encode(str_repeat('t', 32))]);
         Carbon::setTestNow(Carbon::parse('2026-11-27T12:00:00Z'));
         Mail::fake(); Http::preventStrayRequests(); $this->withoutMiddleware(AuditRequests::class);
@@ -62,7 +63,7 @@ class TemporaryServicePricesTest extends TestCase
 
     private function registrationInput(string $code, string $suffix = 'one'): array
     {
-        return ['nombres' => 'Persona', 'apellidos' => 'Ficticia', 'email' => $suffix.'@example.test',
+        return ['nombres' => 'Persona', 'apellidos' => 'Ficticia', 'email' => $suffix.'@correo.invalid',
             'passport' => 'TEST-'.$suffix, 'phone' => '000000000', 'pais_de_nacimiento' => 'Pais de prueba',
             'servicio' => $code, 'rol' => 'cliente', 'pay' => '0', 'antepasados' => '0'];
     }
@@ -220,11 +221,40 @@ class TemporaryServicePricesTest extends TestCase
         $input = $this->registrationInput($service->id_hubspot) + ['name' => 'Persona Ficticia', 'password' => 'Password123!',
             'password_confirmation' => 'Password123!', 'terms' => true, 'referido' => '', 'cantidad_alzada' => 0,
             'vinculo_antepasados' => 0, 'estado_de_datos_y_documentos_de_los_antepasados' => '', 'tiene_hermanos' => 0];
+        try {
+            app(CreateNewUser::class)->create(array_replace($input, ['passport' => 'X']));
+            $this->fail('Invalid identity data was accepted.');
+        } catch (\Illuminate\Validation\ValidationException) {
+            $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('agclientes', 0);
+        }
         $user = app(CreateNewUser::class)->create($input);
         $this->assertSame(49.0, Compras::where('id_user', $user->id)->sole()->monto);
         Carbon::setTestNow(Carbon::parse('2026-12-06T04:00:00Z'));
         $this->assertSame(49.0, Compras::where('id_user', $user->id)->sole()->monto);
         $this->assertSame(299, $service->fresh()->currentPrice());
+    }
+
+    public function test_real_registerv2_finishes_only_after_confirmation_then_removes_its_pending_row(): void
+    {
+        config(['registration_security.email_verification_required' => true]);
+        $this->artisan('migrate', ['--path' => 'database/migrations/2026_12_19_150000_create_pending_registrations_table.php'])->assertSuccessful();
+        $service = $this->service('Italiana', $this->promotion());
+        $hubspot = $this->mock(HubspotService::class);
+        $hubspot->shouldReceive('searchContactByEmail')->andReturn(null);
+        $hubspot->shouldReceive('createContact')->andReturn(null);
+        $input = $this->registrationInput($service->id_hubspot, 'confirmation');
+        $this->postJson('/registerv2', $input)->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('agclientes', 0); Mail::assertNothingOutgoing();
+        $this->postJson(route('registration-email.send'), ['email' => $input['email']])->assertOk()->assertJsonPath('status', 'pending');
+        $mail = Mail::sent(\App\Mail\ConfirmRegistrationEmail::class)->sole();
+        $this->assertDatabaseCount('pending_registrations', 1); $this->assertDatabaseCount('users', 0); Mail::assertSentCount(1);
+        $this->get($mail->confirmationUrl)->assertOk(); $this->assertDatabaseCount('users', 0);
+        $this->postJson('/registerv2', array_replace($input, ['passport' => 'X']))->assertUnprocessable()->assertJsonValidationErrors('passport');
+        $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('agclientes', 0); $this->assertDatabaseCount('pending_registrations', 1);
+        $this->post('/registerv2', $input)->assertOk();
+        $this->assertDatabaseCount('users', 1); $this->assertDatabaseCount('agclientes', 1); $this->assertDatabaseCount('pending_registrations', 0);
+        $this->assertSame(49.0, Compras::sole()->monto);
+        $this->assertNotNull(User::sole()->email_verified_at);
     }
 
     public function test_catalog_and_price_endpoint_use_the_current_price_while_the_admin_keeps_the_base(): void

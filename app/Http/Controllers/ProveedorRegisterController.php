@@ -23,6 +23,8 @@ class ProveedorRegisterController extends Controller
     public function store(Request $request)
     {
         $input = $request->all();
+        app(\App\Services\PublicRegistrationGuard::class)->validate($input);
+        app(\App\Services\RegistrationEmailVerification::class)->requireVerified($request, (string) ($input['email'] ?? ''));
 
         Validator::make($input, [
             'nombres' => ['required', 'string', 'max:100'],

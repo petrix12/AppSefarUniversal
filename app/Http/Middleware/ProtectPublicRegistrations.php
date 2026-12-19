@@ -23,7 +23,7 @@ class ProtectPublicRegistrations
         $login = $path === 'login';
         $bank = in_array($path, ['banca-online-2026', 'pago-rapido'], true) || str_starts_with($path, 'banca-online-2026-anterior/');
         $capture = $bank || (bool) preg_match('~^api/capture/[a-f0-9-]{36}$~iD', $path);
-        if (!$request->isMethod('POST') || (!$login && !$capture && !in_array($path, config('registration_security.paths', []), true))) return $next($request);
+        if (!$request->isMethod('POST') || (!$login && !$capture && $path !== 'registro/confirmacion/enviar' && !in_array($path, config('registration_security.paths', []), true))) return $next($request);
         $security->start($request);
         if (!$login && !$capture && $policy['paused']) return $this->reject($request, 503, 'paused', 'El registro está temporalmente en mantenimiento. Intenta de nuevo más tarde.', 300);
 

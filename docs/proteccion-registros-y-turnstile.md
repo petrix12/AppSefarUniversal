@@ -32,6 +32,8 @@ La clave secreta se cifra con `APP_KEY`; conservar esa clave del servidor. Cambi
 
 La validación se hace en el servidor contra Siteverify, comprobando éxito, acción y dominio. El token tiene un único uso local y no se registra. Los accesos con Google requieren una verificación previa en la app y una autorización de sesión de un solo uso, válida cinco minutos. El callback de Google conserva su validación OAuth existente.
 
+En producción se rechazan las claves de prueba oficiales de Cloudflare tanto al guardar la configuración como al comprobar su disponibilidad. Esto también se aplica si las claves proceden del entorno. No se publican las claves ni el token en los diagnósticos.
+
 La misma activación protege automáticamente **todos los formularios y CTAs del constructor**, existentes y nuevos. No existe una opción por diseño para quitar esta protección. Se incluye al abrir desde un correo, un enlace público o un iframe. El CAPTCHA se valida también en el endpoint firmado `/api/capture/{slug}` antes de guardar respuestas, crear contactos, notificar al asesor o ejecutar automatizaciones. Las firmas, el honeypot y la validación de datos existentes se conservan. Si se rechaza un envío, la vista mantiene las respuestas y el vínculo personal para reintentar con una nueva verificación.
 
 El editor muestra el estado general y una representación de la verificación, sin consumir desafíos reales. La página publicada adapta el widget al ancho disponible, usando el tamaño compacto en móviles estrechos. Se debe permitir la carga directa de `https://challenges.cloudflare.com` en cualquier política CSP del sitio que incorpore los formularios.
@@ -45,6 +47,68 @@ Si Cloudflare o el almacenamiento del limitador fallan, se rechaza el intento pr
 ## Identificar y detener registros
 
 La pantalla muestra fecha en Caracas, IP detectada, IP de conexión cuando difiere, navegador, endpoint, servicio, procedencia declarada y cuenta creada o sesión iniciada. Filtrar por IP, servicio, resultado y últimas 24 horas, 3 días o 7 días. Los rechazos reiterados se muestrean una vez por IP, motivo y minuto; los contadores de la pantalla representan eventos guardados, no todo el tráfico.
+
+### Bloquear nombres de prueba y correos
+
+En **Bloqueos, pausa de emergencia y límites → Datos de prueba y correos bloqueados**, hay cuatro listas editables, con hasta 100 entradas cada una:
+
+- **Palabras bloqueadas en nombres y apellidos**: inicialmente `test`, `example` y `probe`. Detecta palabras completas, combinaciones formadas por esas palabras, números, mayúsculas, acentos, caracteres invisibles y letras separadas como `T.E.S.T.`. Ejemplos rechazados: `TEST2 PROBE2`, `Zeta Probe` y `testprobe`. Apellidos como `Testa` y `Probert` siguen siendo válidos. No se califican nombres desconocidos como falsos por su idioma.
+- **Palabras bloqueadas en correos**: inicialmente `example`, `ex`, `test`, `probe`, `sefaruniversal` y `sefarvzla`. Se revisan las palabras del usuario y del dominio, incluyendo variantes numéricas. Rechaza `test123@gmail.com`, `qa@ex.com` y los dominios internos de Sefar, incluso otros sufijos y subdominios. Conserva direcciones como `alex@gmail.com` o `probert@dominio.com`.
+- **Direcciones de correo bloqueadas**: inicialmente la dirección reportada `qa17976502213516658@ex.com`. Una entrada aquí bloquea esa dirección exacta; las otras listas también se aplican.
+- **Dominios de correo bloqueados**: inicialmente `example.com`, `example.net`, `example.org`, `ex.com`, `sefaruniversal.eu`, `sefaruniversal.com` y `sefarvzla.com`. Un dominio añadido bloquea también sus subdominios, pero no otros dominios que solo compartan parte del nombre. Se rechazan además las direcciones suspendidas por un rebote permanente o queja de spam registrados en la app.
+
+Se puede vaciar una lista para desactivar ese filtro. Guardar aplica la política de inmediato. Las configuraciones anteriores reciben los valores iniciales de las nuevas listas; el código también conserva esos valores si todavía hay una caché de configuración de la versión anterior.
+
+La validación se realiza antes de crear usuarios, personas del árbol, leads, respuestas, avisos o automatizaciones públicas. Cubre el registro V2, Fortify, el controlador de registro anterior, coordinadores si se vuelve a habilitar su ruta, las altas desde banca anterior, los formularios CRM y los intentos de pago rápido. Una verificación de Turnstile correcta no omite estos filtros. Los callbacks de pago, comprobantes, importaciones del personal y cuentas existentes no se filtran como nuevas altas; una cuenta existente puede continuar su contratación en la banca anterior.
+
+Los formularios de registro y la banca incluyen un campo antirrobot oculto (`registration_website`), que debe permanecer vacío. El constructor CRM conserva su campo exterior `website`; una respuesta legítima a un campo de formulario llamado `website` no se confunde con ese señuelo. El rechazo devuelve errores de validación y no dispara las notificaciones de alta.
+
+La pantalla permite filtrar **Nombre de prueba bloqueado**, **Correo bloqueado** y **Campo antirrobot completado**, además de consultar la ruta, el servicio indicado y la IP. No se guarda el nombre ni el correo rechazado en estos eventos.
+
+### Confirmación del correo y registros pendientes
+
+La opción **Confirmar por correo los registros nuevos** está activa por defecto. El formulario envía un enlace mediante el proveedor de correo configurado en la app y conserva los datos en la pestaña original. No hay códigos numéricos que copiar. Al abrir el enlace se confirma la dirección; el formulario original puede continuar automáticamente si ya se había enviado y conserva una verificación de seguridad válida.
+
+Hasta confirmar el enlace y completar el formulario **no se crea ningún usuario en `users`, persona del árbol, compra, contacto comercial ni aviso de alta**. La solicitud de confirmación se guarda exclusivamente en `pending_registrations`, con el correo cifrado, el hash del enlace y de la sesión, fecha de confirmación y caducidad. No se almacenan contraseñas ni el contenido del formulario en esa tabla.
+
+El enlace dura **20 minutos**, está ligado a la dirección y a la sesión que inició el registro, y puede confirmarse desde otro dispositivo. Cambiar de dirección requiere otra confirmación. Abrir el enlace por sí solo no crea una cuenta. Si se cerró el formulario, se puede volver a abrirlo y completar el registro desde la sesión original mientras el enlace siga vigente.
+
+Al crear la cuenta se eliminan sus registros pendientes **después de confirmar la transacción**. Si el alta revierte, la confirmación queda disponible para reintentar. Los pendientes abandonados se eliminan al caducar, tanto si se abrió el enlace como si no. El comando `registrations:prune-pending` está programado cada cinco minutos y también se limpia durante nuevos intentos de confirmación. La ejecución periódica necesita el scheduler de Laravel existente activo; no hace falta una cola nueva.
+
+La persona principal del árbol se crea después de validar los datos y en la misma transacción que la cuenta, para no dejar datos huérfanos cuando el formulario se rechaza.
+
+**Las personas ya registradas no reciben otra confirmación**, aunque su `email_verified_at` anterior esté vacío. Se conservan el inicio de sesión, recuperación de contraseña, Google, pagos y permisos existentes. Los dominios internos bloquean altas públicas nuevas y no bloquean el acceso del personal que ya tiene cuenta. Los pagos rápidos sin creación de cuenta y los formularios de respuesta del CRM no añaden este paso.
+
+Los envíos exigen Turnstile cuando está activo, protección por IP y un máximo de tres enlaces por correo y hora, con un minuto entre reenvíos. Un reenvío invalida el enlace anterior. Un fallo de envío no crea usuarios y elimina el nuevo pendiente. La pantalla de seguridad permite filtrar **Confirmación de correo pendiente** y **Enlace de confirmación enviado**.
+
+Esta ampliación añade la migración `2026_12_19_150000_create_pending_registrations_table.php`; no añade campos a `users` ni requiere variables nuevas en `.env`. Al desplegar:
+
+```bash
+php artisan migrate --force
+php artisan route:clear
+php artisan config:cache
+php artisan view:clear
+```
+
+No ejecutar `cache:clear` para esta actualización: reiniciaría los contadores temporales. Si falta la tabla intermedia o el correo no puede enviarse, no se admiten altas nuevas sin confirmar. Las cuentas existentes pueden seguir accediendo.
+
+### Verificar cómo pasó Turnstile
+
+El log privado diario `storage/logs/registration-security-AAAA-MM-DD.log` añade `captcha.action`, `captcha.result` y `captcha.error_codes` al evento, junto a la IP, el navegador, la ruta y el resultado del alta. Los resultados incluyen `passed`, `disabled`, `not_ready`, `missing_or_invalid_token`, `reused_token`, `rejected`, `hostname_mismatch`, `action_mismatch` y `unavailable`. Los errores de Cloudflare se filtran y limitan; no se registra la respuesta íntegra, la clave secreta ni el token.
+
+`passed` significa que se verificó el desafío, no que la persona sea legítima. Para investigar un alta posterior al despliegue, localizar su evento por cuenta/ruta/hora y cruzarlo con la misma solicitud en el log privado. Un evento con `disabled` permite distinguir una protección inactiva de un envío con desafío validado. No se atribuye una causa a registros anteriores sin esa evidencia.
+
+Las peticiones POST sin token, con token reutilizado, éxito distinto del booleano `true`, dominio/acción incorrectos o fallo del proveedor se comprueban mediante pruebas aisladas con HTTP/correo simulados. No enviar altas de prueba a producción para comprobar el bloqueo.
+
+Para ejecutar los casos de seguridad, filtrado de identidad y confirmación previa:
+
+```bash
+php vendor/phpunit/phpunit/phpunit tests/Feature/PublicRegistrationGuardTest.php tests/Feature/RegistrationSecurityTest.php tests/Feature/RegistrationEmailVerificationTest.php --no-progress
+```
+
+También se verificaron los flujos de banca, captación CRM, Google, protección de roles internos, precios temporales, reservas de registro y cobertura de autenticación de las rutas. Las pruebas usan SQLite en memoria, correo simulado y peticiones externas controladas.
+
+### Límites por IP y origen
 
 En **Bloqueos, pausa de emergencia y límites** se pueden bloquear IPv4/IPv6 exactas, pausar los registros y ajustar los máximos. Se impide bloquear la IP de la sesión actual. Los límites iniciales son 5 intentos de registro/minuto y 20/hora; acceso: 10/minuto y 60/hora. Los formularios de servicios comparten el contador de registro aunque cambien el correo o el servicio. El acceso usa un contador independiente. `PUBLIC_REGISTRATION_PAUSED=true` fuerza la pausa desde el servidor.
 

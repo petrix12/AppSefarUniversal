@@ -20,7 +20,7 @@ class CrmCaptureTest extends TestCase
         Schema::create('notifications',function ($t) { $t->uuid('id')->primary();$t->string('type');$t->morphs('notifiable');$t->text('data');$t->timestamp('read_at')->nullable();$t->timestamps(); });
         foreach (['Cliente','Administrador','Ventas'] as $role) Role::findOrCreate($role);
         Role::findByName('Administrador')->givePermissionTo(Permission::findOrCreate('administrador'));
-        $this->admin=User::factory()->create(['name'=>'Alejandro Díaz','email'=>'admin@example.test'])->syncRoles('Administrador');
+        $this->admin=User::factory()->create(['name'=>'Alejandro Díaz','email'=>'admin@correo.invalid'])->syncRoles('Administrador');
         $this->withoutMiddleware(\App\Http\Middleware\AuditRequests::class);Http::preventStrayRequests();Mail::fake();Notification::fake();
     }
     private function asset(string $type='form'): CrmCaptureAsset { return CrmCaptureAsset::create(['slug'=>(string)Str::uuid(),'name'=>'Contacto España','type'=>$type,'title'=>'Da el próximo paso','body'=>'Estamos para acompañarte.','button'=>'Enviar','is_active'=>true,'owner_id'=>$this->admin->id,
@@ -44,10 +44,32 @@ class CrmCaptureTest extends TestCase
         config(['registration_security.turnstile.enabled'=>true,'registration_security.turnstile.site_key'=>'capture-site-key',
             'registration_security.turnstile.secret_key'=>'private-capture-secret','registration_security.turnstile.hostnames'=>['sefar.test']]);
     }
+    public function test_a_valid_captcha_cannot_create_leads_responses_or_automations_for_blocked_names_emails_or_a_honeypot(): void
+    {
+        $asset=$this->asset();$this->enforceTurnstile();
+        Http::fake(['challenges.cloudflare.com/*'=>Http::response(['success'=>true,'hostname'=>'sefar.test','action'=>'form_submit'])]);
+        foreach (['name'=>'TEST2 PROBE2','email'=>'qa17976502213516658@ex.com','website'=>'bot'] as $field=>$value) {
+            $payload=['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'María García','email'=>'maria@correo.invalid','interest'=>'España'],
+                'cf-turnstile-response'=>(string)Str::uuid()];
+            if ($field==='website') $payload[$field]=$value;else $payload['answers'][$field]=$value;
+            $this->postJson($this->submitUrl($asset),$payload)->assertUnprocessable()->assertJsonValidationErrors($field==='website'?'website':'answers.'.$field);
+        }
+        $this->assertDatabaseCount('leads',0);$this->assertDatabaseCount('crm_capture_events',0);$this->assertDatabaseCount('automation_runs',0);
+        Mail::assertNothingOutgoing();Notification::assertNothingSent();Http::assertSentCount(3);
+    }
+    public function test_a_real_website_answer_is_not_confused_with_the_outer_honeypot_field(): void
+    {
+        $asset=$this->asset();
+        $asset->update(['fields'=>array_merge($asset->fields,[['key'=>'website','label'=>'Tu sitio web','type'=>'text','required'=>false]])]);
+        $this->postJson($this->submitUrl($asset),['request_id'=>(string)Str::uuid(),'website'=>'',
+            'answers'=>['name'=>'María García','email'=>'maria@correo.invalid','interest'=>'España','website'=>'https://empresa.test']])->assertOk();
+        $this->assertDatabaseCount('leads',1);$this->assertDatabaseCount('crm_capture_events',1);
+        $this->assertSame('https://empresa.test',CrmCaptureEvent::sole()->data['website']);
+    }
     public function test_turnstile_is_automatic_for_every_published_form_and_cta_including_personal_email_links(): void
     {
         $this->enforceTurnstile();
-        $person=User::factory()->create(['email'=>'captcha-recipient@example.test'])->syncRoles('Cliente');
+        $person=User::factory()->create(['email'=>'captcha-recipient@correo.invalid'])->syncRoles('Cliente');
         foreach (['form'=>'form_submit','cta'=>'cta_submit'] as $type=>$action) {
             $asset=$this->asset($type);
             $page=$this->get($this->personalUrl($asset,$person))->assertOk()->assertSee('capture-site-key')
@@ -65,7 +87,7 @@ class CrmCaptureTest extends TestCase
         $this->enforceTurnstile();Http::fake(['challenges.cloudflare.com/*'=>Http::response(['success'=>false])]);
         foreach (['form','cta'] as $type) {
             $asset=$this->asset($type);$payload=['request_id'=>(string)Str::uuid(),'turnstile_enabled'=>false,
-                'answers'=>['name'=>'Nombre','email'=>'captcha@example.test','interest'=>'España']];
+                'answers'=>['name'=>'Nombre','email'=>'captcha@correo.invalid','interest'=>'España']];
             $this->postJson($this->submitUrl($asset),$payload)->assertUnprocessable()->assertJsonValidationErrors('captcha');
             $this->postJson($this->submitUrl($asset),$payload+['cf-turnstile-response'=>'invalid-'.$type])
                 ->assertUnprocessable()->assertJsonValidationErrors('captcha');
@@ -82,7 +104,7 @@ class CrmCaptureTest extends TestCase
         }]);
         foreach (['form'=>'form_submit','cta'=>'cta_submit'] as $type=>$action) {
             $asset=$this->asset($type);$payload=['request_id'=>(string)Str::uuid(),'cf-turnstile-response'=>'unique-'.$type,
-                'answers'=>['name'=>'María','email'=>'valid-'.$type.'@example.test','interest'=>'España']];
+                'answers'=>['name'=>'María','email'=>'valid-'.$type.'@correo.invalid','interest'=>'España']];
             $fakeAction='register';
             $this->postJson($this->submitUrl($asset),$payload)->assertUnprocessable();
             $fakeAction=$action;
@@ -95,11 +117,11 @@ class CrmCaptureTest extends TestCase
     public function test_captcha_failure_preserves_answers_and_personal_identity_without_api_sessions(): void
     {
         $this->enforceTurnstile();$asset=$this->asset();
-        $person=User::factory()->create(['email'=>'captcha-retry@example.test'])->syncRoles('Cliente');
+        $person=User::factory()->create(['email'=>'captcha-retry@correo.invalid'])->syncRoles('Cliente');
         $token=$this->recipientToken($this->personalUrl($asset,$person));
-        $payload=['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'Nombre corregido','email'=>'answer@example.test','interest'=>'Portugal']];
+        $payload=['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'Nombre corregido','email'=>'answer@correo.invalid','interest'=>'Portugal']];
         $page=$this->post($this->submitUrl($asset,$token),$payload)->assertUnprocessable()->assertSee('Completa de nuevo la verificación de seguridad.')
-            ->assertSee('value="Nombre corregido"',false)->assertSee('value="answer@example.test"',false)->assertSee('capture-site-key');
+            ->assertSee('value="Nombre corregido"',false)->assertSee('value="answer@correo.invalid"',false)->assertSee('capture-site-key');
         $this->assertSame($token,$this->recipientToken($this->formAction($page->getContent())));
         Http::fake(['challenges.cloudflare.com/*'=>Http::response('Unavailable',503)]);
         $this->postJson($this->submitUrl($asset,$token),$payload+['cf-turnstile-response'=>'provider-offline'])
@@ -111,9 +133,9 @@ class CrmCaptureTest extends TestCase
         config(['registration_security.capture_per_minute'=>2]);
         $first=$this->asset();$second=$this->asset();
         foreach ([$first,$second] as $asset) $this->postJson($this->submitUrl($asset),['request_id'=>(string)Str::uuid(),
-            'answers'=>['name'=>'Persona','email'=>'rate@example.test','interest'=>'España']])->assertOk();
+            'answers'=>['name'=>'Persona','email'=>'rate@correo.invalid','interest'=>'España']])->assertOk();
         $this->postJson($this->submitUrl($first),['request_id'=>(string)Str::uuid(),
-            'answers'=>['name'=>'Otra','email'=>'different@example.test','interest'=>'Portugal']])->assertStatus(429)->assertHeader('Retry-After');
+            'answers'=>['name'=>'Otra','email'=>'different@correo.invalid','interest'=>'Portugal']])->assertStatus(429)->assertHeader('Retry-After');
         $this->assertDatabaseCount('crm_capture_events',2);$this->assertDatabaseCount('leads',1);
     }
     public function test_email_recipient_opens_a_personal_prefilled_form_without_login_or_sensitive_profile_fields(): void
@@ -122,7 +144,7 @@ class CrmCaptureTest extends TestCase
             ['key'=>'phone','label'=>'Teléfono','type'=>'tel','required'=>false],['key'=>'date_of_birth','label'=>'Nacimiento','type'=>'date','required'=>false],
             ['key'=>'password','label'=>'Otro dato','type'=>'text','required'=>false],['key'=>'consent','label'=>'Acepto','type'=>'checkbox','required'=>false],
         ])]);
-        $person=User::factory()->create(['name'=>'María "Pérez"','email'=>'maria@example.test','phone'=>'+34 600 123 456','date_of_birth'=>'1990-06-15','password_md5'=>'never-reveal-this'])->syncRoles('Cliente');
+        $person=User::factory()->create(['name'=>'María "Pérez"','email'=>'maria@correo.invalid','phone'=>'+34 600 123 456','date_of_birth'=>'1990-06-15','password_md5'=>'never-reveal-this'])->syncRoles('Cliente');
         $blocks=app(\App\Services\EmailCaptureBlocks::class);$source='<p>'.$blocks->token($asset->slug).'</p>';
         $this->assertStringNotContainsString('recipient_token',$blocks->html($source));
         $email=(new \Symfony\Component\Mime\Email)->to($person->email)->html($source)->text($blocks->token($asset->slug));
@@ -131,9 +153,9 @@ class CrmCaptureTest extends TestCase
         $this->assertStringContainsString($url,$email->getTextBody());
         $page=$this->get($url)->assertOk()->assertHeader('Referrer-Policy','no-referrer')->assertHeader('X-Robots-Tag','noindex, nofollow');
         $this->assertStringContainsString('no-store',$page->headers->get('Cache-Control'));
-        $page->assertSee('value="María &quot;Pérez&quot;"',false)->assertSee('value="maria@example.test"',false)->assertSee('value="+34 600 123 456"',false)->assertSee('value="1990-06-15"',false);
+        $page->assertSee('value="María &quot;Pérez&quot;"',false)->assertSee('value="maria@correo.invalid"',false)->assertSee('value="+34 600 123 456"',false)->assertSee('value="1990-06-15"',false);
         $page->assertDontSee('never-reveal-this')->assertDontSee($person->password)->assertDontSee('checked',false);
-        $this->get(route('crm.capture.public',['slug'=>$asset->slug,'client_id'=>$person->id,'email'=>$person->email]))->assertOk()->assertDontSee('value="maria@example.test"',false);
+        $this->get(route('crm.capture.public',['slug'=>$asset->slug,'client_id'=>$person->id,'email'=>$person->email]))->assertOk()->assertDontSee('value="maria@correo.invalid"',false);
         $action=$this->formAction($page->getContent());$this->assertSame($this->recipientToken($url),$this->recipientToken($action));
         $this->assertSame(0,CrmCaptureEvent::count());$this->assertSame(0,AutomationRun::count());
         if ($folder=getenv('SEFAR_EMAIL_CAPTURE_DIR')) {
@@ -145,34 +167,34 @@ class CrmCaptureTest extends TestCase
     public function test_personal_submission_stays_on_the_original_crm_record_when_email_is_edited_and_is_idempotent(): void
     {
         $this->artisan('migrate',['--path'=>['database/migrations/2026_11_23_110000_create_crm_activities_and_quotes.php']])->assertSuccessful();
-        $asset=$this->asset();$person=User::factory()->create(['name'=>'María original','email'=>'maria@example.test'])->syncRoles('Cliente');
-        $other=User::factory()->create(['email'=>'otro@example.test'])->syncRoles('Cliente');
+        $asset=$this->asset();$person=User::factory()->create(['name'=>'María original','email'=>'maria@correo.invalid'])->syncRoles('Cliente');
+        $other=User::factory()->create(['email'=>'otro@correo.invalid'])->syncRoles('Cliente');
         $token=$this->recipientToken($this->personalUrl($asset,$person));
         $payload=['request_id'=>(string)Str::uuid(),'client_id'=>$other->id,'answers'=>['name'=>'María corregido','email'=>$other->email,'interest'=>'Portugal']];
         $this->postJson($this->submitUrl($asset,$token),$payload)->assertOk();$this->postJson($this->submitUrl($asset,$token),$payload)->assertOk();
         $event=CrmCaptureEvent::sole();$this->assertSame($person->id,$event->client_id);$this->assertSame($other->email,$event->data['email']);
-        $this->assertSame(0,Lead::count());$this->assertSame('María original',$person->fresh()->name);$this->assertSame('maria@example.test',$person->fresh()->email);
+        $this->assertSame(0,Lead::count());$this->assertSame('María original',$person->fresh()->name);$this->assertSame('maria@correo.invalid',$person->fresh()->email);
         $this->assertSame($person->id,\App\Models\CrmActivity::sole()->client_id);$this->assertStringContainsString('#'.$event->id,\App\Models\CrmActivity::sole()->details);
         $otherToken=$this->recipientToken($this->personalUrl($asset,$other));$this->postJson($this->submitUrl($asset,$otherToken),$payload)->assertConflict();
         $this->postJson($this->submitUrl($asset),$payload)->assertConflict();$this->assertSame(1,CrmCaptureEvent::count());
     }
     public function test_personal_links_reject_tampering_cross_form_reuse_expiration_and_changed_profile_email(): void
     {
-        $asset=$this->asset();$other=$this->asset();$person=User::factory()->create(['email'=>'secure@example.test'])->syncRoles('Cliente');
+        $asset=$this->asset();$other=$this->asset();$person=User::factory()->create(['email'=>'secure@correo.invalid'])->syncRoles('Cliente');
         $url=$this->personalUrl($asset,$person);$token=$this->recipientToken($url);
         $this->get($url.'x')->assertForbidden();$this->get(route('crm.capture.public',['slug'=>$other->slug,'recipient_token'=>$token]))->assertForbidden();
         $this->postJson($this->submitUrl($other,$token),['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'A','email'=>$person->email,'interest'=>'España']])->assertForbidden();
-        $person->update(['email'=>'changed@example.test']);$this->get($url)->assertGone();$person->update(['email'=>'secure@example.test']);
+        $person->update(['email'=>'changed@correo.invalid']);$this->get($url)->assertGone();$person->update(['email'=>'secure@correo.invalid']);
         $this->travel(31)->days();$this->get($url)->assertGone();$this->travelBack();
         $person->syncRoles('Ventas');$this->get($url)->assertGone();$this->assertSame(0,CrmCaptureEvent::count());
         $this->get(route('crm.capture.public',['slug'=>$asset->slug,'recipient_token'=>['invalid']]))->assertForbidden();
     }
     public function test_shared_recipient_envelopes_and_staff_previews_do_not_contain_personal_capabilities(): void
     {
-        $asset=$this->asset();$person=User::factory()->create(['email'=>'private@example.test','name'=>'Nombre privado'])->syncRoles('Cliente');
+        $asset=$this->asset();$person=User::factory()->create(['email'=>'private@correo.invalid','name'=>'Nombre privado'])->syncRoles('Cliente');
         $source='<p>'.app(\App\Services\EmailCaptureBlocks::class)->token($asset->slug).'</p>';
         foreach (['addTo','cc','bcc'] as $method) {
-            $email=(new \Symfony\Component\Mime\Email)->to($person->email)->html($source);$email->$method('copy@example.test');
+            $email=(new \Symfony\Component\Mime\Email)->to($person->email)->html($source);$email->$method('copy@correo.invalid');
             (new \App\Listeners\ApplyAppEmailTemplate)->handle(new \Illuminate\Mail\Events\MessageSending($email));
             $this->assertStringNotContainsString('recipient_token=',$email->getHtmlBody());
         }
@@ -184,17 +206,17 @@ class CrmCaptureTest extends TestCase
     public function test_cta_keeps_the_recipient_when_it_opens_its_form_and_records_the_explicit_click(): void
     {
         $form=$this->asset();$cta=$this->asset('cta');$cta->update(['form_id'=>$form->id]);
-        $person=User::factory()->create(['name'=>'Ana Díaz','email'=>'ana@example.test'])->syncRoles('Cliente');
+        $person=User::factory()->create(['name'=>'Ana Díaz','email'=>'ana@correo.invalid'])->syncRoles('Cliente');
         $url=$this->personalUrl($cta,$person);$page=$this->get($url)->assertOk();$this->assertSame(0,CrmCaptureEvent::count());
         $result=$this->post($this->formAction($page->getContent()),['request_id'=>(string)Str::uuid()])->assertRedirect();
         $target=$result->headers->get('Location');$this->assertStringContainsString($form->slug,$target);$this->assertStringContainsString('recipient_token=',$target);
-        $this->get($target)->assertOk()->assertSee('value="ana@example.test"',false)->assertSee('value="Ana Díaz"',false);
+        $this->get($target)->assertOk()->assertSee('value="ana@correo.invalid"',false)->assertSee('value="Ana Díaz"',false);
         $this->assertSame($person->id,CrmCaptureEvent::sole()->client_id);$this->assertSame('crm.cta_clicked',CrmCaptureEvent::sole()->kind);
     }
     public function test_campaign_prefill_survives_tracking_while_preview_stays_anonymous_and_each_recipient_is_separate(): void
     {
-        $asset=$this->asset();$person=User::factory()->create(['email'=>'campaign@example.test','name'=>'Ana enviada'])->syncRoles('Cliente');
-        $other=User::factory()->create(['email'=>'other@example.test'])->syncRoles('Cliente');
+        $asset=$this->asset();$person=User::factory()->create(['email'=>'campaign@correo.invalid','name'=>'Ana enviada'])->syncRoles('Cliente');
+        $other=User::factory()->create(['email'=>'other@correo.invalid'])->syncRoles('Cliente');
         $renderer=app(\App\Services\MarketingEmailRenderer::class);$source='<p>'.app(\App\Services\EmailCaptureBlocks::class)->token($asset->slug).'</p>';
         $campaign=new \App\Models\MarketingCampaign(['subject'=>'Siguiente paso','body_html'=>$source,'body_text'=>'Revise su formulario.']);
         $recipient=new \App\Models\MarketingCampaignRecipient(['email'=>$person->email,'first_name'=>'Ana','tracking_token'=>'prefilled-capture']);$recipient->setAttribute('attributes',[]);
@@ -213,22 +235,22 @@ class CrmCaptureTest extends TestCase
     public function test_invalid_form_keeps_entered_answers_and_the_original_personal_link_for_retry(): void
     {
         $asset=$this->asset();$asset->update(['fields'=>array_merge($asset->fields,[['key'=>'question','label'=>'Pregunta','type'=>'textarea','required'=>false],['key'=>'consent','label'=>'Acepto','type'=>'checkbox','required'=>false]])]);
-        $person=User::factory()->create(['email'=>'retry@example.test'])->syncRoles('Cliente');$token=$this->recipientToken($this->personalUrl($asset,$person));
+        $person=User::factory()->create(['email'=>'retry@correo.invalid'])->syncRoles('Cliente');$token=$this->recipientToken($this->personalUrl($asset,$person));
         $payload=['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'Nombre corregido','email'=>'incorrecto','interest'=>'Portugal','question'=>'Mi pregunta <personal>','consent'=>'1']];
         $page=$this->post($this->submitUrl($asset,$token),$payload)->assertUnprocessable()->assertSee('value="Nombre corregido"',false)->assertSee('value="incorrecto"',false)->assertSee('value="Portugal" selected',false)->assertSee('Mi pregunta &lt;personal&gt;',false)->assertSee('checked',false);
         $this->assertSame($token,$this->recipientToken($this->formAction($page->getContent())));
-        $payload['answers']['email']='corrected@example.test';$this->post($this->formAction($page->getContent()),$payload)->assertRedirect();
+        $payload['answers']['email']='corrected@correo.invalid';$this->post($this->formAction($page->getContent()),$payload)->assertRedirect();
         $this->assertSame($person->id,CrmCaptureEvent::sole()->client_id);$this->assertSame('Mi pregunta <personal>',CrmCaptureEvent::sole()->data['question']);
     }
     public function test_cos_and_quote_followup_use_the_represented_recipient_in_their_compiled_email_cards(): void
     {
         $this->artisan('migrate',['--path'=>['database/migrations/2026_12_02_150100_create_cos_status_email_templates_table.php']])->assertSuccessful();
-        $asset=$this->asset();$person=User::factory()->create(['email'=>'compiled@example.test','name'=>'Persona de la propuesta'])->syncRoles('Cliente');
+        $asset=$this->asset();$person=User::factory()->create(['email'=>'compiled@correo.invalid','name'=>'Persona de la propuesta'])->syncRoles('Cliente');
         $marker=app(\App\Services\EmailCaptureBlocks::class)->token($asset->slug);
         \App\Models\CosStatusEmailTemplate::create(['scope_key'=>'default','subject'=>'Su proceso','body_html'=>'<p>'.$marker.'</p>','enabled'=>true]);
         $cos=app(\App\Services\CosStatusEmailTemplates::class)->render($person,['status_name'=>'Revisión'],null);
         $cosUrl=$this->emailLink($cos['html']);$this->assertStringContainsString($cosUrl,$cos['text']);
-        $this->get($cosUrl)->assertOk()->assertSee('value="compiled@example.test"',false);
+        $this->get($cosUrl)->assertOk()->assertSee('value="compiled@correo.invalid"',false);
         $quote=new \App\Models\CrmQuote;$quote->setRelation('client',$person);$quote->setRelation('lead',null);
         $snapshot=['number'=>'COT-2026-000001','recipient'=>$person->name,'recipient_email'=>$person->email,'service_name'=>'España','total'=>100,'currency'=>'EUR',
             'content'=>['email_subject'=>'Su propuesta','email_body'=>$marker]];
@@ -241,8 +263,8 @@ class CrmCaptureTest extends TestCase
     }
     public function test_crm_response_history_is_readable_only_by_admin_or_assigned_staff_and_is_paginated(): void
     {
-        $asset=$this->asset();$person=User::factory()->create(['name'=>'Representada','email'=>'history@example.test'])->syncRoles('Cliente');
-        $other=User::factory()->create(['email'=>'separate@example.test'])->syncRoles('Cliente');
+        $asset=$this->asset();$person=User::factory()->create(['name'=>'Representada','email'=>'history@correo.invalid'])->syncRoles('Cliente');
+        $other=User::factory()->create(['email'=>'separate@correo.invalid'])->syncRoles('Cliente');
         $permission=Permission::findOrCreate('crud.users.index');$this->admin->givePermissionTo($permission);
         $seller=User::factory()->create()->syncRoles('Ventas')->givePermissionTo($permission);$person->update(['owner_id'=>$seller->id]);
         for ($i=0;$i<16;$i++) CrmCaptureEvent::create(['asset_id'=>$asset->id,'request_id'=>(string)Str::uuid(),'kind'=>'crm.form_submitted','payload_hash'=>str_repeat('a',64),'client_id'=>$person->id,'data'=>['question'=>'Respuesta '.$i],'field_snapshot'=>[['key'=>'question','label'=>'Tu consulta','type'=>'textarea']]]);
@@ -260,10 +282,10 @@ class CrmCaptureTest extends TestCase
     }
     public function test_lead_forms_are_prefilled_and_attached_to_the_existing_lead_even_with_a_corrected_email(): void
     {
-        $asset=$this->asset();$lead=Lead::create(['nombre'=>'Ana interesada','email'=>'lead@example.test','telefono'=>'+58 412 1234567','estado'=>Lead::STATUS_OPEN,'etapa'=>Lead::STAGE_NEW,'user_id'=>$this->admin->id]);
-        $url=$this->personalUrl($asset,$lead);$page=$this->get($url)->assertOk()->assertSee('value="Ana interesada"',false)->assertSee('value="lead@example.test"',false);
-        $this->postJson($this->formAction($page->getContent()),['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'Ana','email'=>'edited-lead@example.test','interest'=>'España']])->assertOk();
-        $this->assertSame($lead->id,CrmCaptureEvent::sole()->lead_id);$this->assertSame(1,Lead::count());$this->assertSame('lead@example.test',$lead->fresh()->email);
+        $asset=$this->asset();$lead=Lead::create(['nombre'=>'Ana interesada','email'=>'lead@correo.invalid','telefono'=>'+58 412 1234567','estado'=>Lead::STATUS_OPEN,'etapa'=>Lead::STAGE_NEW,'user_id'=>$this->admin->id]);
+        $url=$this->personalUrl($asset,$lead);$page=$this->get($url)->assertOk()->assertSee('value="Ana interesada"',false)->assertSee('value="lead@correo.invalid"',false);
+        $this->postJson($this->formAction($page->getContent()),['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'Ana','email'=>'edited-lead@correo.invalid','interest'=>'España']])->assertOk();
+        $this->assertSame($lead->id,CrmCaptureEvent::sole()->lead_id);$this->assertSame(1,Lead::count());$this->assertSame('lead@correo.invalid',$lead->fresh()->email);
     }
     public function test_email_selector_only_lists_published_working_resources_and_never_executes_automations(): void
     {
@@ -281,7 +303,7 @@ class CrmCaptureTest extends TestCase
     public function test_shared_mail_rendering_expands_selected_forms_and_preserves_text_attachments_and_valid_html(): void
     {
         $asset=$this->asset();$blocks=app(\App\Services\EmailCaptureBlocks::class);$token=$blocks->token($asset->slug);
-        $email=(new \Symfony\Component\Mime\Email)->from('app@example.test')->to('represented@example.test')->subject('Su siguiente paso')
+        $email=(new \Symfony\Component\Mime\Email)->from('app@correo.invalid')->to('represented@correo.invalid')->subject('Su siguiente paso')
             ->html('<p>Antes del formulario.</p><p>'.$token.'</p><p>Después del formulario.</p>')->text('Su siguiente paso: '.$token)->attach('PDF','propuesta.pdf','application/pdf');
         $listener=new \App\Listeners\ApplyAppEmailTemplate;$listener->handle(new \Illuminate\Mail\Events\MessageSending($email));
         $listener->handle(new \Illuminate\Mail\Events\MessageSending($email));
@@ -303,7 +325,7 @@ class CrmCaptureTest extends TestCase
         $source='<div data-sefar-capture="'.$asset->slug.'"><p>Vista anterior</p></div>';
         $saved=$renderer->sanitize($source);$this->assertStringContainsString('data-sefar-capture=',$saved);
         $campaign=new \App\Models\MarketingCampaign(['subject'=>'Hola {{first_name}}','body_html'=>$saved,'body_text'=>'Una comunicación de Sefar.']);
-        $recipient=new \App\Models\MarketingCampaignRecipient(['email'=>'ana@example.test','first_name'=>'Ana','tracking_token'=>'capture-email-test']);$recipient->setAttribute('attributes',[]);
+        $recipient=new \App\Models\MarketingCampaignRecipient(['email'=>'ana@correo.invalid','first_name'=>'Ana','tracking_token'=>'capture-email-test']);$recipient->setAttribute('attributes',[]);
         $result=$renderer->render($campaign,$recipient);
         $this->assertStringContainsString('sefar-email-capture',$result['html']);$this->assertStringNotContainsString('Vista anterior',$result['html']);
         $this->assertStringContainsString('/email/t/capture-email-test/click/',$result['html']);$this->assertStringContainsString(route('crm.capture.public',$asset->slug),$result['text']);
@@ -337,7 +359,7 @@ class CrmCaptureTest extends TestCase
         $this->assertStringContainsString(app(\App\Services\EmailCaptureBlocks::class)->token($asset->slug),$template->fresh()->body_text);
         $asset->update(['is_active'=>false]);
         $campaign=new \App\Models\MarketingCampaign(['subject'=>'Prueba','body_html'=>$template->fresh()->body_html,'body_text'=>$template->fresh()->body_text]);
-        $recipient=new \App\Models\MarketingCampaignRecipient(['email'=>'test@example.test','tracking_token'=>'paused-capture']);$recipient->setAttribute('attributes',[]);
+        $recipient=new \App\Models\MarketingCampaignRecipient(['email'=>'test@correo.invalid','tracking_token'=>'paused-capture']);$recipient->setAttribute('attributes',[]);
         $this->assertStringNotContainsString(route('crm.capture.public',$asset->slug),app(\App\Services\MarketingEmailRenderer::class)->render($campaign,$recipient)['text']);
         $asset->update(['is_active'=>true]);
         if ($folder=getenv('SEFAR_EMAIL_CAPTURE_DIR')) {
@@ -355,10 +377,10 @@ class CrmCaptureTest extends TestCase
         $asset=$this->asset();$rule=AutomationRule::create(['name'=>'Aviso de formulario','entity_type'=>'global','trigger_type'=>'event','trigger_event'=>'crm.form_submitted','is_active'=>true,
             'conditions'=>['all'=>[['path'=>'capture.id','operator'=>'equals','value'=>$asset->id],['path'=>'capture.data.interest','operator'=>'equals','value'=>'España']]]]);
         $rule->actions()->create(['action_type'=>'notify_user','config'=>['recipient'=>'owner','title'=>'Nuevo interesado','body'=>'Revisa la solicitud.','send_email'=>false],'is_active'=>true,'delay_minutes'=>0]);
-        $count=User::count();$payload=['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'María Pérez','email'=>'maria@example.test','interest'=>'España']];
+        $count=User::count();$payload=['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'María Pérez','email'=>'maria@correo.invalid','interest'=>'España']];
         $this->postJson($this->submitUrl($asset),$payload)->assertOk();$this->postJson($this->submitUrl($asset),$payload)->assertOk();
         $this->assertSame($count,User::count());$this->assertSame(1,Lead::count());$this->assertSame($this->admin->id,Lead::sole()->user_id);
-        $event=CrmCaptureEvent::sole();$this->assertSame('España',$event->data['interest']);$this->assertStringNotContainsString('maria@example.test',$event->getRawOriginal('data'));
+        $event=CrmCaptureEvent::sole();$this->assertSame('España',$event->data['interest']);$this->assertStringNotContainsString('maria@correo.invalid',$event->getRawOriginal('data'));
         $this->assertSame(1,AutomationRun::count());$this->assertSame($asset->id,data_get(AutomationRun::sole()->context,'capture.id'));
         $stats=app(AutomationEngine::class)->processDueRuns();$this->assertSame(1,$stats['completed']);Notification::assertSentTo($this->admin,\App\Notifications\ClientAppNotification::class);
         Mail::assertNothingOutgoing();Http::assertNothingSent();
@@ -366,7 +388,7 @@ class CrmCaptureTest extends TestCase
     }
     public function test_existing_represented_contact_is_linked_without_overwriting_data_and_global_rules_also_match(): void
     {
-        $asset=$this->asset();$person=User::factory()->create(['email'=>'known@example.test','name'=>'Nombre original'])->syncRoles('Cliente');
+        $asset=$this->asset();$person=User::factory()->create(['email'=>'known@correo.invalid','name'=>'Nombre original'])->syncRoles('Cliente');
         $rule=AutomationRule::create(['name'=>'Global','entity_type'=>'global','trigger_type'=>'event','trigger_event'=>'crm.form_submitted','is_active'=>true]);
         $rule->actions()->create(['action_type'=>'notify_user','config'=>['recipient'=>'user','user_id'=>$this->admin->id],'is_active'=>true,'delay_minutes'=>0]);
         $this->postJson($this->submitUrl($asset),['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'Nombre público','email'=>$person->email,'interest'=>'Portugal']])->assertOk();

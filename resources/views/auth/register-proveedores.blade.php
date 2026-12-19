@@ -8,6 +8,7 @@
 
         <form method="POST" action="{{ route('proveedor.register.store') }}">
             @csrf
+            <x-registration-honeypot />
 
             <center>
                 <h1 style="font-size: 20px; margin: 5px 0px;">Registro de Coordinadores</h1>
@@ -93,6 +94,7 @@
                 <x-input id="password_confirmation" class="block mt-1 w-full" type="password" name="password_confirmation" required />
             </div>
 
+            <x-registration-email-verification />
             <x-turnstile action="register" />
             <div class="flex items-center justify-end mt-4">
                 <a class="underline text-sm text-gray-600 hover:text-gray-900" href="{{ route('login') }}">

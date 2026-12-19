@@ -1,0 +1,91 @@
+(() => {
+    const mounted = new WeakSet();
+    const normalize = value => String(value || '').trim().toLowerCase();
+
+    function mount(scope = document) {
+        const nodes = Array.from(scope.querySelectorAll('[data-registration-email]'));
+        if (scope.matches?.('[data-registration-email]')) nodes.unshift(scope);
+        nodes.forEach(root => {
+            if (mounted.has(root)) return;
+            const form = root.closest('form');
+            const email = form?.querySelector('[name="email"]');
+            if (!form || !email) return;
+            mounted.add(root);
+            const button = root.querySelector('[data-email-send]');
+            const message = root.querySelector('[data-email-message]');
+            const state = { busy: false, readyEmail: '', pendingEmail: '', resume: false, submitter: null, timer: null, expires: 0, delay: 3000 };
+            const say = (text, status = 'pending') => { root.dataset.state = status; message.textContent = text; };
+            const stop = () => { if (state.timer) clearTimeout(state.timer); state.timer = null; };
+            function ready(address, confirmed = true) {
+                stop(); state.readyEmail = address; state.pendingEmail = '';
+                say(confirmed ? 'Correo confirmado. Puedes continuar.' : 'Puedes continuar con tu registro.', 'ready');
+                if (!state.resume || normalize(email.value) !== address) return;
+                const captcha = form.querySelector('[data-sefar-turnstile][data-action="register"], [data-sefar-turnstile][data-action="bank_checkout"]');
+                if (captcha && !window.SefarTurnstile?.response(captcha)) {
+                    say('Puedes continuar. Completa la verificación de seguridad del formulario.', 'ready');
+                    return;
+                }
+                state.resume = false;
+                form.requestSubmit(state.submitter?.isConnected ? state.submitter : undefined);
+            }
+            async function poll() {
+                stop();
+                if (!root.isConnected || !state.pendingEmail || normalize(email.value) !== state.pendingEmail) return;
+                try {
+                    const response = await fetch(root.dataset.statusUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                    if (response.ok) {
+                        const data = await response.json();
+                        if (data.status === 'ready' && normalize(data.email) === state.pendingEmail) { ready(state.pendingEmail); return; }
+                        if (data.status === 'expired') { say('El enlace ha vencido. Solicita uno nuevo.', 'error'); state.pendingEmail = ''; return; }
+                    }
+                } catch (_) { /* A temporary connection failure does not discard the form. */ }
+                if (Date.now() / 1000 >= state.expires) { say('Solicita un nuevo enlace para confirmar tu correo.', 'error'); state.pendingEmail = ''; return; }
+                state.delay = Math.min(15000, Math.round(state.delay * 1.5));
+                state.timer = setTimeout(poll, state.delay);
+            }
+            async function send(resend = false) {
+                if (state.busy || !email.reportValidity()) return;
+                const address = normalize(email.value);
+                const captcha = root.querySelector('[data-sefar-turnstile]');
+                const token = window.SefarTurnstile?.response(root) || '';
+                if (captcha && !token) { say('Completa la verificación de seguridad para enviar el enlace.', 'error'); return; }
+                state.busy = true; button.disabled = true;
+                say('Comprobando tu correo…');
+                const payload = { email: email.value, resend, 'cf-turnstile-response': token };
+                ['name', 'nombres', 'apellidos', 'registration_website'].forEach(name => { const field = form.querySelector(`[name="${name}"]`); if (field) payload[name] = field.value; });
+                try {
+                    const response = await fetch(root.dataset.sendUrl, { method: 'POST', credentials: 'same-origin', headers: {
+                        Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': form.querySelector('[name="_token"]')?.value || '',
+                    }, body: JSON.stringify(payload) });
+                    const data = await response.json();
+                    if (normalize(email.value) !== address) return;
+                    if (!response.ok) {
+                        const errors = Object.values(data.errors || {}).flat();
+                        throw new Error(response.status === 429 ? 'Espera antes de solicitar otro enlace.' : errors[0] || data.message || 'No pudimos enviar el enlace. Intenta de nuevo.');
+                    }
+                    if (data.status === 'ready') ready(address, false);
+                    else {
+                        state.pendingEmail = address; state.expires = data.expires_at; state.delay = 3000;
+                        say('Te enviamos un enlace de confirmación. Revisa tu correo y la carpeta de spam; al confirmarlo podrás continuar aquí.');
+                        button.textContent = 'Reenviar enlace'; stop(); state.timer = setTimeout(poll, state.delay);
+                    }
+                } catch (error) { say(error.message || 'No pudimos enviar el enlace. Intenta de nuevo.', 'error'); }
+                finally { state.busy = false; button.disabled = false; window.SefarTurnstile?.reset(root); }
+            }
+            button.addEventListener('click', () => send(Boolean(state.pendingEmail)));
+            form.addEventListener('submit', event => {
+                if (state.readyEmail === normalize(email.value)) return;
+                event.preventDefault(); event.stopImmediatePropagation();
+                state.resume = true; state.submitter = event.submitter;
+                if (state.pendingEmail === normalize(email.value)) poll(); else send();
+            }, true);
+            email.addEventListener('input', () => { stop(); state.readyEmail = ''; state.pendingEmail = ''; state.resume = false; say('Confirma esta dirección antes de completar el registro.'); });
+            window.addEventListener('storage', event => { if (event.key === 'sefar.registration-email-confirmed' && state.pendingEmail) poll(); });
+            window.addEventListener('focus', () => { if (state.pendingEmail) poll(); });
+        });
+    }
+    window.SefarRegistrationEmail = { mount };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => mount()); else mount();
+    new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(node => { if (node.nodeType === 1) mount(node); })))
+        .observe(document.documentElement, { childList: true, subtree: true });
+})();

@@ -64,6 +64,7 @@
             <form method="POST" action="{{ route('banca-online.checkout.country', [$countrySlug, $planSlug]) }}" id="bancaCheckoutForm"
                 data-lookup-url="{{ route('banca-online.client.lookup') }}" data-country="{{ $countrySlug }}" data-plan="{{ $planSlug }}">
                 @csrf
+                <x-registration-honeypot />
                 <input type="hidden" name="country" value="{{ $countrySlug }}">
 
                 <section class="bo-package-section" aria-labelledby="package-heading">
@@ -174,6 +175,7 @@
                             </label>
 
                             <div class="bo-status" id="lookupStatus"></div>
+                            <x-registration-email-verification />
 
                             <div id="newClientFields" class="bo-form {{ $showNewClientFields ? '' : 'is-hidden' }}">
                                 <div class="bo-field-grid">

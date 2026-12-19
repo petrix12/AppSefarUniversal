@@ -18,6 +18,7 @@ class BancaOnlineCaptchaTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['registration_security.email_verification_required' => true]);
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:', 'cache.default' => 'array',
             'session.driver' => 'array', 'app.key' => 'base64:'.base64_encode(str_repeat('b', 32)),
             'services.stripe.key' => 'pk_test_bank', 'services.stripe.secret' => 'sk_test_bank',
@@ -35,7 +36,7 @@ class BancaOnlineCaptchaTest extends TestCase
 
     private function payload(): array
     {
-        return ['request_key' => str_repeat('b', 64), 'payer_name' => 'Persona pagadora', 'payer_email' => 'payer@example.test',
+        return ['request_key' => str_repeat('b', 64), 'payer_name' => 'Persona pagadora', 'payer_email' => 'payer@correo.invalid',
             'payment_concept' => 'Inicial de investigación', 'amount' => '500.00'];
     }
 
@@ -94,7 +95,7 @@ class BancaOnlineCaptchaTest extends TestCase
         $this->siteverify('bank_checkout', ['success' => false]);
         $this->from(route('quick-payments.create'))->post(route('quick-payments.store'), $this->payload() + ['cf-turnstile-response' => 'invalid-token'])
             ->assertRedirect(route('quick-payments.create'))->assertSessionHasErrors('captcha')
-            ->assertSessionHasInput('payer_email', 'payer@example.test')->assertSessionHasInput('request_key', str_repeat('b', 64))
+            ->assertSessionHasInput('payer_email', 'payer@correo.invalid')->assertSessionHasInput('request_key', str_repeat('b', 64))
             ->assertSessionMissing('_old_input.cf-turnstile-response');
         $this->assertDatabaseCount('quick_payments', 0);
     }
@@ -128,7 +129,7 @@ class BancaOnlineCaptchaTest extends TestCase
         $this->postJson(route('quick-payments.webhook'), [])->assertBadRequest()->assertDontSee('captcha');
         Http::assertNothingSent();
         $payment = QuickPayment::create(['uuid' => (string) \Illuminate\Support\Str::uuid(), 'token_hash' => hash('sha256', str_repeat('a', 64)),
-            'payer_name' => 'Persona', 'payer_email' => 'payer@example.test', 'amount_minor' => 100, 'currency' => 'EUR',
+            'payer_name' => 'Persona', 'payer_email' => 'payer@correo.invalid', 'amount_minor' => 100, 'currency' => 'EUR',
             'stripe_mode' => 'test', 'status' => 'paid', 'paid_at' => now(), 'payment_concept' => 'Consulta']);
         $this->mock(QuickPaymentStripeGateway::class)->shouldNotReceive('retrieve');
         $this->get(route('quick-payments.status', str_repeat('a', 64)))->assertOk()->assertDontSee('data-sefar-turnstile');
@@ -146,27 +147,19 @@ class BancaOnlineCaptchaTest extends TestCase
     public function test_the_current_payment_form_uses_the_shared_configuration_and_contains_no_secret(): void
     {
         $response = $this->get(route('quick-payments.create'))->assertOk()->assertSee('data-action="bank_checkout"', false)
-            ->assertSee('bank-site-key')->assertDontSee('private-bank-secret');
+            ->assertSee('bank-site-key')->assertSee('name="registration_website"', false)->assertDontSee('private-bank-secret');
         $this->assertSame(1, substr_count($response->getContent(), 'challenges.cloudflare.com/turnstile/v0/api.js'));
         if ($folder = getenv('SEFAR_BANK_PREVIEW_DIR')) file_put_contents($folder.'/bank-current.html', $response->getContent());
     }
 
     public function test_archived_configuration_and_dynamic_card_step_include_their_widgets(): void
     {
-        Schema::table('servicios', function (Blueprint $table) {
-            $table->string('categoria')->default('banca_online_2026'); $table->string('tipo')->default('servicio');
-            $table->text('descripcion_publica')->nullable(); $table->boolean('activo')->default(true); $table->integer('orden')->default(0); $table->json('metadata')->nullable();
-        });
-        config(['banca_online.countries' => ['espana' => ['label' => 'España', 'service_name' => 'Española Sefardi', 'public_enabled' => true]],
-            'banca_online.plans' => ['plan-demo' => ['title' => 'Plan de prueba', 'summary' => 'Tu próximo paso', 'enabled' => true, 'service_scope' => ['espana']]]]);
-        $component = Servicio::create(['id_hubspot' => 'component', 'nombre' => 'Servicio incluido', 'precio' => 100,
-            'metadata' => ['record_type' => 'component', 'country_slug' => 'espana', 'plan_slug' => 'plan-demo']]);
-        $package = Servicio::create(['id_hubspot' => 'package', 'nombre' => 'Modalidad de prueba', 'precio' => 100,
-            'metadata' => ['record_type' => 'package', 'country_slug' => 'espana', 'plan_slug' => 'plan-demo', 'component_ids' => [$component->id]]]);
+        $package = $this->catalogPackage();
         $page = $this->get(route('banca-online.configure.country', ['country' => 'espana', 'plan' => 'plan-demo']))->assertOk()
-            ->assertSee('data-action="bank_checkout"', false)->assertSee('data-lookup-url=', false);
+            ->assertSee('data-action="bank_checkout"', false)->assertSee('data-lookup-url=', false)->assertSee('name="registration_website"', false)
+            ->assertSee('data-registration-email', false)->assertSee('data-response-field="false"', false);
         $this->assertSame(1, substr_count($page->getContent(), 'challenges.cloudflare.com/turnstile/v0/api.js'));
-        $client = User::factory()->create(['email' => 'existing@example.test', 'servicio' => 'Española Sefardi']);
+        $client = User::factory()->create(['email' => 'existing@correo.invalid', 'servicio' => 'Española Sefardi']);
         $this->siteverify();
         $response = $this->postJson(route('banca-online.checkout.country', ['country' => 'espana', 'plan' => 'plan-demo']),
             ['email' => $client->email, 'package_id' => $package->id, 'cf-turnstile-response' => 'configuration-token'])->assertOk();
@@ -179,6 +172,69 @@ class BancaOnlineCaptchaTest extends TestCase
             file_put_contents($folder.'/checkout.json', json_encode($response->json('checkout'), JSON_THROW_ON_ERROR));
         }
         Mail::assertNothingOutgoing();
+    }
+
+    private function catalogPackage(): Servicio
+    {
+        Schema::table('servicios', function (Blueprint $table) {
+            $table->string('categoria')->default('banca_online_2026'); $table->string('tipo')->default('servicio');
+            $table->text('descripcion_publica')->nullable(); $table->boolean('activo')->default(true); $table->integer('orden')->default(0); $table->json('metadata')->nullable();
+        });
+        config(['banca_online.countries' => ['espana' => ['label' => 'España', 'service_name' => 'Española Sefardi', 'public_enabled' => true]],
+            'banca_online.plans' => ['plan-demo' => ['title' => 'Plan de prueba', 'summary' => 'Tu próximo paso', 'enabled' => true, 'service_scope' => ['espana']]]]);
+        $component = Servicio::create(['id_hubspot' => 'component', 'nombre' => 'Servicio incluido', 'precio' => 100,
+            'metadata' => ['record_type' => 'component', 'country_slug' => 'espana', 'plan_slug' => 'plan-demo']]);
+        return Servicio::create(['id_hubspot' => 'package', 'nombre' => 'Modalidad de prueba', 'precio' => 100,
+            'metadata' => ['record_type' => 'package', 'country_slug' => 'espana', 'plan_slug' => 'plan-demo', 'component_ids' => [$component->id]]]);
+    }
+
+    public function test_a_new_bank_account_and_purchase_are_created_only_after_its_email_link_is_confirmed(): void
+    {
+        $this->artisan('migrate', ['--path' => 'database/migrations/2026_12_19_150000_create_pending_registrations_table.php'])->assertSuccessful();
+        Schema::table('users', fn (Blueprint $table) => $table->string('tiene_hermanos')->nullable());
+        $package = $this->catalogPackage();
+        Http::fake(['challenges.cloudflare.com/*' => fn ($request) => Http::response(['success' => true, 'hostname' => 'sefar.test',
+            'action' => str_starts_with($request['response'], 'email-') ? 'registration_email' : 'bank_checkout'])]);
+        $url = route('banca-online.checkout.country', ['country' => 'espana', 'plan' => 'plan-demo']);
+        $input = ['email' => 'nueva@correo.invalid', 'nombres' => 'María', 'apellidos' => 'García', 'package_id' => $package->id,
+            'phone' => '000000000', 'passport' => 'CONFIRM-BANK-123', 'pais_de_nacimiento' => 'Venezuela', 'referido' => 'Sitio web',
+            'tiene_hermanos' => '0', 'acepta_comunicaciones' => true, 'acepta_datos' => true];
+        $this->postJson($url, $input + ['cf-turnstile-response' => 'before-confirmation'])->assertUnprocessable()->assertJsonValidationErrors('email');
+        foreach (['users', 'agclientes', 'compras'] as $table) $this->assertDatabaseCount($table, 0); Mail::assertNothingOutgoing();
+        $this->postJson(route('registration-email.send'), ['email' => $input['email'], 'cf-turnstile-response' => 'email-bank'])->assertOk();
+        $this->get(Mail::sent(\App\Mail\ConfirmRegistrationEmail::class)->sole()->confirmationUrl)->assertOk();
+        $this->postJson($url, $input + ['cf-turnstile-response' => 'after-confirmation'])->assertOk();
+        foreach (['users', 'agclientes', 'compras'] as $table) $this->assertDatabaseCount($table, 1);
+        $this->assertDatabaseCount('pending_registrations', 0);
+    }
+
+    public function test_a_valid_captcha_does_not_allow_test_names_blocked_emails_or_honeypots_into_quick_payments(): void
+    {
+        $this->siteverify();
+        $this->mock(QuickPaymentStripeGateway::class)->shouldNotReceive('create');
+        foreach (['quick-payments.store', 'quick-payments.alias.store'] as $route) {
+            foreach (['payer_name' => 'TEST2 PROBE2', 'payer_email' => 'qa17976502213516658@ex.com', 'registration_website' => 'bot'] as $field => $value) {
+                $this->postJson(route($route), array_replace($this->payload(), [$field => $value, 'cf-turnstile-response' => (string) \Illuminate\Support\Str::uuid()]))
+                    ->assertUnprocessable()->assertJsonValidationErrors($field);
+            }
+        }
+        $this->assertDatabaseCount('quick_payments', 0); $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('compras', 0);
+        Mail::assertNothingOutgoing(); Http::assertSentCount(6);
+    }
+
+    public function test_archived_bank_rejects_test_registration_data_without_preventing_an_existing_account_from_continuing(): void
+    {
+        $package = $this->catalogPackage(); $this->siteverify();
+        $url = route('banca-online.checkout.country', ['country' => 'espana', 'plan' => 'plan-demo']);
+        $payload = ['email' => 'person@correo.invalid', 'package_id' => $package->id, 'nombres' => 'María', 'apellidos' => 'García'];
+        foreach (['nombres' => 'testprobe', 'email' => 'qa17976502213516658@ex.com', 'registration_website' => 'bot'] as $field => $value) {
+            $this->postJson($url, array_replace($payload, [$field => $value, 'cf-turnstile-response' => (string) \Illuminate\Support\Str::uuid()]))
+                ->assertUnprocessable()->assertJsonValidationErrors($field);
+        }
+        $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('agclientes', 0); $this->assertDatabaseCount('compras', 0);
+        User::factory()->create(['name' => 'Test', 'email' => 'qa17976502213516658@ex.com', 'servicio' => 'Española Sefardi']);
+        $this->postJson($url, ['email' => 'qa17976502213516658@ex.com', 'package_id' => $package->id, 'cf-turnstile-response' => 'existing-account-token'])->assertOk();
+        $this->assertDatabaseCount('users', 1); $this->assertDatabaseCount('compras', 1); Mail::assertNothingOutgoing();
     }
 
     public function test_bank_capabilities_are_redacted_from_both_audit_paths_and_referrers(): void

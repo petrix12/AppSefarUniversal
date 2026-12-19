@@ -80,6 +80,7 @@
         <p class="bo-note">Cada ruta ofrece modalidades Regular, Medium y Premium con componentes y precio definidos por administracion.</p>
     </main>
     @if(app(\App\Services\RegistrationCaptcha::class)->settings()['enabled'])<x-turnstile-scripts />@endif
+    <x-registration-email-assets />
     <script src="{{ asset('js/banca-online-2026.js') }}?v={{ filemtime(public_path('js/banca-online-2026.js')) }}"></script>
 </body>
 </html>

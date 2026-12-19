@@ -80,6 +80,7 @@
 
         <form method="POST" action="{{ route('register.v2') }}" id="registerV2Form">
             @csrf
+            <x-registration-honeypot />
             @if($googleRegistration)<input type="hidden" name="google_registration" value="1">@endif
             @unless(request()->filled('servicio'))
                 <div class="mb-4">
@@ -195,6 +196,7 @@
             </div>
 
             {{-- Botón --}}
+            <x-registration-email-verification />
             <x-turnstile action="register" />
             <div class="mt-6 text-center">
                 <button type="submit" style="color: white; border-radius: 12px;" class="py-2 px-4 btn btn-primary cfrSefar">¡Registrarme ahora!</button>

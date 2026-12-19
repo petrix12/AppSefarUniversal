@@ -34,6 +34,8 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request)
     {
+        app(\App\Services\PublicRegistrationGuard::class)->validate($request->all());
+        app(\App\Services\RegistrationEmailVerification::class)->requireVerified($request, (string) $request->input('email', ''));
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',

@@ -8,6 +8,9 @@ use App\Http\Controllers\RegisterV2Controller;
 use Illuminate\Support\Facades\Route;
 
 // Explicit public entry points. Internal application routes belong in web.php.
+Route::post('/registro/confirmacion/enviar', [\App\Http\Controllers\RegistrationEmailVerificationController::class, 'send'])->middleware('throttle:3,1')->name('registration-email.send');
+Route::get('/registro/confirmacion/estado', [\App\Http\Controllers\RegistrationEmailVerificationController::class, 'status'])->middleware('throttle:30,1')->name('registration-email.status');
+Route::get('/registro/confirmar/{token}', [\App\Http\Controllers\RegistrationEmailVerificationController::class, 'confirm'])->where('token', '[a-f0-9]{64}')->middleware('throttle:30,1')->name('registration-email.confirm');
 Route::get('/f/{slug}',[\App\Http\Controllers\CrmCaptureController::class,'show'])->whereUuid('slug')->middleware('throttle:90,1')->name('crm.capture.public');
 // Personal proposal links authorize only their quote, including payment and receipts, without an account.
 Route::prefix('presupuesto/{token}')->where(['token'=>'[a-f0-9]{64}'])->middleware('throttle:60,1')->name('quotes.public.')->group(function () {

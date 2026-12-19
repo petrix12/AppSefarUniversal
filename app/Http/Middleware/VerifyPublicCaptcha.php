@@ -22,10 +22,12 @@ class VerifyPublicCaptcha
         $path = trim($request->decodedPath(), '/');
         $submission = $request->isMethod('POST') && ($path === 'login' || in_array($path, config('registration_security.paths', []), true));
         $bankAction = $request->isMethod('POST') ? (self::BANK_ACTIONS[$request->route()?->getName()] ?? null) : null;
+        $confirmation = $request->isMethod('POST') && $request->routeIs('registration-email.send');
         $google = $request->isMethod('GET') && in_array($request->route()?->getName(), ['login.google.redirect', 'register.v2.google.redirect'], true);
-        if (!$submission && !$google && !$bankAction) return $next($request);
+        if (!$submission && !$google && !$bankAction && !$confirmation) return $next($request);
         $captcha = app(RegistrationCaptcha::class); $settings = $captcha->settings();
-        if (!$settings['enabled']) return $next($request);
+        $action = $confirmation ? 'registration_email' : ($bankAction ?? ($path === 'login' ? 'login' : 'register'));
+        if (!$settings['enabled']) { $captcha->track($request, $action, 'disabled'); return $next($request); }
         if ($google) {
             $grant = $request->session()->pull('security.google_captcha_grant');
             if (is_array($grant) && (int) ($grant['expires_at'] ?? 0) > now()->timestamp
@@ -37,8 +39,8 @@ class VerifyPublicCaptcha
             return response()->view('auth.captcha-google', ['siteKey' => $settings['site_key']])->header('Cache-Control', 'private, no-store');
         }
         try {
-            if (!$captcha->ready($settings)) throw new \RuntimeException('captcha_not_ready');
-            if ($captcha->verify($request, $bankAction ?? ($path === 'login' ? 'login' : 'register'), $settings)) return $next($request);
+            if (!$captcha->ready($settings)) { $captcha->track($request, $action, 'not_ready'); throw new \RuntimeException('captcha_not_ready'); }
+            if ($captcha->verify($request, $action, $settings)) return $next($request);
             $reason = 'captcha_rejected'; $status = 422; $message = 'Completa de nuevo la verificación de seguridad.';
         } catch (\Throwable) {
             $reason = 'captcha_unavailable'; $status = 503; $message = 'La verificación de seguridad no está disponible temporalmente. Intenta más tarde.';

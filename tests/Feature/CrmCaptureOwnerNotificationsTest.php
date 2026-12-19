@@ -26,7 +26,7 @@ class CrmCaptureOwnerNotificationsTest extends TestCase
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:', 'cache.default' => 'array',
             'session.driver' => 'array', 'app.key' => 'base64:'.base64_encode(str_repeat('n', 32)),
             'mail.default' => 'app-mail', 'app_mail.original_mailer' => 'array', 'mail.mailers.array' => ['transport' => 'array'],
-            'mail.from.address' => 'app@example.test', 'mail.from.name' => 'Sefar Universal']);
+            'mail.from.address' => 'app@correo.invalid', 'mail.from.name' => 'Sefar Universal']);
         DB::purge('sqlite');
         $this->artisan('migrate', ['--path' => [
             'database/migrations/2014_10_12_000000_create_users_table.php', 'database/migrations/2021_03_08_173429_create_permission_tables.php',
@@ -38,8 +38,8 @@ class CrmCaptureOwnerNotificationsTest extends TestCase
             $table->uuid('id')->primary();$table->string('type');$table->morphs('notifiable');$table->text('data');$table->timestamp('read_at')->nullable();$table->timestamps();
         });
         foreach (['Cliente', 'Ventas', 'Administrador'] as $role) Role::findOrCreate($role);
-        $this->seller = User::factory()->create(['name' => 'Vendedora asignada', 'email' => 'seller@example.test'])->syncRoles('Ventas');
-        $this->client = User::factory()->create(['name' => 'María Pérez', 'email' => 'maria@example.test', 'owner_id' => $this->seller->id])->syncRoles('Cliente');
+        $this->seller = User::factory()->create(['name' => 'Vendedora asignada', 'email' => 'seller@correo.invalid'])->syncRoles('Ventas');
+        $this->client = User::factory()->create(['name' => 'María Pérez', 'email' => 'maria@correo.invalid', 'owner_id' => $this->seller->id])->syncRoles('Cliente');
         $this->asset = CrmCaptureAsset::create(['slug' => (string) Str::uuid(), 'type' => 'form', 'name' => 'Interés en España', 'title' => 'Tu siguiente paso',
             'button' => 'Enviar', 'is_active' => true, 'fields' => [
                 ['key' => 'name', 'type' => 'text', 'label' => 'Nombre', 'required' => true], ['key' => 'email', 'type' => 'email', 'label' => 'Correo', 'required' => true],
@@ -62,7 +62,7 @@ class CrmCaptureOwnerNotificationsTest extends TestCase
 
     private function payload(): array
     {
-        return ['request_id' => (string) Str::uuid(), 'answers' => ['name' => 'María corregida', 'email' => 'corrected@example.test', 'question' => 'Mi consulta privada para el vendedor.']];
+        return ['request_id' => (string) Str::uuid(), 'answers' => ['name' => 'María corregida', 'email' => 'corrected@correo.invalid', 'question' => 'Mi consulta privada para el vendedor.']];
     }
 
     private function process(): CrmCaptureOwnerNotification
@@ -80,13 +80,13 @@ class CrmCaptureOwnerNotificationsTest extends TestCase
         $this->assertSame(1, CrmCaptureOwnerNotification::count());$this->assertSame(0, $this->seller->notifications()->count());
         $notice = $this->process();$event = CrmCaptureEvent::sole();
         $this->assertSame('sent', $notice->email_status);$this->assertNotNull($notice->app_notified_at);$this->assertNotNull($notice->email_sent_at);
-        $this->assertSame('accepted', $notice->mailLog->status);$this->assertSame(['seller@example.test'], $notice->mailLog->recipients);
+        $this->assertSame('accepted', $notice->mailLog->status);$this->assertSame(['seller@correo.invalid'], $notice->mailLog->recipients);
         $notification = $this->seller->notifications()->sole();$data = $notification->data;
         $this->assertSame('crm_form_response', $data['category']);$this->assertSame('Revisar respuesta', $data['action_text']);
         $this->assertStringContainsString('María Pérez', $data['body']);$this->assertStringNotContainsString('consulta privada', $data['body']);
         $this->assertStringContainsString('response='.$event->id, $data['action_url']);$this->assertStringEndsWith('#capture-response-'.$event->id, $data['action_url']);
         $message = $this->transport->messages()->sole()->getOriginalMessage();
-        $this->assertSame('seller@example.test', $message->getTo()[0]->getAddress());$this->assertSame([], $message->getCc());$this->assertSame([], $message->getBcc());
+        $this->assertSame('seller@correo.invalid', $message->getTo()[0]->getAddress());$this->assertSame([], $message->getCc());$this->assertSame([], $message->getBcc());
         $this->assertStringContainsString('data-sefar-email-template=', $message->getHtmlBody());$this->assertStringContainsString('Revisar respuesta en su ficha', $message->getHtmlBody());
         $this->assertStringContainsString(e($data['action_url']), $message->getHtmlBody());$this->assertStringContainsString($data['action_url'], $message->getTextBody());
         $this->assertStringNotContainsString('consulta privada', $message->getHtmlBody());$this->assertSame((string) $notice->id, $message->getHeaders()->get('X-Sefar-Capture-Owner-Notification')->getBodyAsString());
@@ -176,9 +176,9 @@ class CrmCaptureOwnerNotificationsTest extends TestCase
     public function test_a_reassignment_before_delivery_uses_the_new_assigned_seller_without_notifying_the_previous_one(): void
     {
         $this->postJson($this->submitUrl(), $this->payload())->assertOk();
-        $newOwner = User::factory()->create(['email'=>'new-owner@example.test'])->syncRoles('Ventas');$this->client->update(['owner_id' => $newOwner->id]);
+        $newOwner = User::factory()->create(['email'=>'new-owner@correo.invalid'])->syncRoles('Ventas');$this->client->update(['owner_id' => $newOwner->id]);
         $notice = $this->process();$this->assertSame('sent', $notice->email_status);$this->assertSame($newOwner->id,$notice->owner_id);
         $this->assertSame(0, $this->seller->notifications()->count());$this->assertSame(1,$newOwner->notifications()->count());
-        $message=$this->transport->messages()->sole()->getOriginalMessage();$this->assertSame('new-owner@example.test',$message->getTo()[0]->getAddress());
+        $message=$this->transport->messages()->sole()->getOriginalMessage();$this->assertSame('new-owner@correo.invalid',$message->getTo()[0]->getAddress());
     }
 }

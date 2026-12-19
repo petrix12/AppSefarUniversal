@@ -64,6 +64,8 @@ class RegisterV2Controller extends Controller
                 $input['pay'] = '0'; $input['rol'] = $rol = 'cliente';
                 $input['email'] = $googleProfile['email'];
             }
+            app(\App\Services\PublicRegistrationGuard::class)->validate($input);
+            app(\App\Services\RegistrationEmailVerification::class)->requireVerified($request, (string) ($input['email'] ?? ''), allowExisting: true);
             $selectedService = $this->resolveServicioSolicitado((string) ($input['servicio'] ?? ''));
             if ($googleProfile && (! $selectedService || ($selectedService->tipo ?? 'servicio') !== 'servicio'
                 || ! ($selectedService->activo ?? true) || ($selectedService->moneda ?? 'EUR') !== 'EUR' || $selectedService->precio <= 0)) {
@@ -149,28 +151,6 @@ class RegisterV2Controller extends Controller
                     return view('redirect', ['redirect_url' => 'https://app.sefaruniversal.com/login?alert=existe']);
                 }
 
-                if (!$userCheck) {
-                    $agcliente_v = Agcliente::where('IDCliente', trim($passport))
-                        ->where('IDPersona', 1)
-                        ->count();
-
-                    if ($agcliente_v == 0) {
-                        Agcliente::create([
-                            'IDCliente'   => trim($passport),
-                            'IDPersona'   => 1,
-                            'Nombres'     => trim($input['nombres']),
-                            'Apellidos'   => trim($input['apellidos']),
-                            'NPasaporte'  => trim($passport),
-                            'PNacimiento' => trim($input['pais_de_nacimiento']),
-                            'PaisNac'     => trim($input['pais_de_nacimiento']),
-                            'referido'    => '',
-                            'FRegistro'   => now(),
-                            'FUpdate'     => now(),
-                            'Usuario'     => trim($input['email']),
-                        ]);
-                    }
-                }
-
                 Validator::make($input, [
                     'nombres'   => ['required', 'string', 'max:255'],
                     'apellidos' => ['required', 'string', 'max:255'],
@@ -230,7 +210,16 @@ class RegisterV2Controller extends Controller
                 'contrato'   => 0,
                 'cosready'  => 1,
             ];
+            app(\App\Services\RegistrationEmailVerification::class)->requireVerified($request, $input['email']);
             $user = DB::transaction(function () use ($userAttributes, $googleProfile, $google, $rol, $servicio, $input) {
+                if ($rol === 'cliente') {
+                    Agcliente::firstOrCreate(['IDCliente' => trim($input['passport']), 'IDPersona' => 1], [
+                        'Nombres' => trim($input['nombres']), 'Apellidos' => trim($input['apellidos']),
+                        'NPasaporte' => trim($input['passport']), 'PNacimiento' => trim($input['pais_de_nacimiento']),
+                        'PaisNac' => trim($input['pais_de_nacimiento']), 'referido' => '',
+                        'FRegistro' => now(), 'FUpdate' => now(), 'Usuario' => trim($input['email']),
+                    ]);
+                }
                 $user = User::create($userAttributes);
                 if ($googleProfile) $google->attach($user, $googleProfile);
                 if ($rol === 'cliente' && (int) $user->pay === 0) {
@@ -365,8 +354,9 @@ class RegisterV2Controller extends Controller
             return $googleProfile ? redirect()->route('inicio') : view('redirect', ['redirect_url' => 'https://app.sefaruniversal.com/']);
 
         } catch (ValidationException $e) {
-            // Depuración: ver errores exactos
-             return redirect()->back()->withErrors($e->errors())->withInput();
+            if ($request->expectsJson()) throw $e;
+            return redirect()->back()->withErrors($e->errors())
+                ->withInput($request->except(['password', 'password_confirmation', 'current_password', 'cf-turnstile-response', 'registration_website']));
         } catch (\Exception $e) {
             // Loguear cualquier error general
             \Log::error('Error en el registrov2', ['exception_type' => get_class($e)]);

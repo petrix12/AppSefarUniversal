@@ -1,9 +1,9 @@
-@props(['action' => 'register', 'siteKey' => null, 'preview' => false])
+@props(['action' => 'register', 'siteKey' => null, 'preview' => false, 'responseField' => true, 'appearance' => 'always'])
 @php $captchaSettings = app(\App\Services\RegistrationCaptcha::class)->settings(); @endphp
 @if($preview || $captchaSettings['enabled'])
     @if($siteKey ?: $captchaSettings['site_key'])
         <x-turnstile-scripts />
-        @include('components.turnstile-widget', ['siteKey' => $siteKey ?: $captchaSettings['site_key'], 'action' => $action])
+        @include('components.turnstile-widget', ['siteKey' => $siteKey ?: $captchaSettings['site_key'], 'action' => $action, 'responseField' => $responseField, 'appearance' => $appearance])
     @else
         <p role="alert" class="text-danger">La verificación de seguridad está pendiente de configuración.</p>
     @endif

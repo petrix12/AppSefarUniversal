@@ -1,0 +1,7 @@
+.registration-email-check{border:1px solid rgba(20,55,74,.2);border-radius:12px;padding:1rem;margin:1rem 0;min-width:0;max-width:100%;font-size:.92rem}
+.registration-email-check p{margin:.5rem 0;line-height:1.5;overflow-wrap:anywhere}
+.registration-email-check button{max-width:100%;white-space:normal;min-height:42px}
+.registration-email-check[data-state=ready]{border-color:#2b7556}
+.registration-email-message:empty{display:none}
+.registration-email-check[data-state=error] .registration-email-message{color:#a32632}
+@media(max-width:480px){.registration-email-check{padding:.8rem}.registration-email-check button{width:100%}}

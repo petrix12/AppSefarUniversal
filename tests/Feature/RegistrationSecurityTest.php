@@ -6,7 +6,7 @@ use App\Http\Middleware\AuditRequests;
 use App\Models\{RegistrationSecurityEvent, Setting, User};
 use App\Services\{RegistrationCaptcha, RegistrationSecurity};
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\{Cache, Crypt, DB, Gate, Http, Mail, Queue, Route, Schema};
+use Illuminate\Support\Facades\{Cache, Crypt, DB, Gate, Http, Log, Mail, Queue, Route, Schema};
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -177,7 +177,8 @@ class RegistrationSecurityTest extends TestCase
         $this->assertDatabaseCount('users', 1);
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request->url() === 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
-            && $request['secret'] === 'private-fixture-secret' && $request['response'] === 'single-use-token');
+            && $request['secret'] === 'private-fixture-secret' && $request['response'] === 'single-use-token'
+            && $request['remoteip'] === '127.0.0.1');
         $this->assertStringNotContainsString('single-use-token', RegistrationSecurityEvent::all()->toJson());
     }
 
@@ -192,7 +193,59 @@ class RegistrationSecurityTest extends TestCase
 
     public static function invalidCaptchas(): array
     {
-        return [[['success' => false]], [['success' => 'true']], [['hostname' => 'attacker.example']], [['action' => 'login']]];
+        return [[['success' => false]], [['success' => 'true']], [['success' => 1]], [['success' => null]],
+            [['hostname' => 'attacker.example']], [['hostname' => ['sefar.test']]], [['action' => 'login']], [['action' => null]]];
+    }
+
+    #[DataProvider('registrationPaths')]
+    public function test_each_registration_endpoint_rejects_a_direct_post_without_a_captcha(string $path): void
+    {
+        $this->enableCaptcha();
+        $this->postJson($path, ['email' => 'persona@example.test'])->assertUnprocessable()->assertJsonValidationErrors('captcha');
+        $this->assertDatabaseCount('users', 0); Mail::assertNothingOutgoing(); Http::assertNothingSent();
+    }
+
+    public function test_captcha_audit_records_results_with_the_request_ip_and_no_tokens_or_secrets(): void
+    {
+        $this->enableCaptcha();
+        $records = [];
+        $logger = \Mockery::mock(\Psr\Log\LoggerInterface::class);
+        $logger->shouldReceive('info')->times(3)->withArgs(function ($message, $context) use (&$records) { $records[] = $context; return true; });
+        Log::shouldReceive('channel')->with('registration_security')->andReturn($logger);
+        Http::fake(['challenges.cloudflare.com/*' => fn ($request) => Http::response($this->captchaResponse(
+            $request['response'] === 'never-log-token' ? ['success' => false, 'error-codes' => ['timeout-or-duplicate', '<untrusted-value>', ['invalid']]] : []
+        ))]);
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.71'])->withHeader('User-Agent', 'Security test browser')
+            ->postJson('/registerv2', ['cf-turnstile-response' => 'never-log-token'])->assertUnprocessable();
+        $this->travel(61)->seconds();
+        $this->postJson('/registerv2', ['cf-turnstile-response' => 'never-log-another-token'])->assertOk();
+        Setting::set('security.turnstile.enabled', '0');
+        $this->postJson('/registerv2')->assertOk();
+        $this->assertSame(['rejected', 'passed', 'disabled'], array_column(array_column($records, 'captcha'), 'result'));
+        $this->assertSame(['timeout-or-duplicate'], $records[0]['captcha']['error_codes']);
+        $this->assertSame('198.51.100.71', $records[0]['ip_address']);
+        $this->assertSame('Security test browser', $records[0]['user_agent']);
+        $this->assertSame('/registerv2', $records[0]['path']);
+        $json = json_encode($records);
+        foreach (['never-log-token', 'never-log-another-token', 'private-fixture-secret', '<untrusted-value>'] as $value) $this->assertStringNotContainsString($value, $json);
+        $this->travelBack();
+    }
+
+    public static function productionDummyKeys(): array
+    {
+        return [['1x00000000000000000000AA', 'real-secret'], ['real-site-key', '1x0000000000000000000000000000000AA']];
+    }
+
+    #[DataProvider('productionDummyKeys')]
+    public function test_production_refuses_dummy_site_or_secret_keys_even_when_enabled_in_environment(string $site, string $secret): void
+    {
+        $this->app['env'] = 'production';
+        config(['registration_security.turnstile.enabled' => true, 'registration_security.turnstile.site_key' => $site,
+            'registration_security.turnstile.secret_key' => $secret, 'registration_security.turnstile.hostnames' => ['sefar.test']]);
+        $this->withSession(['_token' => str_repeat('c', 40)])
+            ->postJson('/registerv2', ['_token' => str_repeat('c', 40), 'cf-turnstile-response' => 'dummy-token'])->assertStatus(503);
+        $this->assertFalse(app(RegistrationCaptcha::class)->ready());
+        $this->assertDatabaseCount('users', 0); Mail::assertNothingOutgoing(); Http::assertNothingSent();
     }
 
     public function test_provider_failure_or_unverified_credentials_fail_closed_without_creating_accounts(): void

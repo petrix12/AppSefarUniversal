@@ -32,32 +32,11 @@ class CreateNewUser implements CreatesNewUsers
      */
     public function create(array $input)
     {
+        app(\App\Services\PublicRegistrationGuard::class)->validate($input);
+        app(\App\Services\RegistrationEmailVerification::class)->requireVerified(request(), (string) ($input['email'] ?? ''));
         // Verificar que el número de pasoporte no exista
         $rol = $input['rol'];
-        $passport = $input['passport'];
-
         if($rol == 'cliente'){
-            $user = User::where('passport','LIKE',$passport)->get();
-            if(empty($user[0]->passport)){
-                // Verificar si el usuario esta registrado en agclientes
-                $agcliente_v = Agcliente::where('IDCliente',trim($passport))->where('IDPersona',1)->count();
-                if($agcliente_v == 0){
-                    // Incluir al cliente en la tabla agclientes
-                    Agcliente::create([
-                        'IDCliente' => trim($input['passport']),
-                        'IDPersona' => 1,
-                        'Nombres' => trim($input['nombres']),
-                        'Apellidos' => trim($input['apellidos']),
-                        'NPasaporte' => trim($input['passport']),
-                        'PNacimiento' => trim($input['pais_de_nacimiento']),
-                        'PaisNac' => trim($input['pais_de_nacimiento']),
-                        'referido' => trim($input['referido']),
-                        'FRegistro' => date('Y-m-d H:i:s'),
-                        'FUpdate' => date('Y-m-d H:i:s'),
-                        'Usuario' => trim($input['email']),
-                    ]);
-                }
-            }
             Validator::make($input, [
                 'name' => ['required', 'string', 'max:255'],
                 'email' => ['required', 'string', 'email', 'max:255', 'unique:users'],
@@ -76,7 +55,16 @@ class CreateNewUser implements CreatesNewUsers
 
         $servicio = Servicio::where('id_hubspot', "like", $input['servicio']."%")->first();
 
-        $user = User::create([
+        $user = DB::transaction(function () use ($input, $rol, $servicio) {
+            if ($rol === 'cliente') {
+                Agcliente::firstOrCreate(['IDCliente' => trim($input['passport']), 'IDPersona' => 1], [
+                    'Nombres' => trim($input['nombres']), 'Apellidos' => trim($input['apellidos']),
+                    'NPasaporte' => trim($input['passport']), 'PNacimiento' => trim($input['pais_de_nacimiento']),
+                    'PaisNac' => trim($input['pais_de_nacimiento']), 'referido' => trim($input['referido']),
+                    'FRegistro' => now(), 'FUpdate' => now(), 'Usuario' => trim($input['email']),
+                ]);
+            }
+            return User::create([
             'name' => $input['name'],
             'email' => $input['email'],
             'password' => Hash::make($input['password']),
@@ -96,7 +84,8 @@ class CreateNewUser implements CreatesNewUsers
             'referido_por' => $input['referido'],
             'tiene_hermanos' => $input['tiene_hermanos'],
             'cosready' => 1
-        ]);
+            ]);
+        });
 
         if ($rol === 'cliente' && (int) $user->pay === 0) {
             Compras::create(app(\App\Services\RegistrationPurchaseService::class)->data($user, $servicio));

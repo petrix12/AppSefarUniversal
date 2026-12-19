@@ -15,6 +15,11 @@ class RegistrationSecurity
     public function policy(): array
     {
         $defaults = ['blocked_ips' => config('registration_security.blocked_ips', []), 'paused' => false,
+            'blocked_name_terms' => config('registration_security.blocked_name_terms', PublicRegistrationGuard::DEFAULT_NAME_TERMS),
+            'blocked_email_terms' => config('registration_security.blocked_email_terms', PublicRegistrationGuard::DEFAULT_EMAIL_TERMS),
+            'blocked_emails' => config('registration_security.blocked_emails', PublicRegistrationGuard::DEFAULT_EMAILS),
+            'blocked_email_domains' => config('registration_security.blocked_email_domains', PublicRegistrationGuard::DEFAULT_EMAIL_DOMAINS),
+            'email_verification_required' => config('registration_security.email_verification_required', true),
             'per_minute' => config('registration_security.per_minute', 5), 'per_hour' => config('registration_security.per_hour', 20),
             'login_per_minute' => config('registration_security.login_per_minute', 10), 'login_per_hour' => config('registration_security.login_per_hour', 60),
             'capture_per_minute' => config('registration_security.capture_per_minute', 10), 'capture_per_hour' => config('registration_security.capture_per_hour', 60)];
@@ -36,6 +41,13 @@ class RegistrationSecurity
         $defaults['capture_per_hour'] = max(1, min(1000, (int) $defaults['capture_per_hour']));
         $defaults['blocked_ips'] = array_values(array_filter(array_map(fn ($ip) => is_string($ip) ? $this->ip($ip) : null,
             is_array($defaults['blocked_ips']) ? $defaults['blocked_ips'] : [])));
+        $defaults['email_verification_required'] = (bool) $defaults['email_verification_required'];
+        foreach (['blocked_name_terms', 'blocked_email_terms', 'blocked_emails', 'blocked_email_domains'] as $field) {
+            $defaults[$field] = array_slice(array_values(array_unique(array_filter(array_map(
+                fn ($value) => is_string($value) ? mb_strtolower(rtrim(trim(mb_substr($value, 0, 254)), in_array($field, ['blocked_name_terms', 'blocked_email_terms'], true) ? '' : '.')) : '',
+                is_array($defaults[$field]) ? $defaults[$field] : []
+            )))), 0, 100);
+        }
         return $defaults;
     }
 
@@ -94,12 +106,15 @@ class RegistrationSecurity
         }
         if ($context['outcome'] === 'submitted') $context['outcome'] = $status >= 400 ? 'rejected' : 'not_created';
         // Limit audit writes during floods. Allowed submissions retain their individual events.
-        if (in_array($context['outcome'], ['blocked_ip', 'paused', 'throttled', 'limiter_unavailable', 'captcha_rejected', 'captcha_unavailable'], true)) {
+        if (in_array($context['outcome'], ['blocked_ip', 'paused', 'throttled', 'limiter_unavailable', 'captcha_rejected', 'captcha_unavailable',
+            'blocked_name', 'blocked_email', 'honeypot_rejected', 'verification_required'], true)) {
             $key = 'registration-security.log.'.hash('sha256', ($context['ip_address'] ?? '').'|'.$context['outcome']);
             try { if (!Cache::add($key, true, 60)) return; } catch (\Throwable) { return; }
             $context['sampled'] = true;
         }
-        try { Log::channel('registration_security')->info('Solicitud de acceso público.', $context); } catch (\Throwable) {}
+        $logContext = $context;
+        if (is_array($captcha = $request->attributes->get(RegistrationCaptcha::CONTEXT))) $logContext['captcha'] = $captcha;
+        try { Log::channel('registration_security')->info('Solicitud de acceso público.', $logContext); } catch (\Throwable) {}
         try {
             if (Schema::hasTable('registration_security_events')) RegistrationSecurityEvent::firstOrCreate(['request_id' => $context['request_id']], $context);
         } catch (\Throwable) {

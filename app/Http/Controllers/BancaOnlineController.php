@@ -438,6 +438,7 @@ class BancaOnlineController extends Controller
         $plan = $this->catalog->planForCountry($countrySlug, $planSlug);
         abort_unless($plan, 404);
 
+        app(\App\Services\PublicRegistrationGuard::class)->validate($request->only(['registration_website']));
         $baseData = $request->validate([
             'email' => ['required', 'email', 'max:175'],
             'package_id' => ['required', 'integer'],
@@ -502,6 +503,8 @@ class BancaOnlineController extends Controller
         }
 
         if (! $user) {
+            app(\App\Services\PublicRegistrationGuard::class)->validate($request->all());
+            app(\App\Services\RegistrationEmailVerification::class)->requireVerified($request, $email);
             $newUserData = $request->validate([
                 'nombres' => ['required', 'string', 'max:255'],
                 'apellidos' => ['required', 'string', 'max:255'],

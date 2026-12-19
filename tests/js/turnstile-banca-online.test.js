@@ -18,15 +18,21 @@ test('renders challenges loaded after the SDK, adapts narrow forms and renews an
     window.turnstile = {
         render(element, options) { calls.render.push({ element, options }); return calls.render.length - 1; },
         reset(id) { calls.reset.push(id); }, remove(id) { calls.remove.push(id); },
+        getResponse(id) { return 'token-' + id; },
     };
     const node = width => ({ dataset: { sitekey: 'public-key', action: 'bank_payment' }, getBoundingClientRect: () => ({ width }) });
     const narrow = node(260), wide = node(420);
+    narrow.dataset.responseField = 'false';
     elements = [narrow, wide];
     window.sefarTurnstileReady(); window.sefarTurnstileReady();
     assert.equal(calls.render.length, 2);
     assert.equal(calls.render[0].options.size, 'compact'); assert.equal(calls.render[1].options.size, 'flexible');
+    assert.equal(calls.render[0].options['response-field'], false);
+    assert.equal(calls.render[1].options['response-field'], true);
     const form = { querySelectorAll: () => [narrow] };
+    assert.equal(window.SefarTurnstile.response(form), 'token-0');
     window.SefarTurnstile.reset(form); window.SefarTurnstile.remove(form);
+    assert.equal(window.SefarTurnstile.response(form), '');
     assert.deepEqual(calls.reset, [0]); assert.deepEqual(calls.remove, [0]);
     window.SefarTurnstile.render(form);
     assert.equal(calls.render.length, 3);

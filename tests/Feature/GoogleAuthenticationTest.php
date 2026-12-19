@@ -28,6 +28,7 @@ class GoogleAuthenticationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['registration_security.email_verification_required' => false]); // OAuth validation is exercised independently of registration confirmation.
         config(['cache.default' => 'array', 'session.driver' => 'array', 'services.google.client_id' => 'google-client-test',
             'services.google.client_secret' => 'google-secret-test', 'services.google.redirect' => 'https://app.example.test/registerv2/google/callback',
             'app.key' => 'base64:'.base64_encode(str_repeat('g', 32))]);
@@ -212,6 +213,24 @@ class GoogleAuthenticationTest extends TestCase
         $this->assertSame(49.0, Compras::sole()->monto); $this->assertSame(0, Compras::sole()->pagado);
         $this->assertDatabaseCount('facturas', 0); $this->assertNull(session(GoogleAuthenticationService::REGISTRATION));
         Mail::assertNotSent(ClaveGeneradaMail::class); Http::assertNothingSent();
+    }
+
+    public function test_a_new_google_registration_also_waits_for_the_email_link_before_entering_users(): void
+    {
+        config(['registration_security.email_verification_required' => true]);
+        $this->artisan('migrate', ['--path' => 'database/migrations/2026_12_19_150000_create_pending_registrations_table.php'])->assertSuccessful();
+        $this->registrationService();
+        $this->mock(HubspotService::class)->shouldReceive('searchContactByEmail')->once()->andReturn(['id' => '123']);
+        $this->mock(MondayRegistrationService::class)->shouldNotReceive('syncAfterPayment');
+        $this->get(route('register.v2.google.redirect', ['servicio' => 'Italiana'])); $this->googleCallback();
+        $this->post('/registerv2', $this->registrationInput())->assertSessionHasErrors('email');
+        $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('agclientes', 0); Mail::assertNothingOutgoing();
+        $this->postJson(route('registration-email.send'), ['email' => 'person@gmail.com'])->assertOk();
+        $this->get(Mail::sent(\App\Mail\ConfirmRegistrationEmail::class)->sole()->confirmationUrl)->assertOk();
+        $this->post('/registerv2', $this->registrationInput())->assertRedirect(route('inicio'));
+        $this->assertDatabaseCount('users', 1); $this->assertDatabaseCount('pending_registrations', 0);
+        $this->assertSame('123456789', User::sole()->googleIdentity->google_id);
+        Mail::assertNotSent(ClaveGeneradaMail::class);
     }
 
     public function test_google_registration_cannot_change_the_verified_email_or_use_an_expired_proof(): void

@@ -14,7 +14,9 @@ class RegistrationSecurityController extends Controller
     public const OUTCOMES = ['created' => 'Cuenta creada', 'not_created' => 'Sin cuenta nueva', 'rejected' => 'Solicitud rechazada',
         'blocked_ip' => 'IP bloqueada', 'paused' => 'Registros en pausa', 'throttled' => 'Límite de intentos',
         'limiter_unavailable' => 'Protección no disponible', 'captcha_rejected' => 'Verificación rechazada', 'captcha_unavailable' => 'CAPTCHA no disponible',
-        'authenticated' => 'Sesión iniciada', 'form_submitted' => 'Formulario recibido', 'cta_executed' => 'CTA ejecutado'];
+        'authenticated' => 'Sesión iniciada', 'form_submitted' => 'Formulario recibido', 'cta_executed' => 'CTA ejecutado',
+        'blocked_name' => 'Nombre de prueba bloqueado', 'blocked_email' => 'Correo bloqueado', 'honeypot_rejected' => 'Campo antirrobot completado',
+        'verification_required' => 'Confirmación de correo pendiente', 'verification_sent' => 'Enlace de confirmación enviado'];
 
     public function listing(Request $request, RegistrationSecurity $security, RegistrationCaptcha $captcha)
     {
@@ -46,6 +48,11 @@ class RegistrationSecurityController extends Controller
     {
         $this->authorizeManagement($request);
         $data = $request->validate(['blocked_ips' => ['nullable', 'string', 'max:6000'], 'paused' => ['required', 'boolean'],
+            'blocked_name_terms' => ['sometimes', 'nullable', 'string', 'max:6500'],
+            'blocked_email_terms' => ['sometimes', 'nullable', 'string', 'max:6500'],
+            'email_verification_required' => ['sometimes', 'required', 'boolean'],
+            'blocked_emails' => ['sometimes', 'nullable', 'string', 'max:26000'],
+            'blocked_email_domains' => ['sometimes', 'nullable', 'string', 'max:26000'],
             'per_minute' => ['required', 'integer', 'min:1', 'max:60'], 'per_hour' => ['required', 'integer', 'min:1', 'max:1000'],
             'login_per_minute' => ['required', 'integer', 'min:1', 'max:60'], 'login_per_hour' => ['required', 'integer', 'min:1', 'max:1000'],
             'capture_per_minute' => ['sometimes', 'required', 'integer', 'min:1', 'max:60'], 'capture_per_hour' => ['sometimes', 'required', 'integer', 'min:1', 'max:1000']]);
@@ -58,11 +65,26 @@ class RegistrationSecurityController extends Controller
         }
         if (count($ips) > 100) throw ValidationException::withMessages(['blocked_ips' => 'Añade como máximo 100 direcciones.']);
         $data['blocked_ips'] = array_values($ips);
-        $data += array_intersect_key($security->policy(), array_flip(['capture_per_minute', 'capture_per_hour']));
+        foreach (['blocked_name_terms', 'blocked_email_terms', 'blocked_emails', 'blocked_email_domains'] as $field) {
+            if (!array_key_exists($field, $data)) continue;
+            $entries = array_values(array_unique(array_map('mb_strtolower', preg_split('/[\s,;]+/u', trim($data[$field] ?? ''), -1, PREG_SPLIT_NO_EMPTY))));
+            if ($field === 'blocked_email_domains') $entries = array_values(array_unique(array_map(fn ($entry) => rtrim($entry, '.'), $entries)));
+            if (count($entries) > 100) throw ValidationException::withMessages([$field => 'Añade como máximo 100 entradas por lista.']);
+            foreach ($entries as $entry) {
+                $valid = match ($field) {
+                    'blocked_name_terms', 'blocked_email_terms' => preg_match('/^[\p{L}\p{M}]{2,60}$/uD', $entry),
+                    'blocked_emails' => strlen($entry) <= 254 && !str_contains($entry, '*') && filter_var($entry, FILTER_VALIDATE_EMAIL),
+                    default => strlen($entry) <= 253 && str_contains($entry, '.') && filter_var($entry, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME),
+                };
+                if (!$valid) throw ValidationException::withMessages([$field => 'Revisa las entradas: usa palabras completas, direcciones de correo o dominios sin rutas, según la lista.']);
+            }
+            $data[$field] = $entries;
+        }
+        $data += array_intersect_key($security->policy(), array_flip(['capture_per_minute', 'capture_per_hour', 'blocked_name_terms', 'blocked_email_terms', 'blocked_emails', 'blocked_email_domains', 'email_verification_required']));
         Setting::set('security.registrations', json_encode($data, JSON_THROW_ON_ERROR));
         Setting::set('security.registrations.updated_by', (string) $request->user()->id);
         Cache::forget(RegistrationSecurity::CACHE);
-        return back()->with('success', 'Bloqueos, pausa y límites de intentos actualizados.');
+        return back()->with('success', 'Bloqueos por IP, nombres y correos, pausa y límites actualizados.');
     }
 
     public function captchaCredentials(Request $request, RegistrationCaptcha $captcha)
@@ -80,6 +102,9 @@ class RegistrationSecurityController extends Controller
             throw ValidationException::withMessages(['turnstile_hostnames' => 'Introduce los dominios autorizados, sin https, puertos ni rutas.']);
         }
         $candidate['hostnames'] = array_values($hosts);
+        if (app()->environment('production') && $captcha->usesTestKeys($candidate)) {
+            throw ValidationException::withMessages(['turnstile_site_key' => 'Las claves de prueba de Cloudflare no se admiten en producción. Usa las claves reales de tu widget.']);
+        }
         $changed = !hash_equals($captcha->fingerprint($settings), $captcha->fingerprint($candidate));
         if ($changed && $settings['enabled']) throw ValidationException::withMessages(['turnstile_site_key' => 'Desactiva Turnstile desde esta pantalla antes de cambiar sus claves. Puedes pausar los registros mientras las pruebas.']);
         DB::transaction(function () use ($candidate, $changed) {

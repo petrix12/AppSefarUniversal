@@ -79,10 +79,13 @@ class CrmCaptureController extends Controller
         $this->securityOutcome($request,'submitted',$asset);
         try {
             $captcha=app(RegistrationCaptcha::class);$settings=$captcha->settings();
+            $action=$asset->type==='form'?'form_submit':'cta_submit';
+            if (!$settings['enabled']) $captcha->track($request,$action,'disabled');
             if ($settings['enabled']) {
                 try {
                     $available=$captcha->ready($settings);
-                    $valid=$available && $captcha->verify($request,$asset->type==='form'?'form_submit':'cta_submit',$settings);
+                    if (!$available) $captcha->track($request,$action,'not_ready');
+                    $valid=$available && $captcha->verify($request,$action,$settings);
                 } catch (\Throwable) { $available=false;$valid=false; }
                 if (!$available) {
                     $this->securityOutcome($request,'captcha_unavailable',$asset);
