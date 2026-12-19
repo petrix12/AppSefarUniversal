@@ -6,9 +6,11 @@ use App\Http\Middleware\AuditRequests;
 use App\Models\User;
 use App\Services\HubspotService;
 use App\Services\TeamleaderService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -22,6 +24,7 @@ class AdminUserDeleteTest extends TestCase
             'database/migrations/2014_10_12_000000_create_users_table.php',
             'database/migrations/2021_03_08_173429_create_permission_tables.php',
         ]])->assertExitCode(0);
+        Schema::table('users', fn (Blueprint $table) => $table->boolean('is_superadmin')->default(false));
         foreach (['Administrador', 'Cliente', 'Ventas', 'Proveedor'] as $role) Role::findOrCreate($role, 'web');
         $this->withoutMiddleware(AuditRequests::class);
         Gate::define('crud.users.index', fn () => true);
@@ -59,9 +62,10 @@ class AdminUserDeleteTest extends TestCase
     }
 
     #[DataProvider('targetRoles')]
-    public function test_an_administrator_can_delete_a_test_user_regardless_of_client_or_provider_role(string $role): void
+    public function test_contact_deletion_uses_administrator_access_and_internal_deletion_requires_superadmin(string $role): void
     {
         $actor = User::factory()->create()->syncRoles(['Administrador']);
+        if ($role === 'Proveedor') $actor->forceFill(['is_superadmin' => true])->save();
         $target = User::factory()->create(['name' => "Usuario de prueba O'Connor"])->syncRoles([$role]);
         $this->actingAs($actor);
         foreach ([true, false] as $mobile) {

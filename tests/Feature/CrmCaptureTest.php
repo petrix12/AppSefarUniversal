@@ -39,6 +39,83 @@ class CrmCaptureTest extends TestCase
     private function emailLink(string $html): string {
         $dom=new \DOMDocument;@$dom->loadHTML($html);return (new \DOMXPath($dom))->query('//table[contains(@class,"sefar-email-capture")]//a[@href]')->item(0)->getAttribute('href');
     }
+    private function enforceTurnstile(): void
+    {
+        config(['registration_security.turnstile.enabled'=>true,'registration_security.turnstile.site_key'=>'capture-site-key',
+            'registration_security.turnstile.secret_key'=>'private-capture-secret','registration_security.turnstile.hostnames'=>['sefar.test']]);
+    }
+    public function test_turnstile_is_automatic_for_every_published_form_and_cta_including_personal_email_links(): void
+    {
+        $this->enforceTurnstile();
+        $person=User::factory()->create(['email'=>'captcha-recipient@example.test'])->syncRoles('Cliente');
+        foreach (['form'=>'form_submit','cta'=>'cta_submit'] as $type=>$action) {
+            $asset=$this->asset($type);
+            $page=$this->get($this->personalUrl($asset,$person))->assertOk()->assertSee('capture-site-key')
+                ->assertSee('data-action="'.$action.'"',false)->assertSee('challenges.cloudflare.com/turnstile/v0/api.js')
+                ->assertDontSee('private-capture-secret');
+            if ($folder=getenv('SEFAR_SECURITY_PREVIEW_DIR')) file_put_contents($folder.'/capture-'.$type.'.html',$page->getContent());
+            $this->actingAs($this->admin)->get(route('crm.capture.edit',$asset))->assertOk()
+                ->assertSee('Protección automática con Cloudflare Turnstile')->assertSee('Activa para todos los formularios');
+            auth()->logout();
+        }
+        $this->assertDatabaseCount('crm_capture_events',0);$this->assertDatabaseCount('leads',0);Http::assertNothingSent();
+    }
+    public function test_missing_or_invalid_captcha_cannot_create_form_responses_leads_notifications_or_automations(): void
+    {
+        $this->enforceTurnstile();Http::fake(['challenges.cloudflare.com/*'=>Http::response(['success'=>false])]);
+        foreach (['form','cta'] as $type) {
+            $asset=$this->asset($type);$payload=['request_id'=>(string)Str::uuid(),'turnstile_enabled'=>false,
+                'answers'=>['name'=>'Nombre','email'=>'captcha@example.test','interest'=>'España']];
+            $this->postJson($this->submitUrl($asset),$payload)->assertUnprocessable()->assertJsonValidationErrors('captcha');
+            $this->postJson($this->submitUrl($asset),$payload+['cf-turnstile-response'=>'invalid-'.$type])
+                ->assertUnprocessable()->assertJsonValidationErrors('captcha');
+        }
+        $this->assertDatabaseCount('crm_capture_events',0);$this->assertDatabaseCount('leads',0);$this->assertDatabaseCount('automation_runs',0);
+        Notification::assertNothingSent();Mail::assertNothingOutgoing();Http::assertSentCount(2);
+    }
+    public function test_form_and_cta_accept_only_their_captcha_action_and_reject_replayed_tokens(): void
+    {
+        $this->enforceTurnstile();
+        $fakeAction='register';
+        Http::fake(['challenges.cloudflare.com/*'=>function () use (&$fakeAction) {
+            return Http::response(['success'=>true,'hostname'=>'sefar.test','action'=>$fakeAction]);
+        }]);
+        foreach (['form'=>'form_submit','cta'=>'cta_submit'] as $type=>$action) {
+            $asset=$this->asset($type);$payload=['request_id'=>(string)Str::uuid(),'cf-turnstile-response'=>'unique-'.$type,
+                'answers'=>['name'=>'María','email'=>'valid-'.$type.'@example.test','interest'=>'España']];
+            $fakeAction='register';
+            $this->postJson($this->submitUrl($asset),$payload)->assertUnprocessable();
+            $fakeAction=$action;
+            $this->postJson($this->submitUrl($asset),$payload)->assertOk();
+            $this->postJson($this->submitUrl($asset),$payload)->assertUnprocessable()->assertJsonValidationErrors('captcha');
+            $event=$asset->events()->sole();$this->assertArrayNotHasKey('cf-turnstile-response',$event->data);
+        }
+        $this->assertDatabaseCount('crm_capture_events',2);$this->assertDatabaseCount('leads',1);
+    }
+    public function test_captcha_failure_preserves_answers_and_personal_identity_without_api_sessions(): void
+    {
+        $this->enforceTurnstile();$asset=$this->asset();
+        $person=User::factory()->create(['email'=>'captcha-retry@example.test'])->syncRoles('Cliente');
+        $token=$this->recipientToken($this->personalUrl($asset,$person));
+        $payload=['request_id'=>(string)Str::uuid(),'answers'=>['name'=>'Nombre corregido','email'=>'answer@example.test','interest'=>'Portugal']];
+        $page=$this->post($this->submitUrl($asset,$token),$payload)->assertUnprocessable()->assertSee('Completa de nuevo la verificación de seguridad.')
+            ->assertSee('value="Nombre corregido"',false)->assertSee('value="answer@example.test"',false)->assertSee('capture-site-key');
+        $this->assertSame($token,$this->recipientToken($this->formAction($page->getContent())));
+        Http::fake(['challenges.cloudflare.com/*'=>Http::response('Unavailable',503)]);
+        $this->postJson($this->submitUrl($asset,$token),$payload+['cf-turnstile-response'=>'provider-offline'])
+            ->assertStatus(503)->assertHeader('Retry-After','60')->assertJsonValidationErrors('captcha');
+        $this->assertDatabaseCount('crm_capture_events',0);Notification::assertNothingSent();Mail::assertNothingOutgoing();
+    }
+    public function test_form_limits_are_shared_between_assets_and_cannot_be_reset_by_changing_the_form(): void
+    {
+        config(['registration_security.capture_per_minute'=>2]);
+        $first=$this->asset();$second=$this->asset();
+        foreach ([$first,$second] as $asset) $this->postJson($this->submitUrl($asset),['request_id'=>(string)Str::uuid(),
+            'answers'=>['name'=>'Persona','email'=>'rate@example.test','interest'=>'España']])->assertOk();
+        $this->postJson($this->submitUrl($first),['request_id'=>(string)Str::uuid(),
+            'answers'=>['name'=>'Otra','email'=>'different@example.test','interest'=>'Portugal']])->assertStatus(429)->assertHeader('Retry-After');
+        $this->assertDatabaseCount('crm_capture_events',2);$this->assertDatabaseCount('leads',1);
+    }
     public function test_email_recipient_opens_a_personal_prefilled_form_without_login_or_sensitive_profile_fields(): void
     {
         $asset=$this->asset();$asset->update(['fields'=>array_merge($asset->fields,[

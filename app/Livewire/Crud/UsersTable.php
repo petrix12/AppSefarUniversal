@@ -24,6 +24,7 @@ class UsersTable extends Component
     ];
 
     use WithPagination;
+    use \App\Livewire\Crud\Concerns\HasUserBulkActions;
 
     protected $queryString = [
         'search' => ['except' => ''],
@@ -168,7 +169,7 @@ class UsersTable extends Component
             $query->withCosStatus($this->filterCosStatus);
         }
 
-        $isAdmin = in_array(1, $rolesIds);
+        $isAdmin = $authUser->hasRole('Administrador') || $authUser->isSuperadmin();
         $isVentasOrCoord = !empty(array_intersect($rolesIds, [15, 17]));
 
         /** 🛡️ Si es 15/17 PERO NO es admin => solo ve sus prospectos */
@@ -253,16 +254,6 @@ class UsersTable extends Component
             $query->whereRaw('1 = 0');
         }
 
-        logger()->info('AUTH roles', $rolesIds);
-
-        logger()->info('PENDIENTES total', [
-        'count' => User::where('estado_vendedor','Pendiente')->count()
-        ]);
-
-        logger()->info('PENDIENTES visibles con query', [
-        'count' => (clone $query)->where('estado_vendedor','Pendiente')->count()
-        ]);
-
         if ($this->entityType === 'clients') app(\App\Services\CommunicationInbox::class)->prioritizeContacts($query,$authUser);
         if ($this->filterChatActivity === 'recent') {
             $query->orderByDesc('latest_internal_chat_at');
@@ -270,10 +261,16 @@ class UsersTable extends Component
             $query->orderBy('created_at', 'DESC');
         }
 
-        $users = $query->paginate($this->perPage);
+        $this->perPage = in_array((int) $this->perPage, [5, 10, 15, 25, 50, 100], true) ? (int) $this->perPage : 10;
+        $users = $query->orderByDesc('id')->paginate($this->perPage);
+        $bulkCanManage = $this->refreshBulkSelection($users);
 
         return view('livewire.crud.users-table', [
             'users' => $users,
+            'bulkCanManage' => $bulkCanManage,
+            'bulkActions' => \App\Services\UserBulkActions::ACTIONS,
+            'bulkOwners' => $bulkCanManage && ($this->bulkPreview['action'] ?? '') === 'reassign' ? app(\App\Services\UserBulkActions::class)->owners() : collect(),
+            'bulkLists' => $bulkCanManage && ($this->bulkPreview['action'] ?? '') === 'list' ? app(\App\Services\UserBulkActions::class)->lists() : collect(),
             'listaServicios' => $this->listaServicios,
             'serviciosPlano' => $this->serviciosPlano,
             'rolesList' => $this->rolesList,

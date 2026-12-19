@@ -54,14 +54,7 @@ class ClientRestrictionController extends Controller
     {
         $this->administrator($request);
         $data = $request->validate(['explanation' => ['required', 'string', 'min:10', 'max:2000']]);
-        if ($user->accessBlock?->source === 'hubspot' && filled($user->hs_id)) {
-            $state = $this->retirement($user);
-            $active = $restrictions->isAffirmative(data_get($state, 'contact.properties.retirado')) ||
-                collect($state['deals'])->contains(fn ($deal) => $restrictions->isAffirmative(data_get($deal, 'properties.el_cliente_se_encuentra_retirado')));
-            if ($active) {
-                throw ValidationException::withMessages(['explanation' => 'HubSpot todavía indica que el representado está retirado. Resuelve esa situación antes de desbloquearlo.']);
-            }
-        }
+        $restrictions->assertUnblockAllowed($user);
         $restrictions->unblock($user, $request->user(), $data['explanation']);
 
         return back()->with('success', 'Acceso restaurado y resolución registrada. Marcas externas pendientes de sincronización.');

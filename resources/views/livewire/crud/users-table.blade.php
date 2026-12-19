@@ -750,6 +750,7 @@
                         </div>{{-- /filters-container --}}
                     </div>
 
+                    @include('livewire.crud.partials.user-bulk-actions')
                     @if ($users->count())
 
                         {{-- ========== VISTA CARDS (Móvil) ========== --}}
@@ -760,8 +761,9 @@
                                     $isCliente = $user->isCliente();
                                 @endphp
 
-                                <div class="bg-white border-b border-gray-200 p-4">
+                                <div class="bg-white border-b border-gray-200 p-4 {{ in_array($user->id,$selectedIds) ? 'user-bulk-row-selected' : '' }}" wire:key="user-card-{{ $user->id }}">
                                     <div class="mb-3 flex items-center gap-3">
+                                        @if($bulkCanManage)<input type="checkbox" class="user-bulk-checkbox" wire:model.live="selectedIds" value="{{ $user->id }}" aria-label="Seleccionar {{ $user->name }}" @checked(in_array($user->id,$selectedIds)) @disabled(!in_array($user->id,$visiblePageIds)) title="{{ in_array($user->id,$visiblePageIds)?'Seleccionar registro':'Cuenta protegida' }}">@endif
 
                                         {{-- FOTO --}}
                                         <div>
@@ -959,6 +961,7 @@
                                 <table class="users-table">
                                     <thead>
                                     <tr>
+                                        @if($bulkCanManage)<th class="user-bulk-check-cell"><input type="checkbox" class="user-bulk-checkbox" aria-label="Seleccionar esta página" x-data x-effect="$el.indeterminate = $wire.selectedIds.length > 0 && $wire.selectedIds.length < $wire.visiblePageIds.length" wire:click="{{ count($selectedIds) === count($visiblePageIds) ? 'clearBulkSelection' : 'selectCurrentPage' }}" @checked(count($selectedIds)>0 && count($selectedIds)===count($visiblePageIds)) @disabled(!$visiblePageIds)></th>@endif
                                         <th></th>
                                         <th>Nombre, Correo y Pasaporte</th>
                                         <th>Servicio solicitado / Registro</th>
@@ -978,7 +981,8 @@
                                             $isCliente = $user->isCliente();
                                         @endphp
 
-                                        <tr>
+                                        <tr class="{{ in_array($user->id,$selectedIds) ? 'user-bulk-row-selected' : '' }}" wire:key="user-row-{{ $user->id }}">
+                                            @if($bulkCanManage)<td class="user-bulk-check-cell"><input type="checkbox" class="user-bulk-checkbox" wire:model.live="selectedIds" value="{{ $user->id }}" aria-label="Seleccionar {{ $user->name }}" @checked(in_array($user->id,$selectedIds)) @disabled(!in_array($user->id,$visiblePageIds)) title="{{ in_array($user->id,$visiblePageIds)?'Seleccionar registro':'Cuenta protegida' }}"></td>@endif
                                             <td style="width:100px; padding: 0!important;vertical-align:middle;">
                                                 <img
                                                     src="{{ $user->profile_photo_url }}"

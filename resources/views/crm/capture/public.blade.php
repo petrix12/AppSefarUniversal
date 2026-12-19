@@ -41,6 +41,7 @@
                         @endif
                     </label>
                 @endforeach
+                <x-turnstile :action="$asset->type === 'form' ? 'form_submit' : 'cta_submit'" />
                 <button type="submit" class="capture-submit">{{ $asset->button }}</button>
                 @if($asset->type==='form')<p class="capture-footnote">El equipo de Sefar Universal utilizará estos datos para atender tu solicitud. <a href="{{ url('/privacy-policy') }}" target="_blank" rel="noopener noreferrer">Privacidad</a></p>@endif
             </form>

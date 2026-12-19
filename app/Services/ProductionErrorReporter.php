@@ -45,6 +45,7 @@ class ProductionErrorReporter
         'credit_card',
         'cvv',
         'cvc',
+        'cf_turnstile_response',
     ];
 
     public function capture(

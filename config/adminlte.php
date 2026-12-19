@@ -500,6 +500,7 @@ return [
                         ['text' => 'Roles', 'icon' => 'fa-fw fas fa-user-tag', 'icon_color' => 'white', 'url' => 'roles', 'can' => 'crud.roles.index'],
                         ['text' => 'Permisos', 'icon' => 'fa-fw fas fa-universal-access', 'icon_color' => 'white', 'url' => 'permissions', 'can' => 'crud.permissions.index'],
                         ['text' => 'Auditoría de accesos', 'icon' => 'fa-fw fas fa-chart-line', 'icon_color' => 'white', 'url' => 'request-audits', 'can' => 'administrador'],
+                        ['text' => 'Registros y seguridad', 'icon' => 'fa-fw fas fa-shield-alt', 'route' => 'registration-security.index', 'can' => 'registration-security.manage', 'data' => ['search' => 'ip origen registros ataques captcha turnstile bloqueo throttle']],
                     ],
                 ],
                 [

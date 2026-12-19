@@ -30,6 +30,8 @@ class Handler extends ExceptionHandler
         'password_confirmation',
         'imap_password',
         'shared_password',
+        'turnstile_secret',
+        'cf-turnstile-response',
     ];
 
     /**

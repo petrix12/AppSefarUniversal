@@ -37,6 +37,8 @@ Route::get('/registerv2', [RegisterV2Controller::class, 'index'])->name('registe
 Route::post('/registerv2', [RegisterV2Controller::class, 'store'])->name('register.v2');
 Route::get('/auth/google', [GoogleAuthenticationController::class, 'loginRedirect'])
     ->middleware(['guest', 'throttle:10,1'])->name('login.google.redirect');
+Route::post('/auth/captcha/google', [\App\Http\Controllers\RegistrationSecurityController::class, 'googleCaptcha'])
+    ->middleware(['guest', 'throttle:10,1'])->name('security.google-captcha');
 Route::get('/registerv2/google', [GoogleAuthenticationController::class, 'redirect'])
     ->middleware(['guest', 'throttle:10,1'])
     ->name('register.v2.google.redirect');

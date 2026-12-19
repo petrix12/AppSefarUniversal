@@ -35,6 +35,12 @@ return [
     */
 
     'channels' => [
+        'registration_security' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/registration-security.log'),
+            'level' => 'info',
+            'days' => 30,
+        ],
         'stack' => [
             'driver' => 'stack',
             'channels' => ['single'],

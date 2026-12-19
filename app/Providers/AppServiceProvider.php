@@ -32,6 +32,7 @@ class AppServiceProvider extends ServiceProvider
     {
         //
         \App\Models\User::observe(\App\Observers\HubspotOutboundObserver::class);
+        \App\Models\User::observe(\App\Observers\RegistrationSecurityObserver::class);
         \App\Models\Lead::observe(\App\Observers\HubspotOutboundObserver::class);
         \App\Models\Negocio::observe(\App\Observers\HubspotOutboundObserver::class);
         Paginator::useBootstrapFour();

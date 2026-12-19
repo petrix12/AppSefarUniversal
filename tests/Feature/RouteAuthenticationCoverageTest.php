@@ -45,6 +45,7 @@ class RouteAuthenticationCoverageTest extends TestCase
             'login', 'forgot-password', 'reset-password', 'reset-password/{token}',
             'two-factor-challenge', 'sanctum/csrf-cookie', 'terms-of-service', 'privacy-policy',
             'registerv2', 'registerv2/google', 'registerv2/google/callback', 'registerv2/google/cancelar', 'auth/google', 'registro-coordinador',
+            'auth/captcha/google', // Guest-only Turnstile gate; destination is restricted to Google OAuth entry points.
             'api/user/check-email', 'gracias', 'noservices',
             'f/{slug}', // Published forms/CTAs expose only their public content.
             'banca-online-2026', 'banca-online-2026/{path}', 'pago-rapido', 'pago-rapido/{token}',

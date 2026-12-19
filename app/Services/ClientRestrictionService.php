@@ -118,6 +118,19 @@ class ClientRestrictionService
         });
     }
 
+    public function assertUnblockAllowed(User $client): void
+    {
+        if ($client->accessBlock?->source !== 'hubspot' || blank($client->hs_id)) return;
+        try { $state = app(HubspotService::class)->clientRetirement($client->hs_id); }
+        catch (\Throwable) {
+            throw ValidationException::withMessages(['explanation' => 'No se pudo comprobar HubSpot. El bloqueo se mantiene; revisa la conexión y vuelve a intentarlo.']);
+        }
+        if ($this->isAffirmative(data_get($state, 'contact.properties.retirado')) || collect($state['deals'])
+            ->contains(fn ($deal) => $this->isAffirmative(data_get($deal, 'properties.el_cliente_se_encuentra_retirado')))) {
+            throw ValidationException::withMessages(['explanation' => 'HubSpot todavía indica que el representado está retirado. Resuelve esa situación antes de desbloquearlo.']);
+        }
+    }
+
     public function detectHubspotRetirement(User $client, array $contact, array $deals): bool
     {
         if (! Schema::hasTable('client_restriction_events')) {

@@ -234,6 +234,14 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
 
     Route::get('/request-audits', [RequestAuditController::class, 'view'])
         ->name('request-audits.index')->middleware('can:administrador');
+    Route::middleware('can:registration-security.manage')->prefix('admin/security/registrations')->name('registration-security.')->group(function () {
+        $controller = \App\Http\Controllers\RegistrationSecurityController::class;
+        Route::get('/', [$controller, 'listing'])->name('index');
+        Route::put('/', [$controller, 'update'])->name('update');
+        Route::put('/turnstile', [$controller, 'captchaCredentials'])->name('captcha.credentials');
+        Route::post('/turnstile/test', [$controller, 'captchaTest'])->name('captcha.test');
+        Route::put('/turnstile/enabled', [$controller, 'captchaEnable'])->name('captcha.enable');
+    });
 
     Route::middleware(['auth', 'can:administrador'])
         ->prefix('client-import')

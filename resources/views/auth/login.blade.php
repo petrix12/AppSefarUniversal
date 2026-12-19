@@ -64,6 +64,7 @@
                 @endif
             </div>
 
+            <x-turnstile action="login" />
             <button class="sefar-login-button" type="submit">
                 <span>Entrar a la app</span>
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">

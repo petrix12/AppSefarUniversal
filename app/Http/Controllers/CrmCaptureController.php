@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 use App\Models\{CrmCaptureAsset,User};
-use App\Services\{CrmCaptureService,CrmCaptureLinks};
+use App\Services\{CrmCaptureService,CrmCaptureLinks,RegistrationCaptcha,RegistrationSecurity};
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\{Rule,ValidationException};
@@ -25,6 +25,7 @@ class CrmCaptureController extends Controller
     public function create(Request $request) { $this->admin($request);$type=$request->validate(['type'=>'required|in:form,cta'])['type'];return $this->editor(new CrmCaptureAsset(['type'=>$type,'title'=>$type==='form'?'Conversemos sobre tu próximo paso':'Da el siguiente paso','button'=>$type==='form'?'Enviar solicitud':'Quiero saber más','fields'=>[['key'=>'name','type'=>'text','label'=>'Nombre','required'=>true],['key'=>'email','type'=>'email','label'=>'Correo','required'=>true],['key'=>'phone','type'=>'tel','label'=>'Teléfono','required'=>false]]])); }
     public function edit(Request $request,CrmCaptureAsset $asset) { $this->admin($request);return $this->editor($asset); }
     private function editor(CrmCaptureAsset $asset) { return view('crm.capture.edit',['asset'=>$asset,'fieldTypes'=>CrmCaptureService::TYPES,
+        'turnstileEnabled'=>app(RegistrationCaptcha::class)->settings()['enabled'],
         'staff'=>User::whereDoesntHave('roles',fn ($q)=>$q->where('name','Cliente'))->orderBy('name')->get(['id','name']),
         'forms'=>CrmCaptureAsset::where('type','form')->get(['id','name'])]); }
     public function save(Request $request,?CrmCaptureAsset $asset=null)
@@ -75,13 +76,30 @@ class CrmCaptureController extends Controller
     public function submit(Request $request,string $slug,CrmCaptureService $service) {
         $asset=CrmCaptureAsset::where('slug',$slug)->where('is_active',true)->firstOrFail();
         $links=app(CrmCaptureLinks::class);$recipient=$links->resolve($asset,$request->query('recipient_token'));
-        try { $service->submit($asset,$request->all(),$recipient); }
+        $this->securityOutcome($request,'submitted',$asset);
+        try {
+            $captcha=app(RegistrationCaptcha::class);$settings=$captcha->settings();
+            if ($settings['enabled']) {
+                try {
+                    $available=$captcha->ready($settings);
+                    $valid=$available && $captcha->verify($request,$asset->type==='form'?'form_submit':'cta_submit',$settings);
+                } catch (\Throwable) { $available=false;$valid=false; }
+                if (!$available) {
+                    $this->securityOutcome($request,'captcha_unavailable',$asset);
+                    return $this->submissionError($request,$asset,$links,$recipient,['captcha'=>['La verificación de seguridad no está disponible temporalmente. Intenta más tarde.']],503);
+                }
+                if (!$valid) {
+                    $this->securityOutcome($request,'captcha_rejected',$asset);
+                    throw ValidationException::withMessages(['captcha'=>'Completa de nuevo la verificación de seguridad.']);
+                }
+            }
+            $event=$service->submit($asset,$request->all(),$recipient);
+        }
         catch (ValidationException $e) {
             if ($request->expectsJson()) throw $e;
-            return response()->view('crm.capture.public',['asset'=>$asset,'validationErrors'=>$e->errors(),'submittedAnswers'=>$request->input('answers',[]),
-                'prefilledAnswers'=>$links->answers($asset,$recipient),'recipientToken'=>$request->query('recipient_token')],422)
-                ->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow');
+            return $this->submissionError($request,$asset,$links,$recipient,$e->errors(),422);
         }
+        $this->securityOutcome($request,$asset->type==='form'?'form_submitted':'cta_executed',$asset,$event->client_id);
         if ($request->expectsJson()) return response()->json(['ok'=>true]);
         if ($asset->type==='cta') {
             $form=$asset->form_id?$asset->form()->where('is_active',true)->where('type','form')->firstOrFail():null;
@@ -89,5 +107,21 @@ class CrmCaptureController extends Controller
             return redirect()->away($target);
         }
         return redirect()->route('crm.capture.public',['slug'=>$asset->slug,'success'=>1]);
+    }
+    private function submissionError(Request $request,CrmCaptureAsset $asset,CrmCaptureLinks $links,?\App\Support\CrmCaptureRecipient $recipient,array $errors,int $status)
+    {
+        $headers=['Cache-Control'=>'private, no-store','Referrer-Policy'=>'no-referrer','X-Robots-Tag'=>'noindex, nofollow'];
+        if ($status===503) $headers['Retry-After']='60';
+        if ($request->expectsJson()) return response()->json(['message'=>reset($errors)[0],'errors'=>$errors],$status,$headers);
+        return response()->view('crm.capture.public',['asset'=>$asset,'validationErrors'=>$errors,'submittedAnswers'=>$request->input('answers',[]),
+            'prefilledAnswers'=>$links->answers($asset,$recipient),'recipientToken'=>$request->query('recipient_token')],$status,$headers);
+    }
+    private function securityOutcome(Request $request,string $outcome,CrmCaptureAsset $asset,?int $clientId=null): void
+    {
+        $context=$request->attributes->get(RegistrationSecurity::CONTEXT);
+        if (!is_array($context)) return;
+        $context['service']=mb_substr(($asset->type==='form'?'Formulario: ':'CTA: ').$asset->name,0,200);
+        $context['outcome']=$outcome;$context['user_id']=$clientId;
+        $request->attributes->set(RegistrationSecurity::CONTEXT,$context);
     }
 }

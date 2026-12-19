@@ -195,6 +195,7 @@
             </div>
 
             {{-- Botón --}}
+            <x-turnstile action="register" />
             <div class="mt-6 text-center">
                 <button type="submit" style="color: white; border-radius: 12px;" class="py-2 px-4 btn btn-primary cfrSefar">¡Registrarme ahora!</button>
             </div>
