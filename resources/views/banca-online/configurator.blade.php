@@ -61,7 +61,8 @@
                 Las modalidades de esta estrategia aun no han sido sincronizadas.
             </div>
         @else
-            <form method="POST" action="{{ route('banca-online.checkout.country', [$countrySlug, $planSlug]) }}" id="bancaCheckoutForm">
+            <form method="POST" action="{{ route('banca-online.checkout.country', [$countrySlug, $planSlug]) }}" id="bancaCheckoutForm"
+                data-lookup-url="{{ route('banca-online.client.lookup') }}" data-country="{{ $countrySlug }}" data-plan="{{ $planSlug }}">
                 @csrf
                 <input type="hidden" name="country" value="{{ $countrySlug }}">
 
@@ -249,6 +250,7 @@
                                 @error('acepta_datos') <div class="bo-error">{{ $message }}</div> @enderror
                             </div>
 
+                            <x-turnstile action="bank_checkout" />
                             <button class="bo-button bo-button-primary" type="submit" {{ $readyPackages->isEmpty() ? 'disabled' : '' }}>
                                 Continuar a la activación <i class="fas fa-arrow-right"></i>
                             </button>
@@ -259,6 +261,7 @@
         @endif
     </main>
 
+    @if(app(\App\Services\RegistrationCaptcha::class)->settings()['enabled'])<x-turnstile-scripts />@endif
     <script src="{{ asset('js/banca-online-2026.js') }}?v={{ filemtime(public_path('js/banca-online-2026.js')) }}"></script>
 </body>
 </html>

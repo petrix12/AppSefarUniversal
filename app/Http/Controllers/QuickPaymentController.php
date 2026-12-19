@@ -34,7 +34,7 @@ class QuickPaymentController extends Controller
                 || $exception instanceof \Stripe\Exception\RateLimitException || $exception->getHttpStatus()>=500;
             $message=$retryable?'No se pudo conectar con Stripe. Intenta de nuevo con el mismo formulario.'
                 :'Stripe no permitió crear el enlace. Administración debe revisar la pasarela.';
-            return back()->withErrors(['payment'=>$message.' Referencia: '.$reference])->withInput();
+            return back()->withErrors(['payment'=>$message.' Referencia: '.$reference])->withInput($request->except('cf-turnstile-response'));
         }
         if($payment->status==='paid')return redirect()->route('quick-payments.status',$data['request_key']);
         return redirect()->away($payment->checkout_url);

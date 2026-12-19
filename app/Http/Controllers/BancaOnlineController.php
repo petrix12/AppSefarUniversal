@@ -569,12 +569,16 @@ class BancaOnlineController extends Controller
 
     private function checkoutPayload(string $token, Servicio $package, Collection $items, float $subtotal, float $discount, array $paymentPlan, User $user, array $plan, string $countrySlug, string $serviceName): array
     {
+        $captcha = app(\App\Services\RegistrationCaptcha::class)->settings();
         return [
             'token' => $token,
             'payment_url' => route('banca-online.payment', $token),
             'process_url' => route('banca-online.payment.process', $token),
             'thank_you_url' => route('banca-online.thank-you', $token),
             'stripe_key' => $this->stripePublicKey(),
+            'captcha_html' => $captcha['enabled'] ? view('components.turnstile-widget', [
+                'siteKey' => $captcha['site_key'], 'action' => 'bank_payment',
+            ])->render() : '',
             'country_slug' => $countrySlug,
             'requested_service' => $serviceName,
             'plan_title' => $plan['title'] ?? 'Plan estrategico',

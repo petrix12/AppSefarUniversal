@@ -36,6 +36,10 @@ La misma activación protege automáticamente **todos los formularios y CTAs del
 
 El editor muestra el estado general y una representación de la verificación, sin consumir desafíos reales. La página publicada adapta el widget al ancho disponible, usando el tamaño compacto en móviles estrechos. Se debe permitir la carga directa de `https://challenges.cloudflare.com` en cualquier política CSP del sitio que incorpore los formularios.
 
+La misma configuración también protege **banca online**: el formulario actual `/banca-online-2026`, el envío por su alias `/pago-rapido`, la contratación anterior por país/plan y su formulario de tarjeta. Se verifica `bank_checkout` antes de crear un intento o una cuenta y `bank_payment` antes de procesar la tarjeta en la app. Los formularios que aparecen mediante navegación dinámica vuelven a montar su widget; un error de envío renueva la verificación sin borrar los datos introducidos. Cada reintento necesita un token nuevo, conservando la referencia de pago para la idempotencia existente. Las confirmaciones de pago y los webhooks de Stripe mantienen su autenticación original y no solicitan un CAPTCHA.
+
+Los envíos de banca online comparten los límites por IP de formularios públicos, incluso al alternar sus URLs. Su consulta de correo de la versión anterior tiene además un límite específico de 10 por minuto. No se añaden variables de entorno ni migraciones para esta ampliación: basta con desplegar las vistas, el middleware y los scripts actualizados; se usan las claves y la activación ya guardadas.
+
 Si Cloudflare o el almacenamiento del limitador fallan, se rechaza el intento protegido temporalmente; no se omite la verificación. Para una recuperación operativa desde SSH, después de corregir la causa se puede poner `security.turnstile.enabled` en `0` mediante `Setting::set`, y dejar `TURNSTILE_ENABLED=false`; no cambiar `APP_KEY`.
 
 ## Identificar y detener registros

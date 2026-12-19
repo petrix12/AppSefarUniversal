@@ -9,12 +9,21 @@ use Symfony\Component\HttpFoundation\Response;
 
 class VerifyPublicCaptcha
 {
+    private const BANK_ACTIONS = [
+        'quick-payments.store' => 'bank_checkout',
+        'quick-payments.alias.store' => 'bank_checkout',
+        'banca-online.checkout' => 'bank_checkout',
+        'banca-online.checkout.country' => 'bank_checkout',
+        'banca-online.payment.process' => 'bank_payment',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $path = trim($request->decodedPath(), '/');
         $submission = $request->isMethod('POST') && ($path === 'login' || in_array($path, config('registration_security.paths', []), true));
+        $bankAction = $request->isMethod('POST') ? (self::BANK_ACTIONS[$request->route()?->getName()] ?? null) : null;
         $google = $request->isMethod('GET') && in_array($request->route()?->getName(), ['login.google.redirect', 'register.v2.google.redirect'], true);
-        if (!$submission && !$google) return $next($request);
+        if (!$submission && !$google && !$bankAction) return $next($request);
         $captcha = app(RegistrationCaptcha::class); $settings = $captcha->settings();
         if (!$settings['enabled']) return $next($request);
         if ($google) {
@@ -29,7 +38,7 @@ class VerifyPublicCaptcha
         }
         try {
             if (!$captcha->ready($settings)) throw new \RuntimeException('captcha_not_ready');
-            if ($captcha->verify($request, $path === 'login' ? 'login' : 'register', $settings)) return $next($request);
+            if ($captcha->verify($request, $bankAction ?? ($path === 'login' ? 'login' : 'register'), $settings)) return $next($request);
             $reason = 'captcha_rejected'; $status = 422; $message = 'Completa de nuevo la verificación de seguridad.';
         } catch (\Throwable) {
             $reason = 'captcha_unavailable'; $status = 503; $message = 'La verificación de seguridad no está disponible temporalmente. Intenta más tarde.';

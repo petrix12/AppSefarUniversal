@@ -109,7 +109,7 @@ class RegistrationSecurityController extends Controller
         if ($data['enabled'] && !$captcha->ready()) throw ValidationException::withMessages(['captcha' => 'Guarda las claves y realiza primero la prueba de Turnstile.']);
         if (!$data['enabled'] && config('registration_security.turnstile.enabled')) throw ValidationException::withMessages(['captcha' => 'Turnstile está activado desde TURNSTILE_ENABLED. Actualiza esa configuración del servidor para desactivarlo.']);
         Setting::set('security.turnstile.enabled', $data['enabled'] ? '1' : '0');
-        return back()->with('success', $data['enabled'] ? 'Turnstile activado para registros, inicio de sesión, Google y todos los formularios y CTAs públicos.' : 'Turnstile desactivado. Los límites por IP y bloqueos continúan activos.');
+        return back()->with('success', $data['enabled'] ? 'Turnstile activado para registros, inicio de sesión, Google, banca online y todos los formularios y CTAs públicos.' : 'Turnstile desactivado. Los límites por IP y bloqueos continúan activos.');
     }
 
     public function googleCaptcha(Request $request, RegistrationCaptcha $captcha)

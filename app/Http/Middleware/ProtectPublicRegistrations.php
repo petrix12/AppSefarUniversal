@@ -21,7 +21,8 @@ class ProtectPublicRegistrations
         }
         $path = trim($request->decodedPath(), '/');
         $login = $path === 'login';
-        $capture = (bool) preg_match('~^api/capture/[a-f0-9-]{36}$~iD', $path);
+        $bank = in_array($path, ['banca-online-2026', 'pago-rapido'], true) || str_starts_with($path, 'banca-online-2026-anterior/');
+        $capture = $bank || (bool) preg_match('~^api/capture/[a-f0-9-]{36}$~iD', $path);
         if (!$request->isMethod('POST') || (!$login && !$capture && !in_array($path, config('registration_security.paths', []), true))) return $next($request);
         $security->start($request);
         if (!$login && !$capture && $policy['paused']) return $this->reject($request, 503, 'paused', 'El registro está temporalmente en mantenimiento. Intenta de nuevo más tarde.', 300);
@@ -41,7 +42,7 @@ class ProtectPublicRegistrations
             });
             if ($retry > 0) return $this->reject($request, 429, 'throttled', 'Has realizado varios intentos. Espera antes de volver a intentarlo.', $retry);
         } catch (\Throwable) {
-            return $this->reject($request, 503, 'limiter_unavailable', 'El registro no está disponible temporalmente. Intenta más tarde.', 60);
+            return $this->reject($request, 503, 'limiter_unavailable', 'No podemos procesar la solicitud temporalmente. Intenta más tarde.', 60);
         }
         return $next($request);
     }

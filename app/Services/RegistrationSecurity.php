@@ -51,11 +51,11 @@ class RegistrationSecurity
         if ($request->attributes->has(self::CONTEXT)) return;
         $referrer = parse_url((string) $request->headers->get('referer'));
         $referrer = is_array($referrer) && isset($referrer['host']) ? $referrer['host'].($referrer['path'] ?? '') : null;
-        if ($referrer) $referrer = preg_replace('~[a-f0-9]{32,}~i', '[oculto]', $referrer);
+        if ($referrer) $referrer = $this->redactCapabilities($referrer);
         $request->attributes->set(self::CONTEXT, [
             'request_id' => (string) Str::uuid(), 'user_id' => null, 'ip_address' => $this->ip($request->ip()),
             'peer_ip' => $this->ip($request->server('REMOTE_ADDR')), 'trusted_proxy' => $request->isFromTrustedProxy(),
-            'method' => $request->method(), 'path' => '/'.mb_substr(preg_replace('~[a-f0-9]{32,}~i', '[oculto]', $request->decodedPath()), 0, 249),
+            'method' => $request->method(), 'path' => '/'.mb_substr($this->redactCapabilities($request->decodedPath()), 0, 249),
             'service' => is_scalar($request->input('servicio')) ? mb_substr((string) $request->input('servicio'), 0, 200) : null,
             'referrer' => $referrer ? mb_substr($referrer, 0, 500) : null,
             'user_agent' => mb_substr((string) $request->userAgent(), 0, 500),
@@ -105,5 +105,11 @@ class RegistrationSecurity
         } catch (\Throwable) {
             // Monitoring must not break the protection or turn a rejected request into a 500 email.
         }
+    }
+
+    private function redactCapabilities(string $value): string
+    {
+        $value = preg_replace('~((?:^|/)(?:banca-online-2026-anterior/(?:pago|gracias)|pago-rapido|presupuesto)/)[^/?#]+~i', '$1[oculto]', $value);
+        return preg_replace('~[a-f0-9]{32,}~i', '[oculto]', $value);
     }
 }

@@ -60,7 +60,7 @@ Route::prefix('banca-online-2026-anterior')
     ->name('banca-online.')
     ->group(function () {
         Route::get('/', [BancaOnlineController::class, 'landing'])->name('index');
-        Route::get('/cliente', [BancaOnlineController::class, 'lookupClient'])->name('client.lookup');
+        Route::get('/cliente', [BancaOnlineController::class, 'lookupClient'])->middleware('throttle:10,1,bank-client-lookup')->name('client.lookup');
         Route::get('/pago/{token}', [BancaOnlineController::class, 'payment'])->name('payment');
         Route::post('/pago/{token}/stripe', [BancaOnlineController::class, 'processPayment'])->name('payment.process');
         Route::get('/gracias/{token}', [BancaOnlineController::class, 'thankYou'])->name('thank-you');

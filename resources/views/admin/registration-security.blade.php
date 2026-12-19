@@ -12,7 +12,7 @@
 @if($errors->any())<div class="alert alert-danger" role="alert">{{ $errors->first() }}</div>@endif
 <div class="row">
     <div class="col-md-4"><div class="card"><div class="card-body"><span class="text-muted">Registros públicos</span><h2 class="h4 mt-2">{{ $policy['paused'] ? 'En pausa' : 'Disponibles' }}</h2><p class="small mb-0">{{ $policy['per_minute'] }} intentos por minuto y {{ $policy['per_hour'] }} por hora, por IP.</p></div></div></div>
-    <div class="col-md-4"><div class="card"><div class="card-body"><span class="text-muted">Cloudflare Turnstile</span><h2 class="h4 mt-2">{{ $captchaSettings['enabled'] ? ($captchaReady ? 'Activo' : 'Requiere revisión') : 'Pendiente de activar' }}</h2><p class="small mb-0">Protege el registro, el acceso, Google y todos los formularios y CTAs públicos.</p></div></div></div>
+    <div class="col-md-4"><div class="card"><div class="card-body"><span class="text-muted">Cloudflare Turnstile</span><h2 class="h4 mt-2">{{ $captchaSettings['enabled'] ? ($captchaReady ? 'Activo' : 'Requiere revisión') : 'Pendiente de activar' }}</h2><p class="small mb-0">Protege el registro, el acceso, Google, banca online y todos los formularios y CTAs públicos.</p></div></div></div>
     <div class="col-md-4"><div class="card"><div class="card-body"><span class="text-muted">IP de esta sesión</span><h2 class="h4 mt-2 security-ip">{{ $currentIp ?: 'No identificada' }}</h2><p class="small mb-0">La pantalla impide añadir esta IP a los bloqueos.</p></div></div></div>
 </div>
 <details class="card" id="registration-protection-settings"><summary class="card-header">Bloqueos, pausa de emergencia y límites</summary><div class="card-body">

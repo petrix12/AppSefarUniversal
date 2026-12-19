@@ -181,6 +181,7 @@
                         <div id="card-element"></div>
                     </label>
                     <div class="bo-card-errors" id="card-errors"></div>
+                    <x-turnstile action="bank_payment" />
 
                     <button class="bo-button bo-button-primary" id="submit-button" type="submit" {{ !$stripeKey ? 'disabled' : '' }}>
                         Activar tu proceso <i class="fas fa-credit-card"></i>
@@ -190,6 +191,7 @@
         </div>
     </main>
 
+    @if(app(\App\Services\RegistrationCaptcha::class)->settings()['enabled'])<x-turnstile-scripts />@endif
     <script src="{{ asset('js/banca-online-2026.js') }}?v={{ filemtime(public_path('js/banca-online-2026.js')) }}"></script>
 </body>
 </html>

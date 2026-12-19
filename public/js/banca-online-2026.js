@@ -53,6 +53,14 @@
     container.prepend(alert);
   }
 
+  function captchaReady(form) {
+    return !form.querySelector('[data-sefar-turnstile]') || Boolean(form.querySelector('[name="cf-turnstile-response"]')?.value);
+  }
+
+  function resetCaptcha(form) {
+    window.SefarTurnstile?.reset(form);
+  }
+
   function isBancaUrl(url) {
     return url.origin === window.location.origin && url.pathname.startsWith('/banca-online-2026');
   }
@@ -94,6 +102,7 @@
       currentTopbar.replaceWith(nextTopbar);
     }
 
+    window.SefarTurnstile?.remove(currentMain);
     currentMain.replaceWith(nextMain);
 
     if (replace) {
@@ -149,6 +158,7 @@
     let lookupController = null;
 
     function lookupRouteContext() {
+      if (form.dataset.country && form.dataset.plan) return { country: form.dataset.country, plan: form.dataset.plan };
       const actionUrl = new URL(form.action, window.location.href);
       const segments = actionUrl.pathname.split('/').filter(Boolean);
       const baseIndex = segments.indexOf('banca-online-2026');
@@ -291,7 +301,7 @@
         setLookupStatus('Verificando...');
 
         const context = lookupRouteContext();
-        const lookupUrl = new URL('/banca-online-2026/cliente', window.location.origin);
+        const lookupUrl = new URL(form.dataset.lookupUrl || '/banca-online-2026-anterior/cliente', window.location.origin);
         lookupUrl.searchParams.set('email', email);
         lookupUrl.searchParams.set('country', context.country);
         lookupUrl.searchParams.set('plan', context.plan);
@@ -366,6 +376,10 @@
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const submitButton = form.querySelector('button[type="submit"]');
+      if (!captchaReady(form)) {
+        showAlert(form, 'Completa la verificación de seguridad antes de continuar.');
+        return;
+      }
       const ok = await verifyEmail();
 
       if (!ok || !form.reportValidity()) return;
@@ -385,6 +399,7 @@
         const payload = await response.json();
 
         if (!response.ok || !payload.success) {
+          resetCaptcha(form);
           const emailError = payload.errors && payload.errors.email && payload.errors.email[0];
           if (emailError && emailInput) {
             emailInput.setCustomValidity(emailError);
@@ -401,6 +416,7 @@
 
         renderPaymentStep(payload.checkout);
       } catch (error) {
+        resetCaptcha(form);
         showAlert(form, 'No se pudo conectar con el servidor.');
         setBusy(submitButton, false);
       }
@@ -683,6 +699,7 @@
     const main = document.querySelector('main');
     if (!main) return;
 
+    window.SefarTurnstile?.remove(main);
     main.className = 'bo-container';
     main.innerHTML = `
       <section class="bo-payment-title">
@@ -756,6 +773,7 @@
               <div id="card-element"></div>
             </label>
             <div class="bo-card-errors" id="card-errors"></div>
+            ${checkout.captcha_html || ''}
             <button class="bo-button bo-button-primary" id="submit-button" type="submit" ${checkout.stripe_key ? '' : 'disabled'}>
               Activar tu proceso <i class="fas fa-credit-card"></i>
             </button>
@@ -766,6 +784,7 @@
 
     window.history.pushState({}, '', checkout.payment_url);
     window.scrollTo({ top: 0, behavior: 'instant' });
+    window.SefarTurnstile?.render(main);
     initPaymentForm(document);
   }
 
@@ -829,6 +848,10 @@
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
       if (!form.reportValidity()) return;
+      if (!captchaReady(form)) {
+        errorNode.textContent = 'Completa la verificación de seguridad antes de continuar.';
+        return;
+      }
 
       setBusy(submitButton, true, 'Procesando...');
       errorNode.textContent = '';
@@ -875,6 +898,7 @@
         const payload = await response.json();
 
         if (!response.ok || !payload.success) {
+          resetCaptcha(form);
           errorNode.textContent = payload.message || 'No se pudo procesar la activación.';
           setBusy(submitButton, false);
           return;
@@ -882,6 +906,7 @@
 
         renderThankYou(payload.thank_you, payload.redirect_url);
       } catch (error) {
+        resetCaptcha(form);
         errorNode.textContent = 'No se pudo conectar con la pasarela de activación.';
         setBusy(submitButton, false);
       }
@@ -891,6 +916,7 @@
   function renderThankYou(thankYou, url) {
     const main = document.querySelector('main');
     if (!main) return;
+    window.SefarTurnstile?.remove(main);
 
     const name = thankYou && thankYou.name ? `, ${escapeHtml(thankYou.name)}` : '';
     const paymentPlan = thankYou && thankYou.payment_plan ? thankYou.payment_plan : {};
@@ -923,6 +949,7 @@
   function init() {
     bindNavigation();
     initConfigurator(document);
+    window.SefarTurnstile?.render();
     initPaymentForm(document);
   }
 
