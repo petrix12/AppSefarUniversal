@@ -46,8 +46,8 @@ Route::get('/registerv2/google/callback', [GoogleAuthenticationController::class
 Route::get('/registerv2/google/cancelar', [GoogleAuthenticationController::class, 'cancel'])
     ->middleware('guest')->name('register.v2.google.cancel');
 
-Route::get('/registro-coordinador', [ProveedorRegisterController::class, 'create'])->name('proveedor.register');
-Route::post('/registro-coordinador', [ProveedorRegisterController::class, 'store'])->name('proveedor.register.store');
+//Route::get('/registro-coordinador', [ProveedorRegisterController::class, 'create'])->name('proveedor.register');
+//Route::post('/registro-coordinador', [ProveedorRegisterController::class, 'store'])->name('proveedor.register.store');
 
 Route::get('/email/t/{recipient}/open', [MarketingTrackingController::class, 'open'])->name('marketing.track.open');
 Route::get('/email/t/{recipient}/click/{url}', [MarketingTrackingController::class, 'click'])->name('marketing.track.click');
