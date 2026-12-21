@@ -199,7 +199,7 @@ class TemporaryServicePricesTest extends TestCase
         $this->get('/registerv2?servicio='.urlencode($service->id_hubspot))->assertOk()
             ->assertSee('Precio temporal hasta el 05/12/2026 inclusive.');
         $this->post('/registerv2', $this->registrationInput($service->id_hubspot) + ['monto' => 1,
-            'precio_temporal' => 1, 'metadata' => ['pricing' => ['unit_price' => 1]]])->assertOk();
+            'precio_temporal' => 1, 'metadata' => ['pricing' => ['unit_price' => 1]]])->assertRedirect(route('clientes.pay'));
         $purchase = Compras::firstOrFail();
         $this->assertSame(49.0, $purchase->monto);
         $this->assertSame(299, data_get($purchase->metadata, 'pricing.base_price'));
@@ -208,7 +208,7 @@ class TemporaryServicePricesTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-06T04:00:00Z'));
         $this->actingAs(User::first())->get(route('clientes.pay'))->assertOk()->assertViewHas('compras',
             fn ($purchases) => $purchases->count() === 1 && $purchases->first()->monto === 49.0);
-        $this->post('/registerv2', $this->registrationInput($service->id_hubspot, 'two'))->assertOk();
+        $this->post('/registerv2', $this->registrationInput($service->id_hubspot, 'two'))->assertRedirect(route('clientes.pay'));
         $this->assertSame(299.0, Compras::latest('id')->first()->monto);
         $this->assertSame(49.0, $purchase->fresh()->monto);
         $this->assertDatabaseCount('compras', 2); $this->assertDatabaseCount('facturas', 0);
@@ -251,7 +251,8 @@ class TemporaryServicePricesTest extends TestCase
         $this->get($mail->confirmationUrl)->assertOk(); $this->assertDatabaseCount('users', 0);
         $this->postJson('/registerv2', array_replace($input, ['passport' => 'X']))->assertUnprocessable()->assertJsonValidationErrors('passport');
         $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('agclientes', 0); $this->assertDatabaseCount('pending_registrations', 1);
-        $this->post('/registerv2', $input)->assertOk();
+        $this->post('/registerv2', $input)->assertRedirect(route('clientes.pay'));
+        $this->assertAuthenticatedAs(User::sole());
         $this->assertDatabaseCount('users', 1); $this->assertDatabaseCount('agclientes', 1); $this->assertDatabaseCount('pending_registrations', 0);
         $this->assertSame(49.0, Compras::sole()->monto);
         $this->assertNotNull(User::sole()->email_verified_at);

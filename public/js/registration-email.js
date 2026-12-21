@@ -13,6 +13,7 @@
             mounted.add(root);
             const button = root.querySelector('[data-email-send]');
             const message = root.querySelector('[data-email-message]');
+            const autoSubmit = root.dataset.autoSubmit === 'true';
             const state = { busy: false, readyEmail: '', pendingEmail: '', resume: false, submitter: null, timer: null, expires: 0, delay: 3000 };
             const say = (text, status = 'pending') => { root.dataset.state = status; message.textContent = text; };
             const stop = () => { if (state.timer) clearTimeout(state.timer); state.timer = null; };
@@ -23,6 +24,7 @@
                 const captcha = form.querySelector('[data-sefar-turnstile][data-action="register"], [data-sefar-turnstile][data-action="bank_checkout"]');
                 if (captcha && !window.SefarTurnstile?.response(captcha)) {
                     say('Puedes continuar. Completa la verificación de seguridad del formulario.', 'ready');
+                    if (autoSubmit) window.SefarTurnstile?.reset(captcha);
                     return;
                 }
                 state.resume = false;
@@ -66,19 +68,26 @@
                     if (data.status === 'ready') ready(address, false);
                     else {
                         state.pendingEmail = address; state.expires = data.expires_at; state.delay = 3000;
-                        say('Te enviamos un enlace de confirmación. Revisa tu correo y la carpeta de spam; al confirmarlo podrás continuar aquí.');
+                        say(autoSubmit
+                            ? 'Te enviamos un enlace de confirmación. Revisa tu correo y la carpeta de spam; al confirmarlo continuarás automáticamente al pago.'
+                            : 'Te enviamos un enlace de confirmación. Revisa tu correo y la carpeta de spam; al confirmarlo podrás continuar aquí.');
                         button.textContent = 'Reenviar enlace'; stop(); state.timer = setTimeout(poll, state.delay);
                     }
                 } catch (error) { say(error.message || 'No pudimos enviar el enlace. Intenta de nuevo.', 'error'); }
                 finally { state.busy = false; button.disabled = false; window.SefarTurnstile?.reset(root); }
             }
-            button.addEventListener('click', () => send(Boolean(state.pendingEmail)));
+            if (!autoSubmit) button.addEventListener('click', () => send(Boolean(state.pendingEmail)));
             form.addEventListener('submit', event => {
                 if (state.readyEmail === normalize(email.value)) return;
                 event.preventDefault(); event.stopImmediatePropagation();
                 state.resume = true; state.submitter = event.submitter;
-                if (state.pendingEmail === normalize(email.value)) poll(); else send();
+                if (state.pendingEmail === normalize(email.value)) {
+                    if (autoSubmit) send(true); else poll();
+                } else send();
             }, true);
+            if (autoSubmit) form.addEventListener('sefar:captcha-verified', () => {
+                if (state.resume && state.readyEmail === normalize(email.value)) ready(state.readyEmail);
+            });
             email.addEventListener('input', () => { stop(); state.readyEmail = ''; state.pendingEmail = ''; state.resume = false; say('Confirma esta dirección antes de completar el registro.'); });
             window.addEventListener('storage', event => { if (event.key === 'sefar.registration-email-confirmed' && state.pendingEmail) poll(); });
             window.addEventListener('focus', () => { if (state.pendingEmail) poll(); });

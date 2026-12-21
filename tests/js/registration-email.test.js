@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../../public/js/registration-email.js'), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function fixture(responses, { emailToken = 'email-token', mainToken = 'registration-token', dynamic = false } = {}) {
+function fixture(responses, { emailToken = 'email-token', mainToken = 'registration-token', dynamic = false, autoSubmit = false } = {}) {
     const events = {}, formEvents = {}, fieldEvents = {}, buttonEvents = {}, timers = new Map();
     const calls = { fetch: [], registered: 0, reset: [] };
     const email = { value: 'maria@correo.invalid', reportValidity: () => true, addEventListener: (name, fn) => { fieldEvents[name] = fn; } };
@@ -30,7 +30,7 @@ function fixture(responses, { emailToken = 'email-token', mainToken = 'registrat
         requestSubmit: submit,
     };
     root = {
-        dataset: { sendUrl: '/registro/confirmacion/enviar', statusUrl: '/registro/confirmacion/estado' }, isConnected: true, nodeType: 1,
+        dataset: { autoSubmit: String(autoSubmit), sendUrl: '/registro/confirmacion/enviar', statusUrl: '/registro/confirmacion/estado' }, isConnected: true, nodeType: 1,
         closest: () => form, matches: selector => selector === '[data-registration-email]', querySelectorAll: () => [],
         querySelector: selector => selector === '[data-email-send]' ? button : selector === '[data-email-message]' ? message : selector === '[data-sefar-turnstile]' ? captcha : null,
     };
@@ -50,6 +50,7 @@ function fixture(responses, { emailToken = 'email-token', mainToken = 'registrat
         MutationObserver: class { constructor(fn) { observer = fn; } observe() {} },
     });
     return { calls, root, form, fields, button, message, events, fieldEvents, buttonEvents, submit, timers,
+        captchaVerified: () => formEvents['sefar:captcha-verified']?.(), setMainToken: value => { mainToken = value; },
         addDynamic: () => observer([{ addedNodes: [root] }]), setEmailToken: value => { emailToken = value; } };
 }
 
@@ -95,4 +96,30 @@ test('dynamically inserted bank forms are initialized once and use the same conf
     const app = fixture([{ body: { status: 'ready' } }], { dynamic: true });
     app.addDynamic(); app.addDynamic(); app.submit(); await flush();
     assert.equal(app.calls.fetch.length, 1); assert.equal(app.calls.registered, 1);
+});
+
+
+test('the single registerv2 action resumes automatically after email confirmation', async () => {
+    const app = fixture([{ body: { status: 'pending', expires_at: Math.floor(Date.now() / 1000) + 1200 } },
+        { body: { status: 'ready', email: 'maria@correo.invalid' } }], { autoSubmit: true });
+    assert.equal(app.buttonEvents.click, undefined); // Native submit validates every required field before sending.
+    app.submit(); await flush();
+    assert.equal(app.calls.registered, 0);
+    assert.match(app.message.textContent, /automáticamente al pago/);
+    app.events.focus(); await flush();
+    assert.equal(app.calls.registered, 1);
+    app.captchaVerified();
+    assert.equal(app.calls.registered, 1);
+});
+
+test('a captcha that expires while waiting is renewed and resumes without another click', async () => {
+    const app = fixture([{ body: { status: 'pending', expires_at: Math.floor(Date.now() / 1000) + 1200 } },
+        { body: { status: 'ready', email: 'maria@correo.invalid' } }], { autoSubmit: true, mainToken: '' });
+    app.submit(); await flush();
+    app.events.focus(); await flush();
+    assert.equal(app.calls.registered, 0);
+    assert.equal(app.calls.reset.length, 2);
+    app.setMainToken('fresh-registration-token'); app.captchaVerified();
+    assert.equal(app.calls.registered, 1);
+    assert.equal(app.calls.fetch.length, 2);
 });

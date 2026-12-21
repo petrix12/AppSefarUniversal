@@ -196,11 +196,13 @@
             </div>
 
             {{-- Botón --}}
-            <x-registration-email-verification />
+            <x-registration-email-verification :auto-submit="true" />
             <x-turnstile action="register" />
+            @if(!app(\App\Services\RegistrationSecurity::class)->policy()['email_verification_required'])
             <div class="mt-6 text-center">
                 <button type="submit" style="color: white; border-radius: 12px;" class="py-2 px-4 btn btn-primary cfrSefar">¡Registrarme ahora!</button>
             </div>
+            @endif
 
             {{-- Campos ocultos --}}
             <input type="hidden" name="lastname" id="hiddenLastname" value="{{ old('lastname') }}">

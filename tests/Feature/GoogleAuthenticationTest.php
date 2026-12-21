@@ -206,7 +206,7 @@ class GoogleAuthenticationTest extends TestCase
         $this->mock(MondayRegistrationService::class)->shouldNotReceive('syncAfterPayment');
         $this->get(route('register.v2.google.redirect', ['servicio' => 'Italiana'])); $this->googleCallback();
         $this->post('/registerv2', $this->registrationInput(['rol' => 'Administrador', 'pay' => '1', 'monto' => 0, 'google_id' => 'forged']))
-            ->assertRedirect(route('inicio'));
+            ->assertRedirect(route('clientes.pay'));
         $user = User::sole(); $this->assertAuthenticatedAs($user);
         $this->assertTrue($user->hasRole('Cliente')); $this->assertFalse($user->hasRole('Administrador'));
         $this->assertSame('123456789', $user->googleIdentity->google_id); $this->assertSame(0, (int) $user->pay);
@@ -223,11 +223,14 @@ class GoogleAuthenticationTest extends TestCase
         $this->mock(HubspotService::class)->shouldReceive('searchContactByEmail')->once()->andReturn(['id' => '123']);
         $this->mock(MondayRegistrationService::class)->shouldNotReceive('syncAfterPayment');
         $this->get(route('register.v2.google.redirect', ['servicio' => 'Italiana'])); $this->googleCallback();
+        $this->get('/registerv2?servicio=Italiana')->assertOk()
+            ->assertSee('data-auto-submit="true"', false)
+            ->assertSee('Enviar enlace de verificación de correo')->assertDontSee('¡Registrarme ahora!');
         $this->post('/registerv2', $this->registrationInput())->assertSessionHasErrors('email');
         $this->assertDatabaseCount('users', 0); $this->assertDatabaseCount('agclientes', 0); Mail::assertNothingOutgoing();
         $this->postJson(route('registration-email.send'), ['email' => 'person@gmail.com'])->assertOk();
         $this->get(Mail::sent(\App\Mail\ConfirmRegistrationEmail::class)->sole()->confirmationUrl)->assertOk();
-        $this->post('/registerv2', $this->registrationInput())->assertRedirect(route('inicio'));
+        $this->post('/registerv2', $this->registrationInput())->assertRedirect(route('clientes.pay'));
         $this->assertDatabaseCount('users', 1); $this->assertDatabaseCount('pending_registrations', 0);
         $this->assertSame('123456789', User::sole()->googleIdentity->google_id);
         Mail::assertNotSent(ClaveGeneradaMail::class);

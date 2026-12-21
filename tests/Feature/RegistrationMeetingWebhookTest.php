@@ -53,7 +53,7 @@ class RegistrationMeetingWebhookTest extends TestCase
         $this->mock(MondayRegistrationService::class)->shouldNotReceive('syncAfterPayment');
         $this->get('/registerv2?servicio='.urlencode($name))->assertOk()->assertDontSee('name="meeting_at"', false);
         $this->post('/registerv2', $this->input($name) + ['pay' => '1', 'meeting_at' => '2020-01-01T00:00',
-            'registration_contact' => ['service' => 'forged']])->assertOk();
+            'registration_contact' => ['service' => 'forged']])->assertRedirect(route('clientes.pay'));
         $this->assertSame(1, Compras::count());
         $this->assertSame(0, (int) User::first()->pay);
         $this->assertSame(0, Compras::first()->pagado);

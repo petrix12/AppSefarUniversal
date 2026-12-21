@@ -47,6 +47,20 @@ class RegistrationEmailVerificationTest extends TestCase
 
     private function link(): string { return Mail::sent(ConfirmRegistrationEmail::class)->last()->confirmationUrl; }
 
+    public function test_registerv2_has_one_action_that_validates_the_form_and_continues_after_confirmation(): void
+    {
+        config(['services.google.client_id' => null]);
+        $html = $this->get('/registerv2')->assertOk()
+            ->assertSee('data-auto-submit="true"', false)
+            ->assertSee('Enviar enlace de verificación de correo')
+            ->assertDontSee('¡Registrarme ahora!')->getContent();
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $actions = (new \DOMXPath($document))->query('//form[@id="registerV2Form"]//button');
+        $this->assertCount(1, $actions);
+        $this->assertSame('submit', $actions->item(0)->getAttribute('type'));
+    }
+
     public function test_link_confirmation_precedes_account_creation_and_is_consumed_only_after_creation(): void
     {
         $this->sendLink()->assertOk()->assertJsonPath('status', 'pending');

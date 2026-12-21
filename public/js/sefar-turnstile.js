@@ -20,6 +20,7 @@
                 theme: 'auto',
                 'response-field': element.dataset.responseField !== 'false',
                 appearance: element.dataset.appearance || 'always',
+                callback: () => element.dispatchEvent(new CustomEvent('sefar:captcha-verified', { bubbles: true })),
             });
             widgets.set(element, id);
             element.dataset.rendered = 'true';

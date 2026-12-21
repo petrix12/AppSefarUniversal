@@ -351,7 +351,7 @@ class RegisterV2Controller extends Controller
             // -------------------------
             // REDIRECCIÓN
             // -------------------------
-            return $googleProfile ? redirect()->route('inicio') : view('redirect', ['redirect_url' => 'https://app.sefaruniversal.com/']);
+            return redirect()->route('clientes.pay');
 
         } catch (ValidationException $e) {
             if ($request->expectsJson()) throw $e;
