@@ -5,3 +5,10 @@
 .registration-email-message:empty{display:none}
 .registration-email-check[data-state=error] .registration-email-message{color:#a32632}
 @media(max-width:480px){.registration-email-check{padding:.8rem}.registration-email-check button{width:100%}}
+.registration-email-check--automatic{border:0;padding:0}
+.registration-email-check--automatic button{color:#fff}
+.registration-email-wait{margin-top:1rem;padding:1rem;border:1px solid rgba(20,55,74,.2);border-radius:12px;background:#f7fafb}
+.registration-email-wait[hidden]{display:none}
+.registration-email-wait strong{font-weight:700}
+.registration-email-countdown{font-weight:600}
+.registration-email-countdown span{font-variant-numeric:tabular-nums;white-space:nowrap}

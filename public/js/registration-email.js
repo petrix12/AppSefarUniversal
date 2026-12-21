@@ -12,14 +12,40 @@
             if (!form || !email) return;
             mounted.add(root);
             const button = root.querySelector('[data-email-send]');
+            const sendLabel = button.textContent;
             const message = root.querySelector('[data-email-message]');
             const autoSubmit = root.dataset.autoSubmit === 'true';
-            const state = { busy: false, readyEmail: '', pendingEmail: '', resume: false, submitter: null, timer: null, expires: 0, delay: 3000 };
+            const waiting = root.querySelector('[data-email-wait]');
+            const countdown = root.querySelector('[data-email-countdown]');
+            const state = { busy: false, readyEmail: '', pendingEmail: '', resume: false, submitter: null, timer: null, countdownTimer: null, expires: 0, delay: 3000 };
             const say = (text, status = 'pending') => { root.dataset.state = status; message.textContent = text; };
             const stop = () => { if (state.timer) clearTimeout(state.timer); state.timer = null; };
+            const stopCountdown = () => {
+                if (state.countdownTimer) clearTimeout(state.countdownTimer);
+                state.countdownTimer = null;
+                if (waiting) waiting.hidden = true;
+            };
+            function updateCountdown() {
+                state.countdownTimer = null;
+                if (!root.isConnected || !state.pendingEmail || normalize(email.value) !== state.pendingEmail) { stopCountdown(); return; }
+                const seconds = Math.max(0, Math.ceil(state.expires - Date.now() / 1000));
+                countdown.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+                if (!seconds) { poll(); return; }
+                state.countdownTimer = setTimeout(updateCountdown, 1000);
+            }
+            function startCountdown() {
+                stopCountdown();
+                if (!waiting || !countdown) return;
+                waiting.hidden = false;
+                updateCountdown();
+            }
+            function expired() {
+                stop(); stopCountdown(); state.pendingEmail = '';
+                say('El enlace ha vencido. Solicita uno nuevo.', 'error');
+            }
             function ready(address, confirmed = true) {
-                stop(); state.readyEmail = address; state.pendingEmail = '';
-                say(confirmed ? 'Correo confirmado. Puedes continuar.' : 'Puedes continuar con tu registro.', 'ready');
+                stop(); stopCountdown(); state.readyEmail = address; state.pendingEmail = '';
+                say(autoSubmit ? 'Correo verificado. Entrando a la app…' : (confirmed ? 'Correo confirmado. Puedes continuar.' : 'Puedes continuar con tu registro.'), 'ready');
                 if (!state.resume || normalize(email.value) !== address) return;
                 const captcha = form.querySelector('[data-sefar-turnstile][data-action="register"], [data-sefar-turnstile][data-action="bank_checkout"]');
                 if (captcha && !window.SefarTurnstile?.response(captcha)) {
@@ -38,10 +64,10 @@
                     if (response.ok) {
                         const data = await response.json();
                         if (data.status === 'ready' && normalize(data.email) === state.pendingEmail) { ready(state.pendingEmail); return; }
-                        if (data.status === 'expired') { say('El enlace ha vencido. Solicita uno nuevo.', 'error'); state.pendingEmail = ''; return; }
+                        if (data.status === 'expired') { expired(); return; }
                     }
                 } catch (_) { /* A temporary connection failure does not discard the form. */ }
-                if (Date.now() / 1000 >= state.expires) { say('Solicita un nuevo enlace para confirmar tu correo.', 'error'); state.pendingEmail = ''; return; }
+                if (Date.now() / 1000 >= state.expires) { expired(); return; }
                 state.delay = Math.min(15000, Math.round(state.delay * 1.5));
                 state.timer = setTimeout(poll, state.delay);
             }
@@ -69,9 +95,10 @@
                     else {
                         state.pendingEmail = address; state.expires = data.expires_at; state.delay = 3000;
                         say(autoSubmit
-                            ? 'Te enviamos un enlace de confirmación. Revisa tu correo y la carpeta de spam; al confirmarlo continuarás automáticamente al pago.'
+                            ? 'Enviamos el enlace de verificación. Si no lo encuentras, revisa la carpeta de spam.'
                             : 'Te enviamos un enlace de confirmación. Revisa tu correo y la carpeta de spam; al confirmarlo podrás continuar aquí.');
                         button.textContent = 'Reenviar enlace'; stop(); state.timer = setTimeout(poll, state.delay);
+                        startCountdown();
                     }
                 } catch (error) { say(error.message || 'No pudimos enviar el enlace. Intenta de nuevo.', 'error'); }
                 finally { state.busy = false; button.disabled = false; window.SefarTurnstile?.reset(root); }
@@ -88,7 +115,7 @@
             if (autoSubmit) form.addEventListener('sefar:captcha-verified', () => {
                 if (state.resume && state.readyEmail === normalize(email.value)) ready(state.readyEmail);
             });
-            email.addEventListener('input', () => { stop(); state.readyEmail = ''; state.pendingEmail = ''; state.resume = false; say('Confirma esta dirección antes de completar el registro.'); });
+            email.addEventListener('input', () => { stop(); stopCountdown(); state.readyEmail = ''; state.pendingEmail = ''; state.resume = false; button.textContent = sendLabel; say(autoSubmit ? '' : 'Confirma esta dirección antes de completar el registro.'); });
             window.addEventListener('storage', event => { if (event.key === 'sefar.registration-email-confirmed' && state.pendingEmail) poll(); });
             window.addEventListener('focus', () => { if (state.pendingEmail) poll(); });
         });

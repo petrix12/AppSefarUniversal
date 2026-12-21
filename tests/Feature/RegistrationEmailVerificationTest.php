@@ -53,6 +53,10 @@ class RegistrationEmailVerificationTest extends TestCase
         $html = $this->get('/registerv2')->assertOk()
             ->assertSee('data-auto-submit="true"', false)
             ->assertSee('Enviar enlace de verificación de correo')
+            ->assertDontSee('Confirma tu correo si es tu primer registro')
+            ->assertDontSee('Completa tus datos y confirma el enlace')
+            ->assertSee('data-email-wait hidden', false)
+            ->assertSee('<strong>sin cerrar esta ventana</strong>', false)
             ->assertDontSee('¡Registrarme ahora!')->getContent();
         $document = new \DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
