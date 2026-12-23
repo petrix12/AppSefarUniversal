@@ -515,6 +515,97 @@
             align-items: center;
             flex-wrap: wrap;
         }
+
+        /* Keep operational rows compact when the owner column is present. */
+        .users-table {
+            table-layout: fixed;
+            min-width: 1010px;
+        }
+        .users-table .user-col-selection { width: 40px; }
+        .users-table .user-col-avatar { width: 56px; }
+        .users-table .user-col-identity { width: 250px; }
+        .users-table .user-col-owner { width: 176px; }
+        .users-table .user-col-registration { width: 112px; }
+        .users-table .user-col-actions { width: 124px; }
+        .users-table thead th {
+            padding: 11px 12px;
+            font-size: .74rem;
+            font-weight: 650;
+            text-transform: none;
+            letter-spacing: 0;
+            white-space: nowrap;
+        }
+        .users-table tbody td {
+            padding: 12px;
+            vertical-align: middle;
+        }
+        .users-table .user-avatar-cell { padding: 12px 4px; }
+        .users-table .user-avatar { width: 36px; height: 36px; margin: auto; }
+        .users-table .user-name {
+            display: flex;
+            align-items: flex-start;
+            gap: 4px;
+            font-size: .87rem;
+            line-height: 1.4;
+        }
+        .users-table .user-name-text {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+            min-width: 0;
+        }
+        .users-table .user-name .sefar-superadmin-indicator { flex-shrink: 0; }
+        .users-table .user-info { font-size: .79rem; line-height: 1.4; }
+        .users-table .user-email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .users-table .user-owner-pill {
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            padding: 6px 8px;
+            border-radius: 6px;
+            background: #edf6f5;
+            color: #145b59;
+            font-size: .8rem;
+            font-weight: 600;
+            line-height: 1.4;
+        }
+        .users-table .user-owner-pill > i { flex: none; margin-top: 3px; }
+        .users-table .user-owner-name {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+        }
+        .users-table .user-owner-link { display: inline-block; margin-top: 4px; font-size: .74rem; }
+        .users-table .user-registration-cell { white-space: nowrap; font-size: .79rem; }
+        .users-table .user-registration-cell time { display: block; margin-bottom: 3px; }
+        .users-table .services-summary { min-width: 0; max-width: none; gap: 6px; }
+        .users-table .service-name { font-size: .82rem; line-height: 1.4; overflow-wrap: break-word; }
+        .users-table .case-status { gap: 4px 10px; padding-top: 6px; font-size: .72rem; }
+        .users-table .actions-cell { padding: 12px 8px; }
+        .users-table .action-buttons {
+            display: grid;
+            grid-template-columns: repeat(3, 32px);
+            justify-content: center;
+            gap: 6px;
+        }
+        .users-table .action-buttons .tooltip-container { min-width: 0; }
+        .users-table .action-buttons .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            min-width: 0;
+            min-height: 0;
+            padding: 0 !important;
+            border-radius: 6px;
+            font-size: .8rem;
+            line-height: 1;
+        }
+        .tooltip-container:focus-within .tooltip-text { visibility: visible; opacity: 1; }
     </style>
 
     <!-- Header -->
@@ -963,15 +1054,24 @@
                         <div class="table-view">
                             <div style="overflow-x: auto;">
                                 <table class="users-table">
+                                    <colgroup>
+                                        @if($bulkCanManage)<col class="user-col-selection">@endif
+                                        <col class="user-col-avatar">
+                                        <col class="user-col-identity">
+                                        @if($entityType === 'clients')<col class="user-col-owner">@endif
+                                        <col>
+                                        <col class="user-col-registration">
+                                        <col class="user-col-actions">
+                                    </colgroup>
                                     <thead>
                                     <tr>
                                         @if($bulkCanManage)<th class="user-bulk-check-cell"><input type="checkbox" class="user-bulk-checkbox" aria-label="Seleccionar esta página" x-data x-effect="$el.indeterminate = $wire.selectedIds.length > 0 && $wire.selectedIds.length < $wire.visiblePageIds.length" wire:click="{{ count($selectedIds) === count($visiblePageIds) ? 'clearBulkSelection' : 'selectCurrentPage' }}" @checked(count($selectedIds)>0 && count($selectedIds)===count($visiblePageIds)) @disabled(!$visiblePageIds)></th>@endif
                                         <th></th>
-                                        <th>Nombre, Correo y Pasaporte</th>
+                                        <th>{{ $entityType === 'internal' ? 'Usuario' : 'Representado' }}</th>
                                         @if($entityType === 'clients')<th>Propietario</th>@endif
-                                        <th>Servicio solicitado / Registro</th>
+                                        <th>Servicio y registro</th>
                                         <th>
-                                            Fecha Registro
+                                            Registro
                                             @role('Administrador')
                                                 / ID
                                             @endrole
@@ -988,12 +1088,11 @@
 
                                         <tr class="{{ in_array($user->id,$selectedIds) ? 'user-bulk-row-selected' : '' }}" wire:key="user-row-{{ $user->id }}">
                                             @if($bulkCanManage)<td class="user-bulk-check-cell"><input type="checkbox" class="user-bulk-checkbox" wire:model.live="selectedIds" value="{{ $user->id }}" aria-label="Seleccionar {{ $user->name }}" @checked(in_array($user->id,$selectedIds)) @disabled(!in_array($user->id,$visiblePageIds)) title="{{ in_array($user->id,$visiblePageIds)?'Seleccionar registro':'Cuenta protegida' }}"></td>@endif
-                                            <td style="width:100px; padding: 0!important;vertical-align:middle;">
+                                            <td class="user-avatar-cell">
                                                 <img
                                                     src="{{ $user->profile_photo_url }}"
                                                     alt="Foto"
-                                                    style="width: 50px!important;height:50px!important; margin:auto;"
-                                                    class="rounded-full object-cover"
+                                                    class="user-avatar rounded-full object-cover"
                                                 >
                                             </td>
                                             <td style="vertical-align:middle;">
@@ -1006,8 +1105,8 @@
                                                     <span class="badge badge-danger ml-2">Acceso restringido</span>
                                                 @endif
 
-                                                <p class="user-name">{{ \Illuminate\Support\Str::limit($user->name, 25) }} <x-superadmin-indicator :user="$user" /></p>
-                                                <p class="user-info">{{ $user->email }}</p>
+                                                <p class="user-name"><span class="user-name-text" title="{{ $user->name }}">{{ $user->name }}</span> <x-superadmin-indicator :user="$user" /></p>
+                                                <p class="user-info user-email" title="{{ $user->email }}">{{ $user->email }}</p>
                                                 @include('livewire.crud.partials.user-email-status')
                                                 @include('livewire.crud.partials.user-unread-messages')
                                                 <p class="user-info">{{ $user->passport }}</p>
@@ -1031,20 +1130,20 @@
                                             </td>
 
                                             @if($entityType === 'clients')
-                                                <td style="vertical-align:middle;min-width:180px;">
-                                                    <span style="display:inline-flex;align-items:center;gap:.45rem;padding:.4rem .65rem;border-radius:6px;background:#edf6f5;color:#145b59;font-weight:600;font-size:.83rem;">
+                                                <td>
+                                                    <span class="user-owner-pill">
                                                         <i class="fas fa-user-tag" aria-hidden="true"></i>
-                                                        {{ $user->owner?->name ?? ($user->relationLoaded('hubspotOwnerRecord') ? $user->hubspotOwnerRecord?->name : null) ?? 'Sin asignar' }}
+                                                        <span class="user-owner-name" title="{{ $user->owner?->name ?? ($user->relationLoaded('hubspotOwnerRecord') ? $user->hubspotOwnerRecord?->name : null) ?? 'Sin asignar' }}">{{ $user->owner?->name ?? ($user->relationLoaded('hubspotOwnerRecord') ? $user->hubspotOwnerRecord?->name : null) ?? 'Sin asignar' }}</span>
                                                     </span>
-                                                    <a class="d-block mt-1" style="font-size:.75rem;" href="{{ route('crud.users.edit', $user) }}#client-ownership">Ver asignación</a>
+                                                    <a class="user-owner-link" href="{{ route('crud.users.edit', $user) }}#client-ownership">Ver asignación</a>
                                                 </td>
                                             @endif
                                             <td style="vertical-align:middle;">
                                                 @include('livewire.crud.partials.user-services-summary', ['user' => $user])
                                             </td>
 
-                                            <td style="vertical-align:middle;">
-                                                <p class="service-item">{{ optional($user->created_at)->format('Y-m-d') ?? '-' }}</p>
+                                            <td class="user-registration-cell">
+                                                <time datetime="{{ optional($user->created_at)->format('Y-m-d') }}">{{ optional($user->created_at)->format('Y-m-d') ?? '-' }}</time>
                                                 @role('Administrador')
                                                     <p class="user-info">ID: {{ $user->id }}</p>
                                                 @endrole
