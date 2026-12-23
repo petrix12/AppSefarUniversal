@@ -126,13 +126,16 @@ class ClientOwnershipTest extends TestCase
         $this->assertNull($client->fresh()->owner_id);
     }
 
-    public function test_owner_block_renders_separately_with_search_and_random_actions(): void
+    public function test_client_overview_combines_identity_with_search_and_random_assignment(): void
     {
         [$client, $advisor] = $this->seedOwner();
         $admin = User::factory()->create()->syncRoles('Administrador'); $admin->givePermissionTo('crud.users.index');
         $this->actingAs($admin);
         $client->forceFill(['owner_id' => $advisor->id])->save();
-        $html = view('crud.users.partials.client-ownership', ['user' => $client, 'ownerOptions' => app(ClientOwnershipService::class)->eligibleOwners()])->render();
+        $html = view('crud.users.partials.client-overview', ['user' => $client, 'cosViewRoleId' => 1, 'ownerOptions' => app(ClientOwnershipService::class)->eligibleOwners()])->render();
+        $this->assertStringContainsString(e($client->name), $html);
+        $this->assertStringContainsString(e($client->email), $html);
+        $this->assertStringContainsString('Usuario asignado', $html);
         $this->assertStringContainsString('id="client-ownership"', $html);
         $this->assertStringContainsString('Seleccionar propietario', $html);
         $this->assertStringContainsString('Asignar aleatoriamente', $html);

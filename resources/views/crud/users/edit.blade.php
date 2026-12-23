@@ -413,580 +413,7 @@
                     }
                     </script>
 
-                    @include('crud.users.partials.client-ownership')
-
-                    @if($rolId === 5)
-                        @php
-                            $nextPhasePurchase = collect($activePhasePurchases ?? [])->first();
-                        @endphp
-                        @if($nextPhasePurchase)
-                            <section class="alert alert-warning border-warning d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4" aria-label="Pago pendiente">
-                                <div>
-                                    <strong class="d-block">Tienes un pago pendiente.</strong>
-                                    <span>Puedes registrar un abono o pagar el saldo completo de la fase disponible.</span>
-                                </div>
-                                <form action="{{ route('gotopayfases') }}" method="POST" target="_blank" class="m-0">
-                                    @csrf
-                                    <input type="hidden" name="id" value="{{ $nextPhasePurchase->id }}">
-                                    <button type="submit" class="btn btn-warning text-dark text-nowrap">
-                                        <i class="fas fa-credit-card me-1"></i> Ver opciones de pago
-                                    </button>
-                                </form>
-                            </section>
-                        @endif
-
-                        <section class="mb-4" aria-labelledby="client-payment-summary-title">
-                            <h2 id="client-payment-summary-title" class="h5 fw-bold mb-3">Resumen de pagos</h2>
-                            <div class="row g-3">
-                                @foreach($paymentSummaryByCurrency as $amount)
-                                    <div class="col-md-6">
-                                        <div class="border rounded p-3 h-100 bg-light">
-                                            <div class="small text-muted">Total pagado</div>
-                                            <div class="h4 fw-bold mb-0 text-success">{{ format_money((float) $amount['paid'], 2, ',', '.') }} {{ $amount['currency'] }}</div>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <div class="border rounded p-3 h-100 bg-light">
-                                            <div class="small text-muted">Pagos pendientes</div>
-                                            @if($amount['debt'] > 0)
-                                                <div class="h4 fw-bold mb-0 text-danger">{{ format_money((float) $amount['debt'], 2, ',', '.') }} {{ $amount['currency'] }}</div>
-                                            @else
-                                                <div class="fw-bold text-success">No hay pagos pendientes.</div>
-                                                <div class="small text-muted">{{ format_money(0, 2, ',', '.') }} {{ $amount['currency'] }}</div>
-                                            @endif
-                                        </div>
-                                    </div>
-                                @endforeach
-                            </div>
-                        </section>
-
-                        @if(collect($teamleaderStatusMigration['projects'] ?? [])->isNotEmpty() || collect($teamleaderStatusMigration['deals'] ?? [])->isNotEmpty())
-                            <section class="mb-4" aria-labelledby="teamleader-only-status-title">
-                                <h2 id="teamleader-only-status-title" class="h5 fw-bold mb-3">Estatus en Teamleader</h2>
-                                <p class="small text-muted">Estos proyectos no están asociados a un trato de HubSpot, por eso su información y pagos se muestran desde Teamleader.</p>
-                                <div class="table-responsive">
-                                    <table class="table table-sm table-hover align-middle mb-0">
-                                        <thead class="table-light">
-                                            <tr>
-                                                <th>Proyecto</th>
-                                                <th>Estado</th>
-                                                <th>Servicio</th>
-                                                <th class="text-end">Presupuesto</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @foreach($teamleaderStatusMigration['projects'] as $project)
-                                                <tr>
-                                                    <td>{{ $project->title ?: $project->id }}</td>
-                                                    <td>{{ $project->status ?: '-' }}</td>
-                                                    <td>{{ $project->custom_field_value ?: '-' }}</td>
-                                                    <td class="text-end">
-                                                        {{ $project->budget_amount !== null ? format_money((float) $project->budget_amount, 2, ',', '.') . ' ' . ($project->budget_currency ?: 'EUR') : '-' }}
-                                                    </td>
-                                                </tr>
-                                            @endforeach
-                                        </tbody>
-                                    </table>
-                                </div>
-                                @if(collect($teamleaderStatusMigration['deals'] ?? [])->isNotEmpty())
-                                    <h3 class="h6 fw-bold mt-3">Negocios de Teamleader</h3>
-                                    <div class="table-responsive">
-                                        <table class="table table-sm table-hover align-middle mb-0">
-                                            <thead class="table-light">
-                                                <tr>
-                                                    <th>Negocio</th>
-                                                    <th>Estado</th>
-                                                    <th class="text-end">Monto</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach($teamleaderStatusMigration['deals'] as $deal)
-                                                    <tr>
-                                                        <td>{{ $deal->title ?: $deal->id }}</td>
-                                                        <td>{{ $deal->status ?: '-' }}</td>
-                                                        <td class="text-end">
-                                                            {{ $deal->amount !== null ? format_money((float) $deal->amount, 2, ',', '.') . ' ' . ($deal->currency ?: 'EUR') : '-' }}
-                                                        </td>
-                                                    </tr>
-                                                @endforeach
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                @endif
-                            </section>
-                        @endif
-                    @endif
-
-                    @if($rolId !== 5)
-                    <div style="
-                        background: #f8fafc;
-                        border: 1px solid #e2e8f0;
-                        border-radius: .6rem;
-                        padding: 1rem 1.25rem;
-                        margin-bottom: 1.25rem;
-                        display: flex;
-                        flex-wrap: wrap;
-                        align-items: center;
-                        gap: .5rem 1.25rem;
-                        font-size: .85rem;
-                        color: #374151;
-                    ">
-                        {{-- Nombre --}}
-                        <span style="font-weight:700; font-size:.95rem; color:#111827; flex-basis:100%;">
-                            <i class="fas fa-user" style="color:#94a3b8; margin-right:.4rem;"></i>
-                            {{ $user->name }}
-                        </span>
-
-                        {{-- Email --}}
-                        @if($user->email)
-                            <span>
-                                <i class="fas fa-envelope" style="color:#94a3b8; margin-right:.35rem;"></i>
-                                <a href="mailto:{{ $user->email }}"
-                                style="color:#2563eb; text-decoration:none;"
-                                onmouseover="this.style.textDecoration='underline'"
-                                onmouseout="this.style.textDecoration='none'">
-                                    {{ $user->email }}
-                                </a>
-                            </span>
-                        @else
-                            <span style="color:#dc2626; font-weight:600;">
-                                <i class="fas fa-envelope" style="opacity:.4; margin-right:.35rem;"></i>
-                                Sin email registrado
-                            </span>
-                        @endif
-
-                        <span style="color:#cbd5e1;">|</span>
-
-                        {{-- Teléfono --}}
-                        @if($user->phone)
-                            <span>
-                                <i class="fas fa-phone" style="color:#94a3b8; margin-right:.35rem;"></i>
-                                <a href="tel:{{ $user->phone }}"
-                                style="color:#374151; text-decoration:none;"
-                                onmouseover="this.style.color='#2563eb'"
-                                onmouseout="this.style.color='#374151'">
-                                    {{ $user->phone }}
-                                </a>
-                            </span>
-                        @else
-                            <span style="color:#dc2626; font-weight:600;">
-                                <i class="fas fa-phone" style="opacity:.4; margin-right:.35rem;"></i>
-                                Sin teléfono registrado
-                            </span>
-                        @endif
-
-                    </div>
-                    @endif
-
-                    @if($rolId !== 5)
-                        @php
-                            $tlPaymentTotals = $teamleaderProjectPayments['totals'] ?? [];
-                            $tlPaymentRows = collect($statusPaymentRows ?? [])
-                                ->filter(fn ($phase) => ($phase['status'] ?? 'empty') !== 'empty'
-                                    || (float) ($phase['effective_preestab_amount'] ?? 0) > 0
-                                    || (float) ($phase['effective_paid_amount'] ?? 0) > 0
-                                    || trim((string) ($phase['preestab_raw'] ?? '')) !== ''
-                                    || trim((string) ($phase['paid_raw'] ?? '')) !== '')
-                                ->values();
-                            $tlPhasePurchases = $comprasSinDealNoPagadas
-                                ->filter(fn ($purchase) => $purchase->source === \App\Services\TeamleaderPhasePaymentService::PURCHASE_SOURCE)
-                                ->keyBy(fn ($purchase) => (string) data_get($purchase->metadata, 'teamleader_project_id')
-                                    . ':' . (int) data_get($purchase->metadata, 'phase', $purchase->phasenum));
-                            $tlPaymentRows = $tlPaymentRows->map(function ($phase) use ($tlPhasePurchases) {
-                                $key = (string) (($phase['teamleader_project_id'] ?? null) ?: ($phase['project_id'] ?? '')) . ':' . (int) ($phase['phase'] ?? 0);
-                                $purchase = $tlPhasePurchases->get($key);
-                                $phase['visibility_purchase_id'] = $purchase?->id;
-                                $phase['hidden_from_client'] = $purchase
-                                    ? filter_var(data_get($purchase->metadata, 'hidden_from_client', false), FILTER_VALIDATE_BOOLEAN)
-                                    : false;
-
-                                return $phase;
-                            });
-                            $tlPaymentHasData = $tlPaymentRows->isNotEmpty();
-                            $tlMoney = fn ($amount) => format_money((float) $amount, 2, ',', '.') . ' EUR';
-                            $tlStatusLabels = [
-                                'paid' => 'Pagado',
-                                'partial' => 'Parcial',
-                                'small_balance_ignored' => 'No cobrable',
-                                'pending' => 'Pendiente',
-                                'review' => 'Revisar',
-                                'conversion_pending' => 'Conversión pendiente',
-                                'exonerated' => 'Exonerado',
-                                'included' => 'Incluido',
-                                'empty' => 'Sin datos',
-                            ];
-                            $tlStatusClasses = [
-                                'paid' => 'bg-success',
-                                'partial' => 'bg-warning text-dark',
-                                'small_balance_ignored' => 'bg-secondary',
-                                'pending' => 'bg-danger',
-                                'review' => 'bg-danger',
-                                'conversion_pending' => 'bg-warning text-dark',
-                                'exonerated' => 'bg-info text-dark',
-                                'included' => 'bg-secondary',
-                                'empty' => 'bg-light text-dark',
-                            ];
-                        @endphp
-
-                        <div class="mb-4" style="border:1px solid #dbeafe; border-radius:.65rem; overflow:hidden; background:#fff;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.75rem; padding:1rem 1.25rem; background:#eff6ff; border-bottom:1px solid #dbeafe;">
-                                <div>
-                                    <div style="font-size:.78rem; font-weight:700; color:#1d4ed8; text-transform:uppercase; letter-spacing:.04em;">
-                                        Finanzas por proceso
-                                    </div>
-                                    <h3 style="font-size:1.1rem; font-weight:800; color:#111827; margin:0;">
-                                        Resumen de pagos por proceso
-                                    </h3>
-                                </div>
-                                @if(($teamleaderMigration['contact'] ?? null))
-                                    <span class="badge bg-primary" style="font-size:.78rem;">
-                                        {{ $tlPaymentTotals['projects'] ?? 0 }} negocio(s)
-                                    </span>
-                                @else
-                                    <span class="badge bg-secondary" style="font-size:.78rem;">{{ $tlPaymentTotals['projects'] ?? 0 }} negocio(s)</span>
-                                @endif
-                            </div>
-
-                            <div style="padding:1rem 1.25rem;">
-                                <div class="row g-3">
-                                    <div class="col-md-4">
-                                        <div style="background:#f8fafc; border:1px solid #e5e7eb; border-radius:.55rem; padding:.85rem;">
-                                            <div class="small text-muted">Preestablecido</div>
-                                            <div style="font-size:1.15rem; font-weight:800; color:#111827;">
-                                                {{ $tlMoney($tlPaymentTotals['preestab_amount'] ?? 0) }}
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-4">
-                                        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:.55rem; padding:.85rem;">
-                                            <div class="small text-muted">Pagado / abonado{{ !empty($tlPaymentTotals['conversion_pending_count']) ? ' (parcial)' : '' }}</div>
-                                            <div style="font-size:1.15rem; font-weight:800; color:#166534;">
-                                                {{ $tlMoney($tlPaymentTotals['paid_amount'] ?? 0) }}
-                                            </div>
-                                            @if(!empty($tlPaymentTotals['conversion_pending_count']))
-                                                <div class="small text-muted">Faltan abonos por convertir. El total aún no está completo.</div>
-                                            @endif
-                                        </div>
-                                    </div>
-                                    <div class="col-md-4">
-                                        <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:.55rem; padding:.85rem;">
-                                            <div class="small text-muted">Saldo pendiente</div>
-                                            <div style="font-size:1.15rem; font-weight:800; color:#9a3412;">
-                                                @if(!empty($tlPaymentTotals['conversion_pending_count']))
-                                                    Pendiente de cálculo
-                                                @else
-                                                    {{ $tlMoney($tlPaymentTotals['balance_amount'] ?? 0) }}
-                                                @endif
-                                            </div>
-                                            @if((float) ($tlPaymentTotals['non_collectible_balance_amount'] ?? 0) > 0)
-                                                <div class="small text-muted">
-                                                    Diferenciales no cobrables: {{ $tlMoney($tlPaymentTotals['non_collectible_balance_amount']) }}
-                                                </div>
-                                            @endif
-                                        </div>
-                                    </div>
-
-                                </div>
-
-                                @if($tlPaymentHasData)
-                                    <div class="table-responsive mt-3">
-                                        <table class="table table-sm table-hover align-middle mb-0">
-                                            <thead class="table-light">
-                                                <tr>
-                                                    <th>Proyecto</th>
-                                                    <th>Fase</th>
-                                                    <th>Estado</th>
-                                                    <th>Fuente</th>
-                                                    <th class="text-end">Preestab</th>
-                                                    <th class="text-end">Pagado</th>
-                                                    <th class="text-end">Saldo</th>
-                                                    <th>Valor en HubSpot / Teamleader</th>
-                                                    <th>Vista del solicitante</th>
-                                                    <th class="text-end">Acción</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach($tlPaymentRows as $phase)
-                                                    @php
-                                                        $status = $phase['display_status'] ?? $phase['status'] ?? 'empty';
-                                                        $collectibleBalance = (float) ($phase['collectible_balance_amount'] ?? $phase['balance_amount'] ?? 0);
-                                                        $rawPieces = array_filter([
-                                                            trim((string) ($phase['preestab_raw'] ?? '')),
-                                                            trim((string) ($phase['paid_raw'] ?? '')),
-                                                        ]);
-                                                    @endphp
-                                                    <tr>
-                                                        <td>{{ \Illuminate\Support\Str::limit($phase['project_title'] ?? '-', 42) }}</td>
-                                                        <td>{{ $phase['payment_label'] ?? 'Fase ' . ($phase['phase'] ?? '-') }}</td>
-                                                        <td>
-                                                            <span class="badge {{ $tlStatusClasses[$status] ?? 'bg-secondary' }}">
-                                                                {{ $tlStatusLabels[$status] ?? $status }}
-                                                            </span>
-                                                        </td>
-                                                        <td><span class="badge {{ ($phase['source'] ?? '') === 'HubSpot' ? 'bg-primary' : 'bg-secondary' }}">{{ $phase['source'] ?? 'Teamleader' }}</span></td>
-                                                        <td class="text-end">{{ $tlMoney($phase['effective_preestab_amount'] ?? 0) }}</td>
-                                                        <td class="text-end">
-                                                            {{ $tlMoney($phase['effective_paid_amount'] ?? 0) }}
-                                                            @if(($phase['payment_total_complete'] ?? $phase['payment_conversion_complete'] ?? true) === false)
-                                                                <div class="small text-muted">Importe parcial; falta convertir abonos.</div>
-                                                            @endif
-                                                            @if((float) ($phase['portal_paid_amount'] ?? 0) > 0)
-                                                                <div class="small text-muted">Incluye {{ $tlMoney($phase['portal_paid_amount']) }} pagados en la App.</div>
-                                                            @endif
-                                                            @if((float) ($phase['converted_foreign_paid_amount'] ?? 0) > 0)
-                                                                <div class="small text-muted">
-                                                                    Incluye {{ $tlMoney($phase['converted_foreign_paid_amount']) }} en cuotas convertidas
-                                                                </div>
-                                                            @endif
-                                                        </td>
-                                                        <td class="text-end fw-bold {{ $collectibleBalance > 0 ? 'text-danger' : 'text-success' }}">
-                                                            @if(($phase['payment_total_complete'] ?? $phase['payment_conversion_complete'] ?? true) === false)
-                                                                <span class="text-warning">Pendiente de cálculo</span>
-                                                            @else
-                                                                {{ $tlMoney($collectibleBalance) }}
-                                                            @endif
-                                                            @if((float) ($phase['non_collectible_balance_amount'] ?? 0) > 0)
-                                                                <div class="small text-muted fw-normal">
-                                                                    Diferencial no cobrable: {{ $tlMoney($phase['non_collectible_balance_amount']) }}
-                                                                </div>
-                                                            @endif
-                                                        </td>
-                                                        <td class="small text-muted">{{ \Illuminate\Support\Str::limit(implode(' | ', $rawPieces), 70) ?: '-' }}</td>
-                                                        <td>
-                                                            @if(($phase['source'] ?? '') === 'HubSpot')
-                                                                <span class="badge bg-primary">Según HubSpot</span>
-                                                            @elseif($phase['visibility_purchase_id'] ?? null)
-                                                                <span class="badge {{ !empty($phase['hidden_from_client']) ? 'bg-secondary' : 'bg-success' }}">
-                                                                    {{ !empty($phase['hidden_from_client']) ? 'Oculta' : 'Visible' }}
-                                                                </span>
-                                                            @else
-                                                                <span class="text-muted small">Sin saldo cobrable</span>
-                                                            @endif
-                                                        </td>
-                                                        <td class="text-end">
-                                                            @if(($phase['source'] ?? '') === 'HubSpot')
-                                                                <span class="text-muted small">Dato sincronizado</span>
-                                                            @elseif($phase['visibility_purchase_id'] ?? null)
-                                                                <form method="POST" action="{{ route('crud.users.update-phase-payment-visibility', ['user' => $user->id]) }}" class="d-inline" @if(empty($phase['hidden_from_client'])) onsubmit="return confirm('Ocultar esta fase al solicitante? El saldo seguirá visible internamente.');" @endif>
-                                                                    @csrf
-                                                                    @method('PATCH')
-                                                                    <input type="hidden" name="project_id" value="{{ $phase['project_id'] ?? '' }}">
-                                                                    <input type="hidden" name="phase" value="{{ $phase['phase'] ?? '' }}">
-                                                                    <input type="hidden" name="hidden" value="{{ !empty($phase['hidden_from_client']) ? '0' : '1' }}">
-                                                                    <button type="submit" class="btn btn-sm {{ !empty($phase['hidden_from_client']) ? 'btn-outline-success' : 'btn-outline-secondary' }}">
-                                                                        {{ !empty($phase['hidden_from_client']) ? 'Mostrar al solicitante' : 'Ocultar al solicitante' }}
-                                                                    </button>
-                                                                </form>
-                                                            @else
-                                                                <span class="text-muted small">—</span>
-                                                            @endif
-                                                        </td>
-                                                    </tr>
-                                                @endforeach
-                                            </tbody>
-                                        </table>
-                                    </div>
-
-                                @else
-                                    <div class="alert alert-light border mt-3 mb-0">
-                                        No hay montos de pago detectados en tratos HubSpot ni en proyectos Teamleader sin asociación.
-                                    </div>
-                                @endif
-                            </div>
-                        </div>
-                    @endif
-
-                    @if($rolId !== 5)
-                        @php
-                            $tlContactMain = $teamleaderStatusMigration['contact'] ?? null;
-                            $tlSummaryMain = $teamleaderStatusMigration['summary'] ?? [];
-                            $tlProjectsMain = collect($teamleaderStatusMigration['projects'] ?? []);
-                            $tlDealsMain = collect($teamleaderStatusMigration['deals'] ?? []);
-                            $tlInvoicesMain = collect($teamleaderStatusMigration['invoices'] ?? []);
-                            $tlDocumentsMain = collect($teamleaderStatusMigration['documents'] ?? []);
-                            $tlMatchLabelsMain = $teamleaderStatusMigration['match_labels'] ?? [];
-                            $canViewTeamleader = auth()->user()->can('tl.view');
-
-                            $tlAssociatedRows = collect()
-                                ->concat($tlProjectsMain->map(function ($project) use ($canViewTeamleader) {
-                                    return [
-                                        'type' => 'Proyecto',
-                                        'icon' => 'fa-project-diagram',
-                                        'name' => $project->title ?: $project->id,
-                                        'status' => $project->status ?: '-',
-                                        'amount' => $project->budget_amount ? format_money((float) $project->budget_amount, 2, ',', '.') . ' ' . ($project->budget_currency ?: 'EUR') : '-',
-                                        'meta' => $project->custom_field_value ?: '-',
-                                        'updated' => $project->tl_updated_at ?: $project->updated_at,
-                                        'url' => $canViewTeamleader ? route('teamleader.projects.show', $project->id) : null,
-                                        'target' => '_blank',
-                                    ];
-                                }))
-                                ->concat($tlDealsMain->map(function ($deal) use ($canViewTeamleader) {
-                                    return [
-                                        'type' => 'Negocio',
-                                        'icon' => 'fa-handshake',
-                                        'name' => $deal->title ?: $deal->id,
-                                        'status' => $deal->status ?: '-',
-                                        'amount' => $deal->amount ? format_money((float) $deal->amount, 2, ',', '.') . ' ' . ($deal->currency ?: 'EUR') : '-',
-                                        'meta' => optional($deal->estimated_closing_date)->format('d/m/Y') ?: '-',
-                                        'updated' => $deal->tl_updated_at ?: $deal->updated_at,
-                                        'url' => $canViewTeamleader ? route('teamleader.deals.show', $deal->id) : null,
-                                        'target' => '_blank',
-                                    ];
-                                }))
-                                ->concat($tlInvoicesMain->map(function ($invoice) use ($canViewTeamleader) {
-                                    return [
-                                        'type' => 'Factura',
-                                        'icon' => 'fa-file-invoice-dollar',
-                                        'name' => $invoice->invoice_number ?: $invoice->id,
-                                        'status' => $invoice->status ?: '-',
-                                        'amount' => $invoice->total_price_incl_tax ? format_money((float) $invoice->total_price_incl_tax, 2, ',', '.') . ' ' . ($invoice->currency ?: 'EUR') : '-',
-                                        'meta' => optional($invoice->invoice_date)->format('d/m/Y') ?: '-',
-                                        'updated' => $invoice->tl_updated_at ?: $invoice->updated_at,
-                                        'url' => $canViewTeamleader ? route('teamleader.invoices.show', $invoice->id) : null,
-                                        'target' => '_blank',
-                                    ];
-                                }))
-                                ->concat($tlDocumentsMain->map(function ($document) use ($canViewTeamleader) {
-                                    return [
-                                        'type' => 'Documento',
-                                        'icon' => 'fa-file-alt',
-                                        'name' => $document->name ?: $document->id,
-                                        'status' => $document->downloaded ? 'Descargado' : 'Pendiente',
-                                        'amount' => $document->readable_size,
-                                        'meta' => $document->entity_type ?: '-',
-                                        'updated' => $document->tl_updated_at ?: $document->updated_at,
-                                        'url' => $canViewTeamleader
-                                            ? ($document->downloaded && $document->s3_path
-                                                ? route('teamleader.documents.download', $document->id)
-                                                : route('teamleader.documents.index', ['search' => $document->id]))
-                                            : null,
-                                        'target' => '_blank',
-                                    ];
-                                }))
-                                ->sortByDesc(function ($row) {
-                                    return $row['updated'] ? \Illuminate\Support\Carbon::parse($row['updated'])->timestamp : 0;
-                                })
-                                ->values();
-                        @endphp
-
-                        <div class="mb-4" style="border:1px solid #e5e7eb; border-radius:.65rem; overflow:hidden; background:#fff;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.75rem; padding:1rem 1.25rem; background:#f8fafc; border-bottom:1px solid #e5e7eb;">
-                                <div>
-                                    <div style="font-size:.78rem; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:.04em;">
-                                        Registros asociados
-                                    </div>
-                                    <h3 style="font-size:1.1rem; font-weight:800; color:#111827; margin:0;">
-                                        Teamleader
-                                    </h3>
-                                </div>
-                                <div class="d-flex flex-wrap gap-2">
-                                    <span class="badge bg-secondary">{{ $tlContactMain ? 1 : 0 }} contacto</span>
-                                    <span class="badge bg-secondary">{{ $tlSummaryMain['projects'] ?? 0 }} proyecto(s)</span>
-                                    <span class="badge bg-secondary">{{ $tlSummaryMain['deals'] ?? 0 }} deal(s)</span>
-                                    <span class="badge bg-secondary">{{ $tlSummaryMain['invoices'] ?? 0 }} factura(s)</span>
-                                    <span class="badge bg-secondary">{{ $tlSummaryMain['documents'] ?? 0 }} documento(s)</span>
-                                </div>
-                            </div>
-
-                            <div style="padding:1rem 1.25rem;">
-                                @if(! $tlContactMain)
-                                    <div class="alert alert-light border mb-0">
-                                        No se encontro un contacto Teamleader asociado por ID, pasaporte o correo.
-                                    </div>
-                                @else
-                                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
-                                        <div>
-                                            <div class="small text-muted">Contacto Teamleader</div>
-                                            @if($canViewTeamleader)
-                                                <a href="{{ route('teamleader.contacts.show', $tlContactMain->id) }}" target="_blank" class="text-decoration-none" style="font-size:1rem; font-weight:800; color:#111827;">
-                                                    {{ $tlContactMain->full_name ?: $tlContactMain->email ?: $tlContactMain->id }}
-                                                </a>
-                                            @else
-                                                <div style="font-size:1rem; font-weight:800; color:#111827;">
-                                                    {{ $tlContactMain->full_name ?: $tlContactMain->email ?: $tlContactMain->id }}
-                                                </div>
-                                            @endif
-                                            <div class="small text-muted">
-                                                {{ $tlContactMain->email ?: 'Sin email TL' }} | ID {{ $tlContactMain->id }}
-                                            </div>
-                                        </div>
-                                        <div class="d-flex flex-wrap gap-2 align-items-center">
-                                            @foreach($tlMatchLabelsMain as $label)
-                                                <span class="badge bg-success">{{ $label }}</span>
-                                            @endforeach
-                                            @if($canViewTeamleader)
-                                                <a href="{{ route('teamleader.contacts.show', $tlContactMain->id) }}" target="_blank" class="btn btn-sm btn-outline-primary">
-                                                    <i class="fas fa-external-link-alt me-1"></i> Ver contacto TL
-                                                </a>
-                                            @endif
-                                        </div>
-                                    </div>
-
-                                    @if($tlAssociatedRows->isNotEmpty())
-                                        <div class="table-responsive">
-                                            <table class="table table-sm table-hover align-middle mb-0">
-                                                <thead class="table-light">
-                                                    <tr>
-                                                        <th>Tipo</th>
-                                                        <th>Registro</th>
-                                                        <th>Estado</th>
-                                                        <th>Monto / Tamano</th>
-                                                        <th>Dato clave</th>
-                                                        <th>Actualizado</th>
-                                                        <th></th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    @foreach($tlAssociatedRows->take(12) as $row)
-                                                        <tr class="{{ $row['url'] ? 'tl-associated-row is-clickable' : 'tl-associated-row' }}" @if($row['url']) data-href="{{ $row['url'] }}" data-target="{{ $row['target'] ?? '_blank' }}" tabindex="0" role="link" @endif>
-                                                            <td>
-                                                                <span class="badge bg-light text-dark">
-                                                                    <i class="fas {{ $row['icon'] }} me-1"></i>{{ $row['type'] }}
-                                                                </span>
-                                                            </td>
-                                                            <td>
-                                                                @if($row['url'])
-                                                                    <a href="{{ $row['url'] }}" target="{{ $row['target'] ?? '_blank' }}" class="fw-semibold text-decoration-none">
-                                                                        {{ \Illuminate\Support\Str::limit($row['name'], 48) }}
-                                                                    </a>
-                                                                @else
-                                                                    {{ \Illuminate\Support\Str::limit($row['name'], 48) }}
-                                                                @endif
-                                                            </td>
-                                                            <td>{{ $row['status'] }}</td>
-                                                            <td>{{ $row['amount'] }}</td>
-                                                            <td class="small text-muted">{{ \Illuminate\Support\Str::limit($row['meta'], 42) }}</td>
-                                                            <td class="small text-muted">
-                                                                {{ $row['updated'] ? \Illuminate\Support\Carbon::parse($row['updated'])->format('d/m/Y H:i') : '-' }}
-                                                            </td>
-                                                            <td class="text-end">
-                                                                @if($row['url'])
-                                                                    <a href="{{ $row['url'] }}" target="{{ $row['target'] ?? '_blank' }}" class="btn btn-xs btn-outline-secondary">
-                                                                        <i class="fas fa-eye"></i>
-                                                                    </a>
-                                                                @endif
-                                                            </td>
-                                                        </tr>
-                                                    @endforeach
-                                                </tbody>
-                                            </table>
-                                        </div>
-
-                                        @if($tlAssociatedRows->count() > 12)
-                                            <div class="small text-muted mt-2">
-                                                Se muestran 12 de {{ $tlAssociatedRows->count() }} registros asociados.
-                                            </div>
-                                        @endif
-                                    @else
-                                        <div class="alert alert-light border mb-0">
-                                            El contacto Teamleader fue asociado, pero no hay proyectos, deals, facturas o documentos vinculados.
-                                        </div>
-                                    @endif
-                                @endif
-                            </div>
-                        </div>
-                    @endif
+                    @include('crud.users.partials.client-overview')
 
                     @if(sizeof($cosuser)>0)
                         @foreach ($cosuser as $index => $proceso)
@@ -1416,6 +843,519 @@
                     @else
                         @include('crud.users.partials.no-status-available')
                     @endif
+
+                    @if($rolId === 5)
+                        @php
+                            $nextPhasePurchase = collect($activePhasePurchases ?? [])->first();
+                        @endphp
+                        @if($nextPhasePurchase)
+                            <section class="alert alert-warning border-warning d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4" aria-label="Pago pendiente">
+                                <div>
+                                    <strong class="d-block">Tienes un pago pendiente.</strong>
+                                    <span>Puedes registrar un abono o pagar el saldo completo de la fase disponible.</span>
+                                </div>
+                                <form action="{{ route('gotopayfases') }}" method="POST" target="_blank" class="m-0">
+                                    @csrf
+                                    <input type="hidden" name="id" value="{{ $nextPhasePurchase->id }}">
+                                    <button type="submit" class="btn btn-warning text-dark text-nowrap">
+                                        <i class="fas fa-credit-card me-1"></i> Ver opciones de pago
+                                    </button>
+                                </form>
+                            </section>
+                        @endif
+
+                        <section class="mb-4" aria-labelledby="client-payment-summary-title">
+                            <h2 id="client-payment-summary-title" class="h5 fw-bold mb-3">Resumen de pagos</h2>
+                            <div class="row g-3">
+                                @foreach($paymentSummaryByCurrency as $amount)
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-3 h-100 bg-light">
+                                            <div class="small text-muted">Total pagado</div>
+                                            <div class="h4 fw-bold mb-0 text-success">{{ format_money((float) $amount['paid'], 2, ',', '.') }} {{ $amount['currency'] }}</div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-3 h-100 bg-light">
+                                            <div class="small text-muted">Pagos pendientes</div>
+                                            @if($amount['debt'] > 0)
+                                                <div class="h4 fw-bold mb-0 text-danger">{{ format_money((float) $amount['debt'], 2, ',', '.') }} {{ $amount['currency'] }}</div>
+                                            @else
+                                                <div class="fw-bold text-success">No hay pagos pendientes.</div>
+                                                <div class="small text-muted">{{ format_money(0, 2, ',', '.') }} {{ $amount['currency'] }}</div>
+                                            @endif
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </section>
+
+                        @if(collect($teamleaderStatusMigration['projects'] ?? [])->isNotEmpty() || collect($teamleaderStatusMigration['deals'] ?? [])->isNotEmpty())
+                            <section class="mb-4" aria-labelledby="teamleader-only-status-title">
+                                <h2 id="teamleader-only-status-title" class="h5 fw-bold mb-3">Estatus en Teamleader</h2>
+                                <p class="small text-muted">Estos proyectos no están asociados a un trato de HubSpot, por eso su información y pagos se muestran desde Teamleader.</p>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Proyecto</th>
+                                                <th>Estado</th>
+                                                <th>Servicio</th>
+                                                <th class="text-end">Presupuesto</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach($teamleaderStatusMigration['projects'] as $project)
+                                                <tr>
+                                                    <td>{{ $project->title ?: $project->id }}</td>
+                                                    <td>{{ $project->status ?: '-' }}</td>
+                                                    <td>{{ $project->custom_field_value ?: '-' }}</td>
+                                                    <td class="text-end">
+                                                        {{ $project->budget_amount !== null ? format_money((float) $project->budget_amount, 2, ',', '.') . ' ' . ($project->budget_currency ?: 'EUR') : '-' }}
+                                                    </td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                                @if(collect($teamleaderStatusMigration['deals'] ?? [])->isNotEmpty())
+                                    <h3 class="h6 fw-bold mt-3">Negocios de Teamleader</h3>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-hover align-middle mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Negocio</th>
+                                                    <th>Estado</th>
+                                                    <th class="text-end">Monto</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach($teamleaderStatusMigration['deals'] as $deal)
+                                                    <tr>
+                                                        <td>{{ $deal->title ?: $deal->id }}</td>
+                                                        <td>{{ $deal->status ?: '-' }}</td>
+                                                        <td class="text-end">
+                                                            {{ $deal->amount !== null ? format_money((float) $deal->amount, 2, ',', '.') . ' ' . ($deal->currency ?: 'EUR') : '-' }}
+                                                        </td>
+                                                    </tr>
+                                                @endforeach
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                @endif
+                            </section>
+                        @endif
+                    @endif
+
+                    @if($rolId !== 5)
+                        @php
+                            $tlPaymentTotals = $teamleaderProjectPayments['totals'] ?? [];
+                            $tlPaymentRows = collect($statusPaymentRows ?? [])
+                                ->filter(fn ($phase) => ($phase['status'] ?? 'empty') !== 'empty'
+                                    || (float) ($phase['effective_preestab_amount'] ?? 0) > 0
+                                    || (float) ($phase['effective_paid_amount'] ?? 0) > 0
+                                    || trim((string) ($phase['preestab_raw'] ?? '')) !== ''
+                                    || trim((string) ($phase['paid_raw'] ?? '')) !== '')
+                                ->values();
+                            $tlPhasePurchases = $comprasSinDealNoPagadas
+                                ->filter(fn ($purchase) => $purchase->source === \App\Services\TeamleaderPhasePaymentService::PURCHASE_SOURCE)
+                                ->keyBy(fn ($purchase) => (string) data_get($purchase->metadata, 'teamleader_project_id')
+                                    . ':' . (int) data_get($purchase->metadata, 'phase', $purchase->phasenum));
+                            $tlPaymentRows = $tlPaymentRows->map(function ($phase) use ($tlPhasePurchases) {
+                                $key = (string) (($phase['teamleader_project_id'] ?? null) ?: ($phase['project_id'] ?? '')) . ':' . (int) ($phase['phase'] ?? 0);
+                                $purchase = $tlPhasePurchases->get($key);
+                                $phase['visibility_purchase_id'] = $purchase?->id;
+                                $phase['hidden_from_client'] = $purchase
+                                    ? filter_var(data_get($purchase->metadata, 'hidden_from_client', false), FILTER_VALIDATE_BOOLEAN)
+                                    : false;
+
+                                return $phase;
+                            });
+                            $tlPaymentHasData = $tlPaymentRows->isNotEmpty();
+                            $tlMoney = fn ($amount) => format_money((float) $amount, 2, ',', '.') . ' EUR';
+                            $tlStatusLabels = [
+                                'paid' => 'Pagado',
+                                'partial' => 'Parcial',
+                                'small_balance_ignored' => 'No cobrable',
+                                'pending' => 'Pendiente',
+                                'review' => 'Revisar',
+                                'conversion_pending' => 'Conversión pendiente',
+                                'exonerated' => 'Exonerado',
+                                'included' => 'Incluido',
+                                'empty' => 'Sin datos',
+                            ];
+                            $tlStatusClasses = [
+                                'paid' => 'bg-success',
+                                'partial' => 'bg-warning text-dark',
+                                'small_balance_ignored' => 'bg-secondary',
+                                'pending' => 'bg-danger',
+                                'review' => 'bg-danger',
+                                'conversion_pending' => 'bg-warning text-dark',
+                                'exonerated' => 'bg-info text-dark',
+                                'included' => 'bg-secondary',
+                                'empty' => 'bg-light text-dark',
+                            ];
+                        @endphp
+
+                        <div class="mb-4" style="border:1px solid #dbeafe; border-radius:.65rem; overflow:hidden; background:#fff;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.75rem; padding:1rem 1.25rem; background:#eff6ff; border-bottom:1px solid #dbeafe;">
+                                <div>
+                                    <div style="font-size:.78rem; font-weight:700; color:#1d4ed8; text-transform:uppercase; letter-spacing:.04em;">
+                                        Finanzas por proceso
+                                    </div>
+                                    <h3 style="font-size:1.1rem; font-weight:800; color:#111827; margin:0;">
+                                        Resumen de pagos por proceso
+                                    </h3>
+                                </div>
+                                @if(($teamleaderMigration['contact'] ?? null))
+                                    <span class="badge bg-primary" style="font-size:.78rem;">
+                                        {{ $tlPaymentTotals['projects'] ?? 0 }} negocio(s)
+                                    </span>
+                                @else
+                                    <span class="badge bg-secondary" style="font-size:.78rem;">{{ $tlPaymentTotals['projects'] ?? 0 }} negocio(s)</span>
+                                @endif
+                            </div>
+
+                            <div style="padding:1rem 1.25rem;">
+                                <div class="row g-3">
+                                    <div class="col-md-4">
+                                        <div style="background:#f8fafc; border:1px solid #e5e7eb; border-radius:.55rem; padding:.85rem;">
+                                            <div class="small text-muted">Preestablecido</div>
+                                            <div style="font-size:1.15rem; font-weight:800; color:#111827;">
+                                                {{ $tlMoney($tlPaymentTotals['preestab_amount'] ?? 0) }}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:.55rem; padding:.85rem;">
+                                            <div class="small text-muted">Pagado / abonado{{ !empty($tlPaymentTotals['conversion_pending_count']) ? ' (parcial)' : '' }}</div>
+                                            <div style="font-size:1.15rem; font-weight:800; color:#166534;">
+                                                {{ $tlMoney($tlPaymentTotals['paid_amount'] ?? 0) }}
+                                            </div>
+                                            @if(!empty($tlPaymentTotals['conversion_pending_count']))
+                                                <div class="small text-muted">Faltan abonos por convertir. El total aún no está completo.</div>
+                                            @endif
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:.55rem; padding:.85rem;">
+                                            <div class="small text-muted">Saldo pendiente</div>
+                                            <div style="font-size:1.15rem; font-weight:800; color:#9a3412;">
+                                                @if(!empty($tlPaymentTotals['conversion_pending_count']))
+                                                    Pendiente de cálculo
+                                                @else
+                                                    {{ $tlMoney($tlPaymentTotals['balance_amount'] ?? 0) }}
+                                                @endif
+                                            </div>
+                                            @if((float) ($tlPaymentTotals['non_collectible_balance_amount'] ?? 0) > 0)
+                                                <div class="small text-muted">
+                                                    Diferenciales no cobrables: {{ $tlMoney($tlPaymentTotals['non_collectible_balance_amount']) }}
+                                                </div>
+                                            @endif
+                                        </div>
+                                    </div>
+
+                                </div>
+
+                                @if($tlPaymentHasData)
+                                    <div class="table-responsive mt-3">
+                                        <table class="table table-sm table-hover align-middle mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Proyecto</th>
+                                                    <th>Fase</th>
+                                                    <th>Estado</th>
+                                                    <th>Fuente</th>
+                                                    <th class="text-end">Preestab</th>
+                                                    <th class="text-end">Pagado</th>
+                                                    <th class="text-end">Saldo</th>
+                                                    <th>Valor en HubSpot / Teamleader</th>
+                                                    <th>Vista del solicitante</th>
+                                                    <th class="text-end">Acción</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach($tlPaymentRows as $phase)
+                                                    @php
+                                                        $status = $phase['display_status'] ?? $phase['status'] ?? 'empty';
+                                                        $collectibleBalance = (float) ($phase['collectible_balance_amount'] ?? $phase['balance_amount'] ?? 0);
+                                                        $rawPieces = array_filter([
+                                                            trim((string) ($phase['preestab_raw'] ?? '')),
+                                                            trim((string) ($phase['paid_raw'] ?? '')),
+                                                        ]);
+                                                    @endphp
+                                                    <tr>
+                                                        <td>{{ \Illuminate\Support\Str::limit($phase['project_title'] ?? '-', 42) }}</td>
+                                                        <td>{{ $phase['payment_label'] ?? 'Fase ' . ($phase['phase'] ?? '-') }}</td>
+                                                        <td>
+                                                            <span class="badge {{ $tlStatusClasses[$status] ?? 'bg-secondary' }}">
+                                                                {{ $tlStatusLabels[$status] ?? $status }}
+                                                            </span>
+                                                        </td>
+                                                        <td><span class="badge {{ ($phase['source'] ?? '') === 'HubSpot' ? 'bg-primary' : 'bg-secondary' }}">{{ $phase['source'] ?? 'Teamleader' }}</span></td>
+                                                        <td class="text-end">{{ $tlMoney($phase['effective_preestab_amount'] ?? 0) }}</td>
+                                                        <td class="text-end">
+                                                            {{ $tlMoney($phase['effective_paid_amount'] ?? 0) }}
+                                                            @if(($phase['payment_total_complete'] ?? $phase['payment_conversion_complete'] ?? true) === false)
+                                                                <div class="small text-muted">Importe parcial; falta convertir abonos.</div>
+                                                            @endif
+                                                            @if((float) ($phase['portal_paid_amount'] ?? 0) > 0)
+                                                                <div class="small text-muted">Incluye {{ $tlMoney($phase['portal_paid_amount']) }} pagados en la App.</div>
+                                                            @endif
+                                                            @if((float) ($phase['converted_foreign_paid_amount'] ?? 0) > 0)
+                                                                <div class="small text-muted">
+                                                                    Incluye {{ $tlMoney($phase['converted_foreign_paid_amount']) }} en cuotas convertidas
+                                                                </div>
+                                                            @endif
+                                                        </td>
+                                                        <td class="text-end fw-bold {{ $collectibleBalance > 0 ? 'text-danger' : 'text-success' }}">
+                                                            @if(($phase['payment_total_complete'] ?? $phase['payment_conversion_complete'] ?? true) === false)
+                                                                <span class="text-warning">Pendiente de cálculo</span>
+                                                            @else
+                                                                {{ $tlMoney($collectibleBalance) }}
+                                                            @endif
+                                                            @if((float) ($phase['non_collectible_balance_amount'] ?? 0) > 0)
+                                                                <div class="small text-muted fw-normal">
+                                                                    Diferencial no cobrable: {{ $tlMoney($phase['non_collectible_balance_amount']) }}
+                                                                </div>
+                                                            @endif
+                                                        </td>
+                                                        <td class="small text-muted">{{ \Illuminate\Support\Str::limit(implode(' | ', $rawPieces), 70) ?: '-' }}</td>
+                                                        <td>
+                                                            @if(($phase['source'] ?? '') === 'HubSpot')
+                                                                <span class="badge bg-primary">Según HubSpot</span>
+                                                            @elseif($phase['visibility_purchase_id'] ?? null)
+                                                                <span class="badge {{ !empty($phase['hidden_from_client']) ? 'bg-secondary' : 'bg-success' }}">
+                                                                    {{ !empty($phase['hidden_from_client']) ? 'Oculta' : 'Visible' }}
+                                                                </span>
+                                                            @else
+                                                                <span class="text-muted small">Sin saldo cobrable</span>
+                                                            @endif
+                                                        </td>
+                                                        <td class="text-end">
+                                                            @if(($phase['source'] ?? '') === 'HubSpot')
+                                                                <span class="text-muted small">Dato sincronizado</span>
+                                                            @elseif($phase['visibility_purchase_id'] ?? null)
+                                                                <form method="POST" action="{{ route('crud.users.update-phase-payment-visibility', ['user' => $user->id]) }}" class="d-inline" @if(empty($phase['hidden_from_client'])) onsubmit="return confirm('Ocultar esta fase al solicitante? El saldo seguirá visible internamente.');" @endif>
+                                                                    @csrf
+                                                                    @method('PATCH')
+                                                                    <input type="hidden" name="project_id" value="{{ $phase['project_id'] ?? '' }}">
+                                                                    <input type="hidden" name="phase" value="{{ $phase['phase'] ?? '' }}">
+                                                                    <input type="hidden" name="hidden" value="{{ !empty($phase['hidden_from_client']) ? '0' : '1' }}">
+                                                                    <button type="submit" class="btn btn-sm {{ !empty($phase['hidden_from_client']) ? 'btn-outline-success' : 'btn-outline-secondary' }}">
+                                                                        {{ !empty($phase['hidden_from_client']) ? 'Mostrar al solicitante' : 'Ocultar al solicitante' }}
+                                                                    </button>
+                                                                </form>
+                                                            @else
+                                                                <span class="text-muted small">—</span>
+                                                            @endif
+                                                        </td>
+                                                    </tr>
+                                                @endforeach
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                @else
+                                    <div class="alert alert-light border mt-3 mb-0">
+                                        No hay montos de pago detectados en tratos HubSpot ni en proyectos Teamleader sin asociación.
+                                    </div>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
+                    @if($rolId !== 5)
+                        @php
+                            $tlContactMain = $teamleaderStatusMigration['contact'] ?? null;
+                            $tlSummaryMain = $teamleaderStatusMigration['summary'] ?? [];
+                            $tlProjectsMain = collect($teamleaderStatusMigration['projects'] ?? []);
+                            $tlDealsMain = collect($teamleaderStatusMigration['deals'] ?? []);
+                            $tlInvoicesMain = collect($teamleaderStatusMigration['invoices'] ?? []);
+                            $tlDocumentsMain = collect($teamleaderStatusMigration['documents'] ?? []);
+                            $tlMatchLabelsMain = $teamleaderStatusMigration['match_labels'] ?? [];
+                            $canViewTeamleader = auth()->user()->can('tl.view');
+
+                            $tlAssociatedRows = collect()
+                                ->concat($tlProjectsMain->map(function ($project) use ($canViewTeamleader) {
+                                    return [
+                                        'type' => 'Proyecto',
+                                        'icon' => 'fa-project-diagram',
+                                        'name' => $project->title ?: $project->id,
+                                        'status' => $project->status ?: '-',
+                                        'amount' => $project->budget_amount ? format_money((float) $project->budget_amount, 2, ',', '.') . ' ' . ($project->budget_currency ?: 'EUR') : '-',
+                                        'meta' => $project->custom_field_value ?: '-',
+                                        'updated' => $project->tl_updated_at ?: $project->updated_at,
+                                        'url' => $canViewTeamleader ? route('teamleader.projects.show', $project->id) : null,
+                                        'target' => '_blank',
+                                    ];
+                                }))
+                                ->concat($tlDealsMain->map(function ($deal) use ($canViewTeamleader) {
+                                    return [
+                                        'type' => 'Negocio',
+                                        'icon' => 'fa-handshake',
+                                        'name' => $deal->title ?: $deal->id,
+                                        'status' => $deal->status ?: '-',
+                                        'amount' => $deal->amount ? format_money((float) $deal->amount, 2, ',', '.') . ' ' . ($deal->currency ?: 'EUR') : '-',
+                                        'meta' => optional($deal->estimated_closing_date)->format('d/m/Y') ?: '-',
+                                        'updated' => $deal->tl_updated_at ?: $deal->updated_at,
+                                        'url' => $canViewTeamleader ? route('teamleader.deals.show', $deal->id) : null,
+                                        'target' => '_blank',
+                                    ];
+                                }))
+                                ->concat($tlInvoicesMain->map(function ($invoice) use ($canViewTeamleader) {
+                                    return [
+                                        'type' => 'Factura',
+                                        'icon' => 'fa-file-invoice-dollar',
+                                        'name' => $invoice->invoice_number ?: $invoice->id,
+                                        'status' => $invoice->status ?: '-',
+                                        'amount' => $invoice->total_price_incl_tax ? format_money((float) $invoice->total_price_incl_tax, 2, ',', '.') . ' ' . ($invoice->currency ?: 'EUR') : '-',
+                                        'meta' => optional($invoice->invoice_date)->format('d/m/Y') ?: '-',
+                                        'updated' => $invoice->tl_updated_at ?: $invoice->updated_at,
+                                        'url' => $canViewTeamleader ? route('teamleader.invoices.show', $invoice->id) : null,
+                                        'target' => '_blank',
+                                    ];
+                                }))
+                                ->concat($tlDocumentsMain->map(function ($document) use ($canViewTeamleader) {
+                                    return [
+                                        'type' => 'Documento',
+                                        'icon' => 'fa-file-alt',
+                                        'name' => $document->name ?: $document->id,
+                                        'status' => $document->downloaded ? 'Descargado' : 'Pendiente',
+                                        'amount' => $document->readable_size,
+                                        'meta' => $document->entity_type ?: '-',
+                                        'updated' => $document->tl_updated_at ?: $document->updated_at,
+                                        'url' => $canViewTeamleader
+                                            ? ($document->downloaded && $document->s3_path
+                                                ? route('teamleader.documents.download', $document->id)
+                                                : route('teamleader.documents.index', ['search' => $document->id]))
+                                            : null,
+                                        'target' => '_blank',
+                                    ];
+                                }))
+                                ->sortByDesc(function ($row) {
+                                    return $row['updated'] ? \Illuminate\Support\Carbon::parse($row['updated'])->timestamp : 0;
+                                })
+                                ->values();
+                        @endphp
+
+                        <div class="mb-4" style="border:1px solid #e5e7eb; border-radius:.65rem; overflow:hidden; background:#fff;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.75rem; padding:1rem 1.25rem; background:#f8fafc; border-bottom:1px solid #e5e7eb;">
+                                <div>
+                                    <div style="font-size:.78rem; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:.04em;">
+                                        Registros asociados
+                                    </div>
+                                    <h3 style="font-size:1.1rem; font-weight:800; color:#111827; margin:0;">
+                                        Teamleader
+                                    </h3>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <span class="badge bg-secondary">{{ $tlContactMain ? 1 : 0 }} contacto</span>
+                                    <span class="badge bg-secondary">{{ $tlSummaryMain['projects'] ?? 0 }} proyecto(s)</span>
+                                    <span class="badge bg-secondary">{{ $tlSummaryMain['deals'] ?? 0 }} deal(s)</span>
+                                    <span class="badge bg-secondary">{{ $tlSummaryMain['invoices'] ?? 0 }} factura(s)</span>
+                                    <span class="badge bg-secondary">{{ $tlSummaryMain['documents'] ?? 0 }} documento(s)</span>
+                                </div>
+                            </div>
+
+                            <div style="padding:1rem 1.25rem;">
+                                @if(! $tlContactMain)
+                                    <div class="alert alert-light border mb-0">
+                                        No se encontro un contacto Teamleader asociado por ID, pasaporte o correo.
+                                    </div>
+                                @else
+                                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
+                                        <div>
+                                            <div class="small text-muted">Contacto Teamleader</div>
+                                            @if($canViewTeamleader)
+                                                <a href="{{ route('teamleader.contacts.show', $tlContactMain->id) }}" target="_blank" class="text-decoration-none" style="font-size:1rem; font-weight:800; color:#111827;">
+                                                    {{ $tlContactMain->full_name ?: $tlContactMain->email ?: $tlContactMain->id }}
+                                                </a>
+                                            @else
+                                                <div style="font-size:1rem; font-weight:800; color:#111827;">
+                                                    {{ $tlContactMain->full_name ?: $tlContactMain->email ?: $tlContactMain->id }}
+                                                </div>
+                                            @endif
+                                            <div class="small text-muted">
+                                                {{ $tlContactMain->email ?: 'Sin email TL' }} | ID {{ $tlContactMain->id }}
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                                            @foreach($tlMatchLabelsMain as $label)
+                                                <span class="badge bg-success">{{ $label }}</span>
+                                            @endforeach
+                                            @if($canViewTeamleader)
+                                                <a href="{{ route('teamleader.contacts.show', $tlContactMain->id) }}" target="_blank" class="btn btn-sm btn-outline-primary">
+                                                    <i class="fas fa-external-link-alt me-1"></i> Ver contacto TL
+                                                </a>
+                                            @endif
+                                        </div>
+                                    </div>
+
+                                    @if($tlAssociatedRows->isNotEmpty())
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-hover align-middle mb-0">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th>Tipo</th>
+                                                        <th>Registro</th>
+                                                        <th>Estado</th>
+                                                        <th>Monto / Tamano</th>
+                                                        <th>Dato clave</th>
+                                                        <th>Actualizado</th>
+                                                        <th></th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach($tlAssociatedRows->take(12) as $row)
+                                                        <tr class="{{ $row['url'] ? 'tl-associated-row is-clickable' : 'tl-associated-row' }}" @if($row['url']) data-href="{{ $row['url'] }}" data-target="{{ $row['target'] ?? '_blank' }}" tabindex="0" role="link" @endif>
+                                                            <td>
+                                                                <span class="badge bg-light text-dark">
+                                                                    <i class="fas {{ $row['icon'] }} me-1"></i>{{ $row['type'] }}
+                                                                </span>
+                                                            </td>
+                                                            <td>
+                                                                @if($row['url'])
+                                                                    <a href="{{ $row['url'] }}" target="{{ $row['target'] ?? '_blank' }}" class="fw-semibold text-decoration-none">
+                                                                        {{ \Illuminate\Support\Str::limit($row['name'], 48) }}
+                                                                    </a>
+                                                                @else
+                                                                    {{ \Illuminate\Support\Str::limit($row['name'], 48) }}
+                                                                @endif
+                                                            </td>
+                                                            <td>{{ $row['status'] }}</td>
+                                                            <td>{{ $row['amount'] }}</td>
+                                                            <td class="small text-muted">{{ \Illuminate\Support\Str::limit($row['meta'], 42) }}</td>
+                                                            <td class="small text-muted">
+                                                                {{ $row['updated'] ? \Illuminate\Support\Carbon::parse($row['updated'])->format('d/m/Y H:i') : '-' }}
+                                                            </td>
+                                                            <td class="text-end">
+                                                                @if($row['url'])
+                                                                    <a href="{{ $row['url'] }}" target="{{ $row['target'] ?? '_blank' }}" class="btn btn-xs btn-outline-secondary">
+                                                                        <i class="fas fa-eye"></i>
+                                                                    </a>
+                                                                @endif
+                                                            </td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+
+                                        @if($tlAssociatedRows->count() > 12)
+                                            <div class="small text-muted mt-2">
+                                                Se muestran 12 de {{ $tlAssociatedRows->count() }} registros asociados.
+                                            </div>
+                                        @endif
+                                    @else
+                                        <div class="alert alert-light border mb-0">
+                                            El contacto Teamleader fue asociado, pero no hay proyectos, deals, facturas o documentos vinculados.
+                                        </div>
+                                    @endif
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
                 </div>
 
                 <div class="tab-pane fade cos-workspace-panel" id="meetings" role="tabpanel" aria-labelledby="meetings-tab">

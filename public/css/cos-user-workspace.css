@@ -37,3 +37,28 @@
 .cos-workspace-panel .cos-panel-table th { vertical-align: middle; }
 .cos-workspace-panel .cos-panel-table .dataTables_length, .cos-workspace-panel .cos-panel-table .dataTables_filter { margin-bottom: .75rem; }
 .cos-workspace-panel .cos-panel-table:focus-visible { outline: 3px solid #c3a55b; outline-offset: 2px; }
+.cos-client-overview .cos-overview-contact {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+    overflow-wrap: anywhere;
+}
+
+.cos-client-overview .cos-overview-owner {
+    border-left: 1px solid #e2e8f0;
+    padding-left: 1.25rem;
+    scroll-margin-top: 1rem;
+}
+
+.cos-client-overview .select2-container {
+    max-width: 100%;
+}
+
+@media (max-width: 991.98px) {
+    .cos-client-overview .cos-overview-owner {
+        border-left: 0;
+        border-top: 1px solid #e2e8f0;
+        margin-top: 1.25rem;
+        padding: 1.25rem 0 0;
+    }
+}
