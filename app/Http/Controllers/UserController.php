@@ -163,43 +163,7 @@ class UserController extends Controller
 
     public function updateOwner(Request $request, User $user)
     {
-        if (auth()->user()?->hasRole('Cliente')) {
-            abort(403, 'No tienes acceso para cambiar el owner de un contacto.');
-        }
-
-        if (! $user->hasRole('Cliente')) {
-            return back()->with('owner_error', 'Solo puedes cambiar el responsable de un representado.');
-        }
-
-        $data = $request->validate([
-            'owner_user_id' => ['required', 'integer', 'exists:users,id'],
-        ]);
-
-        $owner = $this->activeHubspotOwnerForUser((int) $data['owner_user_id']);
-
-        if (! $owner) {
-            return back()->with('owner_error', 'El owner seleccionado no esta activo o no tiene Owner de HubSpot asociado.');
-        }
-
-        $user->forceFill($this->appOwnerUpdateAttributes(
-            (int) $owner->user_id,
-            (string) $owner->hubspot_owner_id
-        ))->save();
-
-        if (Schema::hasColumn('negocios', 'hubspot_owner_id')) {
-            Negocio::where('user_id', $user->id)->update([
-                'hubspot_owner_id' => (string) $owner->hubspot_owner_id,
-            ]);
-        }
-
-        Log::info('Owner de contacto actualizado desde COS', [
-            'client_id' => $user->id,
-            'new_owner_user_id' => (int) $owner->user_id,
-            'new_hubspot_owner_id' => (string) $owner->hubspot_owner_id,
-            'changed_by_user_id' => auth()->id(),
-        ]);
-
-        return back()->with('owner_success', "Owner actualizado a {$owner->user_name} en la app.");
+        return app(ClientOwnershipController::class)->assign($request, $user, app(\App\Services\ClientOwnershipService::class));
     }
 
     /**
@@ -1750,6 +1714,8 @@ class UserController extends Controller
 {
     $this->authorizeInternalUserManagement($user);
 
+    if (Schema::hasTable('hubspot_owners')) $user->loadMissing('hubspotOwnerRecord');
+
     $startTime = microtime(true);
     $timing = \App\Support\CosPageTiming::current();
     $timing?->checkpoint('middleware', 'Autenticación, permisos y carga del usuario');
@@ -2321,29 +2287,7 @@ class UserController extends Controller
 
 private function ownerOptionsForCos(): Collection
 {
-    try {
-        if (! Schema::hasTable('hubspot_owner_user') || ! Schema::hasTable('hubspot_owners')) {
-            return collect();
-        }
-    } catch (\Throwable) {
-        return collect();
-    }
-
-    return DB::table('hubspot_owner_user as hou')
-        ->join('hubspot_owners as ho', 'ho.id', '=', 'hou.hubspot_owner_id')
-        ->join('users as u', 'u.id', '=', 'hou.user_id')
-        ->where('ho.active', true)
-        ->whereNotNull('hou.hubspot_owner_id')
-        ->whereRaw("TRIM(hou.hubspot_owner_id) <> ''")
-        ->orderBy('u.name')
-        ->select([
-            'u.id as user_id',
-            'u.name as user_name',
-            'u.email as user_email',
-            'hou.hubspot_owner_id',
-            'ho.name as hubspot_owner_name',
-        ])
-        ->get();
+    return app(\App\Services\ClientOwnershipService::class)->eligibleOwners();
 }
 
 private function activeHubspotOwnerForUser(int $userId): ?object

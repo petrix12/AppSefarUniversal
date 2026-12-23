@@ -142,8 +142,10 @@ class UsersTable extends Component
                 'compras:id,id_user,servicio_id,source,servicio_hs_id,descripcion,pagado,hash_factura,metadata,paid_at,created_at,updated_at',
                 'compras.servicio:id,nombre',
                 'roles:id,name', // ✅ necesario para decidir botones sin queries extra
+                'owner:id,name,email',
                 'genealogyTreeLink:id,user_id,tree_id',
             ]);
+        if (Schema::hasTable('hubspot_owners')) $query->with('hubspotOwnerRecord:id,name');
 
         if ($hasAccessBlockTable) {
             $query->with('accessBlock');

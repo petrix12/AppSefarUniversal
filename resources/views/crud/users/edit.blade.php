@@ -327,12 +327,10 @@
                             <i class="fas fa-ticket-alt" id="iconSupportTicket"></i>
                             <span id="labelSupportTicket">{{ $supportTicketButtonLabel }}</span>
                         </button>
-                        @if($rolId !== 5)
-                        <button
-                            type="button"
+                        @if(app(\App\Services\ClientOwnershipService::class)->canAssign(auth()->user(), $user))
+                        <a
+                            href="#client-ownership"
                             id="btnChangeOwner"
-                            data-bs-toggle="modal"
-                            data-bs-target="#changeOwnerModal"
                             style="
                                 display: inline-flex;
                                 align-items: center;
@@ -351,8 +349,8 @@
                             onmouseout="this.style.background='#0f172a'"
                         >
                             <i class="fas fa-user-tag"></i>
-                            <span>Cambiar owner</span>
-                        </button>
+                            <span>Cambiar propietario</span>
+                        </a>
                         @endif
                     </div>
 
@@ -415,55 +413,7 @@
                     }
                     </script>
 
-                    @if($rolId !== 5)
-                    <div class="modal fade" id="changeOwnerModal" tabindex="-1" aria-labelledby="changeOwnerModalLabel" aria-hidden="true">
-                        <div class="modal-dialog modal-dialog-centered">
-                            <form method="POST" action="{{ route('crud.users.update-owner', $user) }}" class="modal-content">
-                                @csrf
-                                @method('PATCH')
-                                <div class="modal-header">
-                                    <h5 class="modal-title" id="changeOwnerModalLabel">Cambiar owner del contacto</h5>
-                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
-                                </div>
-                                <div class="modal-body">
-                                    <div class="mb-3">
-                                        <label class="form-label" for="owner_user_id">Owner actual</label>
-                                        <div class="form-control bg-light">
-                                            {{ $user->owner?->name ?? 'Sin owner asignado' }}
-                                            @if($user->owner?->email)
-                                                <small class="text-muted">({{ $user->owner->email }})</small>
-                                            @endif
-                                        </div>
-                                    </div>
-
-                                    <div class="mb-2">
-                                        <label class="form-label" for="owner_user_id">Nuevo owner</label>
-                                        <select name="owner_user_id" id="owner_user_id" class="form-select" required>
-                                            <option value="">Selecciona un owner...</option>
-                                            @foreach($ownerOptions as $ownerOption)
-                                                <option value="{{ $ownerOption->user_id }}" @selected((int) ($user->owner_id ?? 0) === (int) $ownerOption->user_id)>
-                                                    {{ $ownerOption->user_name }} - {{ $ownerOption->hubspot_owner_name ?: $ownerOption->hubspot_owner_id }}
-                                                </option>
-                                            @endforeach
-                                        </select>
-                                    </div>
-
-                                    @if($ownerOptions->isEmpty())
-                                        <div class="alert alert-warning mb-0">
-                                            No hay owners activos mapeados a usuarios internos.
-                                        </div>
-                                    @endif
-                                </div>
-                                <div class="modal-footer">
-                                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
-                                    <button type="submit" class="btn btn-primary" @disabled($ownerOptions->isEmpty())>
-                                        <i class="fas fa-save me-1"></i> Guardar owner
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-                    @endif
+                    @include('crud.users.partials.client-ownership')
 
                     @if($rolId === 5)
                         @php
@@ -4044,5 +3994,20 @@
         });
     });
 </script>
+
+@if(!auth()->user()->hasRole('Cliente') && $user->hasRole('Cliente'))
+    @push('css')
+        <link rel="stylesheet" href="{{ asset('vendor/select2/css/select2.min.css') }}">
+        <link rel="stylesheet" href="{{ asset('vendor/select2-bootstrap4-theme/select2-bootstrap4.min.css') }}">
+    @endpush
+    @push('js')
+        <script src="{{ asset('vendor/select2/js/select2.full.min.js') }}"></script>
+        <script>
+            if (window.jQuery && window.jQuery.fn.select2) {
+                window.jQuery('#client_owner_user_id').select2({ theme: 'bootstrap4', width: '100%', placeholder: 'Buscar propietario', allowClear: true });
+            }
+        </script>
+    @endpush
+@endif
 
 @stop

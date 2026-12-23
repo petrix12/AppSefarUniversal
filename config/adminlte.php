@@ -145,7 +145,7 @@ return [
     |
     */
 
-    'sidebar_mini' => true,
+    'sidebar_mini' => 'lg',
     'sidebar_collapse' => false,
     'sidebar_collapse_auto_size' => false,
     'sidebar_collapse_remember' => false,
@@ -528,8 +528,9 @@ return [
                     'text' => 'Informes y estadísticas',
                     'icon' => 'fa-fw fa fa-file',
                     'icon_color' => 'white',
-                    'can' => 'reportes.index',
+                    'can' => 'menu.reports',
                     'submenu' => [
+                        ['text' => 'Reportes y dashboards', 'icon' => 'fa-fw fas fa-chart-bar', 'icon_color' => 'white', 'route' => 'analytics.index', 'can' => 'reports.build'],
                         ['text' => 'Panel Estadístico', 'icon' => 'fa-fw fa fa-chart-line', 'icon_color' => 'white', 'url' => 'reportes/dashboard', 'can' => 'reportes.index'],
                         ['text' => 'Reportes Diarios', 'icon' => 'fa-fw fa fa-file', 'icon_color' => 'white', 'url' => 'diarioindex', 'can' => 'reportes.index'],
                         ['text' => 'Reportes Semanales', 'icon' => 'fa-fw fa fa-file', 'icon_color' => 'white', 'url' => 'semanalindex', 'can' => 'administrador'],

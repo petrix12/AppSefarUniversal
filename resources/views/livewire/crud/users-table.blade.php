@@ -835,6 +835,10 @@
                                             <span><i class="fas fa-id-card mr-1"></i> ID: {{ $user->id }}</span>
                                         @endrole
                                     </div>
+                                    <div class="mb-3 text-sm text-gray-600">
+                                        <i class="fas fa-user-tag mr-1 text-gray-400"></i>
+                                        <span class="font-medium">Propietario:</span> {{ $user->owner?->name ?? ($user->relationLoaded('hubspotOwnerRecord') ? $user->hubspotOwnerRecord?->name : null) ?? 'Sin asignar' }}
+                                    </div>
 
                                     {{-- ✅ Acciones --}}
                                     <div class="flex flex-wrap gap-2 justify-center pt-3 border-t border-gray-200">
@@ -964,6 +968,7 @@
                                         @if($bulkCanManage)<th class="user-bulk-check-cell"><input type="checkbox" class="user-bulk-checkbox" aria-label="Seleccionar esta página" x-data x-effect="$el.indeterminate = $wire.selectedIds.length > 0 && $wire.selectedIds.length < $wire.visiblePageIds.length" wire:click="{{ count($selectedIds) === count($visiblePageIds) ? 'clearBulkSelection' : 'selectCurrentPage' }}" @checked(count($selectedIds)>0 && count($selectedIds)===count($visiblePageIds)) @disabled(!$visiblePageIds)></th>@endif
                                         <th></th>
                                         <th>Nombre, Correo y Pasaporte</th>
+                                        @if($entityType === 'clients')<th>Propietario</th>@endif
                                         <th>Servicio solicitado / Registro</th>
                                         <th>
                                             Fecha Registro
@@ -1025,6 +1030,15 @@
                                                 @endif
                                             </td>
 
+                                            @if($entityType === 'clients')
+                                                <td style="vertical-align:middle;min-width:180px;">
+                                                    <span style="display:inline-flex;align-items:center;gap:.45rem;padding:.4rem .65rem;border-radius:6px;background:#edf6f5;color:#145b59;font-weight:600;font-size:.83rem;">
+                                                        <i class="fas fa-user-tag" aria-hidden="true"></i>
+                                                        {{ $user->owner?->name ?? ($user->relationLoaded('hubspotOwnerRecord') ? $user->hubspotOwnerRecord?->name : null) ?? 'Sin asignar' }}
+                                                    </span>
+                                                    <a class="d-block mt-1" style="font-size:.75rem;" href="{{ route('crud.users.edit', $user) }}#client-ownership">Ver asignación</a>
+                                                </td>
+                                            @endif
                                             <td style="vertical-align:middle;">
                                                 @include('livewire.crud.partials.user-services-summary', ['user' => $user])
                                             </td>

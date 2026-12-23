@@ -330,6 +330,11 @@ class User extends Authenticatable
         return $this->belongsTo(User::class, 'owner_id');
     }
 
+    public function hubspotOwnerRecord()
+    {
+        return $this->belongsTo(HubspotOwner::class, 'hubspot_owner_id', 'id');
+    }
+
     public function customers()
     {
         return $this->hasMany(User::class, 'owner_id');
