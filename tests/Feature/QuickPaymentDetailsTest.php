@@ -75,7 +75,29 @@ class QuickPaymentDetailsTest extends QuickPaymentsTest
         unset($input['beneficiary_passport'], $input['service_label'], $input['payment_kind']);
         $this->post(route('quick-payments.store'), $input)->assertSessionHasErrors(['beneficiary_passport', 'service_label', 'payment_kind']);
         $this->assertDatabaseCount('quick_payments', 0);
-        $this->get(route('quick-payments.create'))->assertSee('Para quién', false)->assertSee('beneficiary_passport', false);
+        $this->get(route('quick-payments.create'))->assertSee('Para quién', false)->assertSee('beneficiary_passport', false)
+            ->assertDontSee('name="payment_concept"', false);
+    }
+
+    public function test_payment_description_is_generated_without_asking_for_a_redundant_concept(): void
+    {
+        $input = $this->submission();
+        unset($input['payment_concept']);
+        $expected = 'Auditoría de expediente · Abono · Referencia: COT-2026-12';
+        $this->mock(QuickPaymentStripeGateway::class)->shouldReceive('create')->once()
+            ->withArgs(function ($data) use ($expected): bool {
+                $this->assertSame($expected, $data['metadata']['payment_concept']);
+                $this->assertSame($expected, $data['payment_intent_data']['metadata']['payment_concept']);
+                $this->assertSame($expected, $data['line_items'][0]['price_data']['product_data']['description']);
+                return true;
+            })->andReturn(['id' => 'cs_test_generated', 'livemode' => false, 'url' => 'https://checkout.stripe.com/c/pay/generated']);
+        $this->post(route('quick-payments.store'), $input)->assertRedirect('https://checkout.stripe.com/c/pay/generated');
+        $payment = QuickPayment::sole();
+        $this->assertSame($expected, $payment->payment_concept);
+        $this->assertSame($expected, $payment->receiptConcept());
+        // Reposting the same form keeps the Checkout session and description unchanged.
+        $this->post(route('quick-payments.store'), $input)->assertRedirect('https://checkout.stripe.com/c/pay/generated');
+        $this->assertDatabaseCount('quick_payments', 1);
     }
 
     public function test_verified_live_webhook_creates_one_receipt_for_the_beneficiary_and_not_the_payer(): void

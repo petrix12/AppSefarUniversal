@@ -16,7 +16,7 @@ class AdminQuickPaymentController extends Controller
                 $row = $report->row($payment);
                 if (! $header) { fputcsv($output, array_keys($row), ',', '"', ''); $header = true; }
                 $values = array_map(function ($value) {
-                    $value = (string) $value;
+                    $value = is_array($value) ? json_encode($value, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : (string) $value;
                     return preg_match('/^\s*[=+\-@]|^[\t\r\n]/u', $value) ? "'".$value : $value;
                 }, array_values($row));
                 fputcsv($output, $values, ',', '"', '');
@@ -37,6 +37,10 @@ class AdminQuickPaymentController extends Controller
         $with=['matchedClient'=>fn($q)=>$restrictions->scopeVisible($q->getQuery(),$request->user())->select('id','name')];
         if ($canLinkQuotes) $with[]='quotePayment.quote:id,quote_number';
         $with[] = 'invoice.compras';
+        if (Schema::hasTable('quick_payment_allocations')) {
+            $with[] = 'allocations.invoice.compras';
+            $with['allocations.matchedClient'] = fn ($query) => $restrictions->scopeVisible($query->getQuery(), $request->user())->select('id', 'name');
+        }
         $payments=QuickPayment::where('status','paid')->where('stripe_mode',app(\App\Services\QuickPaymentCheckout::class)->mode())->with($with)->latest('paid_at')->paginate(25)->withQueryString();
         $ids=$clients->pluck('id')->merge($payments->getCollection()->map(fn($p)=>$p->matchedClient?->id)->filter())->unique()->all();
         $quoteOptions=collect();
@@ -53,6 +57,7 @@ class AdminQuickPaymentController extends Controller
     }
     public function match(Request $request,QuickPayment $payment)
     {
+        abort_if(data_get($payment->payment_details, 'beneficiary_type') === 'group', 409, 'Selecciona la asignación de cada beneficiario para conciliar este pago.');
         $data=$request->validate(['client_id'=>'required|integer','quote_id'=>'nullable|integer','note'=>'required|string|max:1000','payment_concept'=>'required|string|max:500']);
         if (!empty($data['quote_id'])) $this->assertQuoteAvailable($request);
         abort_if(preg_match('/[<>\x00-\x1F\x7F]/u', $data['payment_concept']), 422, 'El concepto contiene caracteres no permitidos.');
@@ -76,6 +81,7 @@ class AdminQuickPaymentController extends Controller
 
     public function quote(Request $request,QuickPayment $payment)
     {
+        abort_if(data_get($payment->payment_details, 'beneficiary_type') === 'group', 409, 'La conciliación de un pago compartido se realiza por beneficiario.');
         $this->assertQuoteAvailable($request);
         $data=$request->validate(['quote_id'=>'required|integer']);
         $quote=CrmQuote::findOrFail($data['quote_id']);
@@ -89,5 +95,17 @@ class AdminQuickPaymentController extends Controller
         abort_unless($request->user()->can('administrador'),403);
         abort_unless(Schema::hasTable('crm_quotes') && Schema::hasTable('crm_quote_payment_orders')
             && Schema::hasColumn('crm_quote_payment_orders','recorded_by_user_id'),503,'La actualización de presupuestos todavía no está instalada.');
+    }
+
+    public function allocation(Request $request, QuickPayment $payment, \App\Models\QuickPaymentAllocation $allocation)
+    {
+        abort_unless(app(\App\Services\ClientRestrictionService::class)->canReview($request->user()), 403);
+        abort_unless((int) $allocation->quick_payment_id === (int) $payment->id, 404);
+        $data = $request->validate(['client_id' => ['required', 'integer'], 'note' => ['required', 'string', 'max:1000']]);
+        $client = app(\App\Services\ClientRestrictionService::class)->scopeVisible(User::query(), $request->user())
+            ->whereKey($data['client_id'])->whereHas('roles', fn ($query) => $query->where('name', 'Cliente'))->firstOrFail();
+        app(\App\Services\ClientRestrictionService::class)->assertDeliverable($client);
+        app(\App\Services\Payments\QuickPaymentAllocationService::class)->match($allocation->id, $client->id, $request->user()->id, $data['note']);
+        return back()->with('success', 'Asignación vinculada y comprobante registrado para el beneficiario.');
     }
 }

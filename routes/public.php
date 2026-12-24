@@ -96,3 +96,9 @@ Route::get('/pago-rapido', fn () => redirect()->route('quick-payments.create'))-
 Route::post('/pago-rapido', [\App\Http\Controllers\QuickPaymentController::class, 'store'])->middleware('throttle:6,1')->name('quick-payments.alias.store');
 Route::get('/pago-rapido/{token}', [\App\Http\Controllers\QuickPaymentController::class, 'status'])
     ->where('token','[a-f0-9]{64}')->middleware('throttle:20,1')->name('quick-payments.status');
+Route::get('/pago-rapido/{token}/estado', [\App\Http\Controllers\QuickPaymentController::class, 'state'])
+    ->where('token','[a-f0-9]{64}')->middleware('throttle:30,1')->name('quick-payments.state');
+Route::get('/pago-rapido/{token}/sesion', [\App\Http\Controllers\QuickPaymentController::class, 'session'])
+    ->where('token','[a-f0-9]{64}')->middleware('throttle:10,1')->name('quick-payments.session');
+Route::post('/pago-rapido/{token}/cancelar', [\App\Http\Controllers\QuickPaymentController::class, 'cancel'])
+    ->where('token','[a-f0-9]{64}')->middleware('throttle:6,1')->name('quick-payments.cancel');

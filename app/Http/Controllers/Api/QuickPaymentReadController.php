@@ -22,6 +22,10 @@ class QuickPaymentReadController extends Controller
                 $query->where('quick_payments.updated_at', '>=', $since)
                     ->orWhereHas('invoice.compras', fn ($receipt) => $receipt->where('source', 'quick_payment')
                         ->where('updated_at', '>=', $since));
+                if (\Illuminate\Support\Facades\Schema::hasTable('quick_payment_allocations')) {
+                    $query->orWhereHas('allocations', fn ($allocation) => $allocation->where('updated_at', '>=', $since))
+                        ->orWhereHas('allocations.invoice.compras', fn ($receipt) => $receipt->where('source', 'quick_payment')->where('updated_at', '>=', $since));
+                }
             });
         }
         $payments = $query->paginate($data['per_page'] ?? 50);

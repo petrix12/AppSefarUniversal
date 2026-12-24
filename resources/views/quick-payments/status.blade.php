@@ -20,6 +20,7 @@
     @if($payment->status !== 'paid')
         <a class="btn btn-outline-primary btn-block" href="{{ route('quick-payments.status', $token) }}">Comprobar estado</a>
         @if($payment->status === 'pending' && $payment->checkout_url)<a class="btn btn-primary btn-block" href="{{ $payment->checkout_url }}">Reanudar este pago en Stripe</a>@endif
+        @if($payment->status === 'pending' && $payment->checkout_ui === 'elements')<a class="btn btn-primary btn-block" href="{{ route('quick-payments.create') }}#pago={{ $token }}">Reanudar el pago seguro</a>@endif
         @if($payment->status === 'expired')<a class="btn btn-primary btn-block" href="{{ route('quick-payments.create') }}">Nuevo pago</a>@endif
     @endif
 </div>

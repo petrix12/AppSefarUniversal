@@ -108,7 +108,9 @@
                                 @endif
                                 @if($payment->reconciliation_status === 'needs_review')<span class="badge badge-warning">Revisar beneficiario o concepto</span>@endif
                                 @if($payment->reconciliation_status === 'failed')<span class="badge badge-warning">Registro COS pendiente de reintento</span>@endif
-                                @if($payment->matched_client_id)
+                                @if(data_get($payment->payment_details, 'beneficiary_type') === 'group')
+                                    <strong>Pago repartido entre varias personas</strong>
+                                @elseif($payment->matched_client_id)
                                     <strong>{{ $payment->matchedClient?->name ?? 'Cliente asociado' }}</strong>
                                     @if($payment->matched_at)<div class="small text-muted">Asociado {{ $payment->matched_at->format('d/m/Y H:i') }}</div>@endif
                                 @else
@@ -116,7 +118,39 @@
                                 @endif
                             </td>
                             <td style="min-width: 270px">
-                                @if($payment->status === 'paid' && $payment->stripe_mode === 'live' && ! $payment->factura_id)
+                                @if(data_get($payment->payment_details, 'beneficiary_type') === 'group')
+                                    @if(app(\App\Services\ClientRestrictionService::class)->canReview(auth()->user()) && \Illuminate\Support\Facades\Schema::hasTable('quick_payment_allocations'))
+                                        @foreach($payment->allocations as $allocation)
+                                            <div class="border rounded p-2 mb-2">
+                                                <strong>{{ data_get($allocation->beneficiary_details, 'name') }}</strong>
+                                                <small class="d-block">{{ data_get($allocation->beneficiary_details, 'email') }}</small>
+                                                <span>{{ format_money($allocation->amount_minor / 100, 2, ',', '.') }} EUR</span>
+                                                @php($allocationMonday = data_get($allocation->invoice?->compras->firstWhere('source', 'quick_payment')?->metadata, 'crm_payment_sync.providers.monday.status'))
+                                                @if($allocationMonday)<small class="d-block">Monday: {{ ['pending' => 'Pendiente', 'synced' => 'Sincronizado', 'review' => 'Revisión', 'retry' => 'Reintento', 'processing' => 'Procesando'][$allocationMonday] ?? 'Pendiente' }}</small>@endif
+                                                @if($allocation->factura_id)
+                                                    <small class="d-block text-success">Comprobante {{ $allocation->factura_id }} · {{ $allocation->matchedClient?->name ?: 'Representado asociado' }}</small>
+                                                    @can('crud.comprobantes.index')<a class="btn btn-sm btn-outline-primary mt-1" href="{{ route('viewcomprobante', $allocation->factura_id) }}">Ver comprobante</a>@endcan
+                                                @elseif($clients->isNotEmpty() && $payment->stripe_mode === 'live')
+                                                    <form method="POST" action="{{ route('quick-payments.admin.allocation', [$payment, $allocation]) }}" class="mt-2">
+                                                        @csrf
+                                                        <label class="small" for="allocation-client-{{ $allocation->id }}">Representado para esta asignación</label>
+                                                        <select id="allocation-client-{{ $allocation->id }}" name="client_id" class="form-control form-control-sm mb-2" required>
+                                                            <option value="">Selecciona un cliente</option>
+                                                            @foreach($clients as $client)<option value="{{ $client->id }}">{{ $client->name }} · {{ $client->email }}</option>@endforeach
+                                                        </select>
+                                                        <label class="small" for="allocation-note-{{ $allocation->id }}">Motivo de la asociación</label>
+                                                        <input id="allocation-note-{{ $allocation->id }}" name="note" class="form-control form-control-sm mb-2" maxlength="1000" required>
+                                                        <button class="btn btn-sm btn-primary" type="submit">Registrar esta asignación</button>
+                                                    </form>
+                                                @else
+                                                    <small class="d-block text-warning">Pendiente de asociar. Busca al representado para continuar.</small>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    @else
+                                        <small class="text-muted">La revisión del reparto requiere autorización de Administración.</small>
+                                    @endif
+                                @elseif($payment->status === 'paid' && $payment->stripe_mode === 'live' && ! $payment->factura_id)
                                     @if($clients->isNotEmpty())
                                         <form method="POST" action="{{ route('quick-payments.admin.match', $payment->id) }}" data-quick-payment-match>
                                             @csrf

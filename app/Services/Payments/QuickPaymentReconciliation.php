@@ -23,6 +23,10 @@ class QuickPaymentReconciliation
                     return false;
                 }
 
+                if (data_get($payment->payment_details, 'beneficiary_type') === 'group') {
+                    return app(QuickPaymentAllocationService::class)->reconcile($paymentId);
+                }
+
                 $clientId = $payment->matched_client_id;
                 if (! $clientId) {
                     $details = is_array($payment->payment_details) ? $payment->payment_details : [];

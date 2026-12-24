@@ -17,7 +17,7 @@ class AuditRequests
             $user = $request->user();
             $userId = $user?->getAuthIdentifier();
 
-            if ($userId === null || $request->routeIs('crm.capture.public', 'crm.capture.submit', 'quotes.public.*', 'quick-payments.create', 'quick-payments.store', 'quick-payments.status', 'quick-payments.alias.*', 'banca-online.*')) {
+            if ($userId === null || $request->routeIs('crm.capture.public', 'crm.capture.submit', 'quotes.public.*', 'quick-payments.create', 'quick-payments.store', 'quick-payments.status', 'quick-payments.session', 'quick-payments.state', 'quick-payments.cancel', 'quick-payments.alias.*', 'banca-online.*')) {
                 return $response;
             }
 

@@ -12,6 +12,9 @@ class ProtectPublicRegistrations
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->isMethod('POST') && in_array(trim($request->decodedPath(), '/'), ['banca-online-2026', 'pago-rapido'], true)) {
+            if ($response = \App\Support\BankPaymentInput::sanitize($request)) return $response;
+        }
         $security = app(RegistrationSecurity::class);
         $policy = $security->policy();
         $ip = $security->ip($request->ip());

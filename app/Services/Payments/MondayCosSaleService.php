@@ -2,9 +2,9 @@
 
 namespace App\Services\Payments;
 
-use App\Models\{Compras, Factura, QuickPayment};
+use App\Models\{Compras, Factura, QuickPayment, QuickPaymentAllocation};
 use App\Services\{MondayApiClient, QuickPaymentCheckout, TeamleaderPhasePaymentService};
-use Illuminate\Support\Facades\{DB, Http, Log};
+use Illuminate\Support\Facades\{DB, Http, Log, Schema};
 use Illuminate\Support\Str;
 
 /** Records confirmed receipts for reconciliation. Never charges or reconciles money. */
@@ -16,6 +16,14 @@ class MondayCosSaleService
     {
         $quickReceipts = Compras::where('hash_factura', $invoice->hash_factura)->where('source', 'quick_payment')->get();
         if ($quickReceipts->isNotEmpty()) return $this->quickPaymentContext($invoice, $quickReceipts);
+        if (Schema::hasTable('quick_payment_allocations')) {
+            $declared = $invoice->met === 'stripe' && filled($invoice->idcharge)
+                ? QuickPayment::where('payment_intent_id', $invoice->idcharge)->first() : null;
+            if (data_get($declared?->payment_details, 'beneficiary_type') === 'group'
+                || QuickPaymentAllocation::where('factura_id', $invoice->id)->exists()) {
+                throw new PaymentSyncReviewException('Falta el recibo de la asignación grupal.');
+            }
+        }
         if (blank($invoice->hash_factura) || !in_array($invoice->met, ['stripe', 'paypal'], true) || blank($invoice->idcharge)
             || Factura::where('met', $invoice->met)->where('idcharge', $invoice->idcharge)->count() !== 1) {
             throw new PaymentSyncReviewException('Falta una transacción única de Stripe o PayPal para este comprobante.');
@@ -71,7 +79,6 @@ class MondayCosSaleService
     {
         if (blank($invoice->hash_factura) || $invoice->met !== 'stripe' || blank($invoice->idcharge)
             || Factura::where('hash_factura', $invoice->hash_factura)->count() !== 1
-            || Factura::where('met', 'stripe')->where('idcharge', $invoice->idcharge)->count() !== 1
             || $receipts->count() !== 1) {
             throw new PaymentSyncReviewException('El pago rápido no tiene un comprobante y recibo únicos.');
         }
@@ -82,22 +89,36 @@ class MondayCosSaleService
             throw new PaymentSyncReviewException('El recibo de pago rápido no coincide con el titular o es ambiguo.');
         }
         $paymentId = data_get($receipt->metadata, 'quick_payment_id');
-        $payment = $paymentId ? QuickPayment::find($paymentId) : null;
+        $validPaymentId = is_int($paymentId) || (is_string($paymentId) && ctype_digit($paymentId));
+        $payment = $validPaymentId ? QuickPayment::find($paymentId) : null;
         if (!$payment || $payment->status !== 'paid' || $payment->stripe_mode !== 'live'
             || app(QuickPaymentCheckout::class)->mode() !== 'live' || $payment->currency !== 'EUR'
             || !preg_match('/^pi_[A-Za-z0-9]+$/D', (string) $payment->payment_intent_id)
-            || (int) $payment->factura_id !== (int) $invoice->id
-            || (int) $payment->matched_client_id !== (int) $invoice->id_cliente
             || $payment->payment_intent_id !== $invoice->idcharge
-            || (int) round((float) $receipt->monto * 100) !== (int) $payment->amount_minor
             || (int) $payment->amount_minor <= 0
             || data_get($receipt->metadata, 'gateway_reference') !== $payment->payment_intent_id
             || strtoupper((string) data_get($receipt->metadata, 'display_currency')) !== 'EUR') {
             throw new PaymentSyncReviewException('No se pudo confirmar de forma segura el pago rápido live y su importe.');
         }
+        $details = $payment->payment_details ?? [];
+        $allocation = null;
+        $reference = $payment->payment_intent_id;
+        $amountMinor = $payment->amount_minor;
+        if (($details['beneficiary_type'] ?? null) === 'group') {
+            $allocation = app(QuickPaymentAllocationService::class)->verifiedInvoiceAllocation($payment, $invoice);
+            $reference .= ' | Asignación: '.$allocation->id;
+            $amountMinor = $allocation->amount_minor;
+        } elseif (data_get($receipt->metadata, 'quick_payment_allocation_id') !== null
+            || (int) $payment->factura_id !== (int) $invoice->id || (int) $payment->matched_client_id !== (int) $invoice->id_cliente
+            || Factura::where('met', 'stripe')->where('idcharge', $invoice->idcharge)->count() !== 1) {
+            throw new PaymentSyncReviewException('El comprobante no coincide con el pago rápido.');
+        }
+        if ((int) round($receipt->monto * 100) !== $amountMinor) {
+            throw new PaymentSyncReviewException('El importe del recibo no coincide con el pago rápido.');
+        }
+        $amount = round($amountMinor / 100, 2);
         $user = $invoice->user;
         if (!$user) throw new PaymentSyncReviewException('El comprobante no tiene un representado disponible.');
-        $details = $payment->payment_details ?? [];
         $services = (string) ($receipt->descripcion ?: $receipt->servicio_hs_id ?: 'Pago COS');
         $labels = match (data_get($details, 'service_label')) {
             'Auditoría de Expedientes' => ['Auditoría de Expedientes'],
@@ -106,13 +127,14 @@ class MondayCosSaleService
             'Italiana' => ['Nacionalidad Italiana'],
             default => [],
         };
-        $note = 'ID Pago: '.$payment->payment_intent_id.' | Comprobante App: '.$invoice->id.' | Servicios: '.$services;
-        if (data_get($details, 'beneficiary_type') === 'other' && filled($payment->payer_name)) $note .= ' | Pagador: '.$payment->payer_name;
+        $note = 'ID Pago: '.$reference.' | Comprobante App: '.$invoice->id.' | Servicios: '.$services;
+        if ($allocation) $note .= ' | Beneficiario: '.$user->name.' | Importe asignado: '.number_format($amount, 2, ',', '.').' EUR';
+        if (in_array(data_get($details, 'beneficiary_type'), ['other', 'group'], true) && filled($payment->payer_name)) $note .= ' | Pagador: '.$payment->payer_name;
         if (filled(data_get($details, 'quote_reference'))) $note .= ' | Referencia de cotización: '.data_get($details, 'quote_reference');
         $columns = [
             'text_mkqswz4p' => $user->name, 'text_mkzaptd3' => $user->passport ?: 'N/A',
             'date' => ($receipt->paid_at ?: $invoice->created_at)->copy()->timezone('America/Caracas')->toDateString(),
-            'text_mkrd13sa' => 'Stripe', 'numeric_mkqsn730' => round($payment->amount_minor / 100, 2),
+            'text_mkrd13sa' => 'Stripe', 'numeric_mkqsn730' => $amount,
             'text_mkzawh2z' => 'EUR', 'text_mkzc4b4h' => (string) $invoice->id, 'text_mkza4s9z' => $note,
         ];
         if ($labels) $columns['dropdown_mkt4dwyq'] = ['labels' => $labels];
@@ -121,7 +143,7 @@ class MondayCosSaleService
         if (!ctype_digit($board) || blank($group)) throw new PaymentSyncReviewException('Falta el destino de conciliación de Monday.');
         return ['invoice' => $invoice, 'anchor' => $receipt, 'purchases' => $receipts, 'quick_payment' => $payment,
             'board_id' => $board, 'group_id' => $group, 'columns' => $columns, 'name' => Str::limit($services.' · '.$user->name, 250, ''),
-            'reference' => $payment->payment_intent_id, 'amount' => round($payment->amount_minor / 100, 2), 'currency' => 'EUR'];
+            'reference' => $reference, 'amount' => $amount, 'currency' => 'EUR'];
     }
 
     public function queue(Factura $invoice): void

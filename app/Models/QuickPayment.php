@@ -11,13 +11,22 @@ class QuickPayment extends Model
     public function receiptConcept(): string
     {
         $details = $this->payment_details ?? [];
+        $generated = self::descriptionFromDetails($details);
+        if (blank($this->payment_concept) || $this->payment_concept === $generated || $this->payment_concept === ($details['service_label'] ?? null)) {
+            return $generated;
+        }
+        return self::descriptionFromDetails($details, $this->payment_concept);
+    }
+    public static function descriptionFromDetails(array $details, ?string $legacyConcept = null): string
+    {
         $kind = ['full' => 'Pago completo', 'deposit' => 'Inicial', 'installment' => 'Abono'][$details['payment_kind'] ?? ''] ?? null;
         return mb_substr(implode(' · ', array_filter([
-            $details['service_label'] ?? null, $kind, $this->payment_concept,
+            $details['service_label'] ?? null, $kind, $legacyConcept,
             filled($details['quote_reference'] ?? null) ? 'Referencia: '.$details['quote_reference'] : null,
         ])), 0, 500);
     }
     public function invoice() { return $this->belongsTo(Factura::class,'factura_id'); }
     public function matchedClient() { return $this->belongsTo(User::class,'matched_client_id'); }
     public function quotePayment() { return $this->hasOne(CrmQuotePaymentOrder::class,'payment_intent_id','payment_intent_id'); }
+    public function allocations() { return $this->hasMany(QuickPaymentAllocation::class); }
 }
