@@ -19,8 +19,9 @@
 
     <div class="alert alert-info">
         Busca al representado y selecciona su presupuesto para aplicar un pago confirmado al saldo. La conciliación reutiliza el pago y su comprobante: no realiza otro cobro. Si el pago corresponde a otro concepto, puedes asociarlo solo al representado.
-        <span class="d-block mt-1">El aviso al equipo se envía al confirmar el pago; la factura se genera al conciliarlo con el representado.</span>
+        <span class="d-block mt-1">Los nuevos pagos se asocian automáticamente cuando el correo y el documento identifican a un único representado. Los casos incompletos o ambiguos quedan para revisión.</span>
     </div>
+    <div class="mb-3"><a class="btn btn-outline-primary" href="{{ route('quick-payments.admin.export') }}"><i class="fas fa-download" aria-hidden="true"></i> Exportar datos de pagos (CSV)</a></div>
 
     <div class="card">
         <div class="card-header"><h2 class="card-title">Buscar cliente para asociar</h2></div>
@@ -68,7 +69,12 @@
                                 <strong>{{ $payment->payer_name }}</strong><br>
                                 <span class="text-muted">{{ $payment->payer_email }}</span>
                             </td>
-                            <td>{{ $payment->payment_concept ?: 'Pendiente de confirmar' }}</td><td class="text-nowrap">{{ format_money($payment->amount_minor / 100, 2, ',', '.') }} {{ strtoupper($payment->currency) }}</td>
+                            <td>
+                                {{ $payment->payment_concept ?: 'Pendiente de confirmar' }}
+                                @if(data_get($payment->payment_details, 'service_label'))<small class="d-block text-muted">Servicio: {{ data_get($payment->payment_details, 'service_label') }}</small>@endif
+                                @if(data_get($payment->payment_details, 'payment_kind'))<small class="d-block">{{ ['full' => 'Pago completo', 'deposit' => 'Inicial', 'installment' => 'Abono o cuota'][data_get($payment->payment_details, 'payment_kind')] ?? 'Otro pago' }}</small>@endif
+                                @if(data_get($payment->payment_details, 'quote_reference'))<small class="d-block">Referencia: {{ data_get($payment->payment_details, 'quote_reference') }}</small>@endif
+                            </td><td class="text-nowrap">{{ format_money($payment->amount_minor / 100, 2, ',', '.') }} {{ strtoupper($payment->currency) }}</td>
                             <td>
                                 @if($payment->status === 'paid')
                                     <span class="badge badge-success">{{ $payment->stripe_mode === 'live' ? 'Confirmado' : 'Prueba · sin cobro real' }}</span>
@@ -88,8 +94,20 @@
                                 @else
                                     <span class="badge badge-secondary">Aviso pendiente</span>
                                 @endif
+                                @php
+                                    $mondayReceipt = $payment->invoice?->compras->firstWhere('source', 'quick_payment');
+                                    $mondayStatus = data_get($mondayReceipt?->metadata, 'crm_payment_sync.providers.monday.status');
+                                @endphp
+                                @if($mondayStatus)
+                                    <small class="d-block mt-2">Monday: {{ ['pending' => 'Pendiente', 'processing' => 'Procesando', 'retry' => 'Reintento pendiente', 'review' => 'Requiere revisión', 'synced' => 'Sincronizado'][$mondayStatus] ?? 'Pendiente' }}</small>
+                                @endif
                             </td>
                             <td>
+                                @if(data_get($payment->payment_details, 'beneficiary_name') && ($payment->matchedClient || app(\App\Services\ClientRestrictionService::class)->canReview(auth()->user())))
+                                    <div class="mb-2"><strong>Beneficiario indicado:</strong> {{ data_get($payment->payment_details, 'beneficiary_name') }}<small class="d-block text-muted">{{ data_get($payment->payment_details, 'beneficiary_email') }}</small></div>
+                                @endif
+                                @if($payment->reconciliation_status === 'needs_review')<span class="badge badge-warning">Revisar beneficiario o concepto</span>@endif
+                                @if($payment->reconciliation_status === 'failed')<span class="badge badge-warning">Registro COS pendiente de reintento</span>@endif
                                 @if($payment->matched_client_id)
                                     <strong>{{ $payment->matchedClient?->name ?? 'Cliente asociado' }}</strong>
                                     @if($payment->matched_at)<div class="small text-muted">Asociado {{ $payment->matched_at->format('d/m/Y H:i') }}</div>@endif

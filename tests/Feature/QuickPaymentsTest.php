@@ -21,6 +21,7 @@ class QuickPaymentsTest extends TestCase
         require_once database_path('migrations/2021_03_08_173429_create_permission_tables.php');(new \CreatePermissionTables)->up();
         (require database_path('migrations/2026_12_14_100000_create_quick_payments_table.php'))->up();
         (require database_path('migrations/2026_12_14_110000_add_invoice_details_to_quick_payments.php'))->up();
+        (require database_path('migrations/2026_12_24_090000_add_beneficiary_details_to_quick_payments.php'))->up();
         Schema::create('facturas',function(Blueprint $t):void {
             $t->id();$t->unsignedBigInteger('id_cliente')->nullable();$t->string('hash_factura');$t->string('met');$t->string('idcharge')->nullable();$t->string('idcus')->nullable();$t->timestamps();
         });

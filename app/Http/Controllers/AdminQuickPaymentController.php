@@ -6,6 +6,24 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 class AdminQuickPaymentController extends Controller
 {
+    public function export(Request $request, \App\Services\QuickPaymentReport $report)
+    {
+        abort_unless($request->user() && ! $request->user()->hasRole('Cliente') && $request->user()->can('admin.payments'), 403);
+        return response()->streamDownload(function () use ($request, $report): void {
+            $output = fopen('php://output', 'w');
+            $header = false;
+            foreach ($report->query($request->user())->orderBy('id')->limit(10000)->cursor() as $payment) {
+                $row = $report->row($payment);
+                if (! $header) { fputcsv($output, array_keys($row), ',', '"', ''); $header = true; }
+                $values = array_map(function ($value) {
+                    $value = (string) $value;
+                    return preg_match('/^\s*[=+\-@]|^[\t\r\n]/u', $value) ? "'".$value : $value;
+                }, array_values($row));
+                fputcsv($output, $values, ',', '"', '');
+            }
+            fclose($output);
+        }, 'banca-online-pagos.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
     public function listing(Request $request)
     {
         $data=$request->validate(['client_q'=>'nullable|string|max:100']);
@@ -18,6 +36,7 @@ class AdminQuickPaymentController extends Controller
             && Schema::hasTable('crm_quote_payment_orders') && Schema::hasColumn('crm_quote_payment_orders','recorded_by_user_id');
         $with=['matchedClient'=>fn($q)=>$restrictions->scopeVisible($q->getQuery(),$request->user())->select('id','name')];
         if ($canLinkQuotes) $with[]='quotePayment.quote:id,quote_number';
+        $with[] = 'invoice.compras';
         $payments=QuickPayment::where('status','paid')->where('stripe_mode',app(\App\Services\QuickPaymentCheckout::class)->mode())->with($with)->latest('paid_at')->paginate(25)->withQueryString();
         $ids=$clients->pluck('id')->merge($payments->getCollection()->map(fn($p)=>$p->matchedClient?->id)->filter())->unique()->all();
         $quoteOptions=collect();

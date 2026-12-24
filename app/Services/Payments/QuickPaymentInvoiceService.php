@@ -56,7 +56,7 @@ class QuickPaymentInvoiceService
                     $receipt->forceFill(['metadata' => $metadata])->save();
                 }
             } else {
-                Compras::create([
+                $receipt = Compras::create([
                     'id_user' => $clientId,
                     'source' => 'quick_payment',
                     'servicio_hs_id' => 'quick_payment:'.$payment->uuid,
@@ -71,11 +71,32 @@ class QuickPaymentInvoiceService
                         'gateway_reference' => $payment->payment_intent_id,
                         'quick_payment_id' => $payment->id,
                         'concept' => $concept,
+                        'service_label' => data_get($payment->payment_details, 'service_label'),
+                        'payment_kind' => data_get($payment->payment_details, 'payment_kind'),
+                        'quote_reference' => data_get($payment->payment_details, 'quote_reference'),
                     ],
                 ]);
             }
 
+            $this->queueMondayReceipt($receipt);
+
             return $invoice;
+        });
+    }
+
+    /** Uses the same durable Monday queue consumed by cos:sync-monday-sales for /pay. */
+    public function queueMondayReceipt(Compras $receipt): void
+    {
+        DB::transaction(function () use ($receipt): void {
+            $stored = Compras::whereKey($receipt->id)->lockForUpdate()->firstOrFail();
+            if ($stored->source !== 'quick_payment' || ! $stored->pagado || ! $stored->hash_factura) return;
+            $metadata = $stored->metadata ?? [];
+            if (data_get($metadata, 'crm_payment_sync.providers.monday')) return;
+            data_set($metadata, 'crm_payment_sync.providers.monday', [
+                'status' => 'pending', 'attempts' => 0, 'queued_at' => now()->toIso8601String(),
+                'invoice_id' => $stored->factura?->id,
+            ]);
+            $stored->forceFill(['metadata' => $metadata])->save();
         });
     }
 }

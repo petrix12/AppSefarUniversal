@@ -12,13 +12,38 @@ class QuickPaymentController extends Controller
     }
     public function create(QuickPaymentCheckout $checkout)
     {
-        return $this->privateResponse('quick-payments.form',['token'=>bin2hex(random_bytes(32)),'configured'=>$checkout->configured()]);
+        $hint = request()->query('servicio');
+        return $this->privateResponse('quick-payments.form',['token'=>bin2hex(random_bytes(32)),
+            'serviceHint' => is_string($hint) ? mb_substr($hint, 0, 150) : '',
+            'configured'=>$checkout->configured() && \Illuminate\Support\Facades\Schema::hasColumn('quick_payments', 'payment_details')]);
     }
     public function store(Request $request,QuickPaymentCheckout $checkout)
     {
         app(\App\Services\PublicRegistrationGuard::class)->validate($request->all(), ['payer_name'], 'payer_email');
         $data=$request->validate(['request_key'=>['required','regex:/^[a-f0-9]{64}$/D'],'payer_name'=>['required','string','max:150','not_regex:/[\x00-\x1F]/'],
-            'payer_email'=>['required','email:rfc','max:254'],'payment_concept'=>['required','string','max:500','not_regex:/[<>\x00-\x1F\x7F]/u'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D']]);
+            'payer_email'=>['required','email:rfc','max:254'],'payment_concept'=>['required','string','max:500','not_regex:/[<>\x00-\x1F\x7F]/u'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D'],
+            'form_version' => ['nullable', 'integer', 'in:2'],
+            'beneficiary_type' => ['required_if:form_version,2', 'nullable', 'in:self,other'],
+            'beneficiary_name' => ['required_if:beneficiary_type,other', 'nullable', 'string', 'max:150', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
+            'beneficiary_email' => ['required_if:beneficiary_type,other', 'nullable', 'email:rfc', 'max:254'],
+            'beneficiary_passport' => ['required_if:form_version,2', 'nullable', 'string', 'max:100', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
+            'service_label' => ['required_if:form_version,2', 'nullable', 'string', 'max:150', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
+            'payment_kind' => ['required_if:form_version,2', 'nullable', 'in:full,deposit,installment'],
+            'quote_reference' => ['nullable', 'string', 'max:100', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
+        ]);
+        if (filled($data['beneficiary_type'] ?? null)) {
+            abort_unless(\Illuminate\Support\Facades\Schema::hasColumn('quick_payments', 'payment_details'), 503, 'El formulario de pago está en actualización. Inténtalo más tarde.');
+            $self = $data['beneficiary_type'] === 'self';
+            $data['payment_details'] = [
+                'beneficiary_type' => $data['beneficiary_type'],
+                'beneficiary_name' => $self ? $data['payer_name'] : $data['beneficiary_name'],
+                'beneficiary_email' => mb_strtolower(trim($self ? $data['payer_email'] : $data['beneficiary_email'])),
+                'beneficiary_passport' => mb_strtoupper(trim($data['beneficiary_passport'] ?? '')),
+                'service_label' => trim($data['service_label'] ?? ''),
+                'payment_kind' => $data['payment_kind'] ?? null,
+                'quote_reference' => trim($data['quote_reference'] ?? ''),
+            ];
+        }
         try {$payment=$checkout->begin($data);}
         catch(\Stripe\Exception\ApiErrorException $exception){
             $reference=(string)Str::uuid();

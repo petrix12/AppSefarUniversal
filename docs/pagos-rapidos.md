@@ -18,7 +18,7 @@ El flujo existente no tiene una opción automática de descuentos por pagar comp
 
 ## Banca Online 2026: pago público
 
-Ruta principal: `/banca-online-2026`. `/pago-rapido` se conserva como alias temporal. No necesita usuario, correo verificado, contraseña ni acceso al COS. La persona indica su nombre, correo, concepto del pago e importe en EUR (de 1 a 100.000 EUR, hasta dos decimales). Los datos de tarjeta se introducen únicamente en Stripe Checkout; no llegan a la App ni se guardan en la tabla provisional.
+Ruta principal: `/banca-online-2026`. `/pago-rapido` se conserva como alias temporal. No necesita usuario, correo verificado, contraseña ni acceso al COS. El formulario versión 2 distingue pagador y beneficiario: solicita nombre/correo del pagador, si paga para sí u otra persona, correo y documento del beneficiario, servicio, tipo de pago (completo/inicial/abono), concepto, referencia de cotización opcional e importe en EUR (de 1 a 100.000 EUR, hasta dos decimales). Cada pago corresponde a un beneficiario; los pagos para familiares se realizan por separado. Los datos de tarjeta se introducen únicamente en Stripe Checkout; no llegan a la App ni se guardan en la tabla provisional.
 
 `quick_payments` guarda la referencia, los datos indicados (cifrados), el importe, la moneda, el modo Stripe, la sesión, el identificador del pago y el estado. Un token aleatorio permite consultar solo ese intento y reanudar la misma sesión. Un regreso desde Stripe no demuestra un cobro: el servidor consulta Stripe o valida su webhook y compara referencia, importe, moneda y modo antes de marcarlo como pagado. Los reintentos reutilizan la misma sesión y clave de idempotencia.
 
@@ -28,7 +28,7 @@ Se utiliza la cuenta principal ya configurada en `services.stripe.secret`. No se
 
 Después del despliegue:
 
-1. Ejecutar las migraciones, incluidas `2026_12_14_100000_create_quick_payments_table` y `2026_12_14_110000_add_invoice_details_to_quick_payments`.
+1. Ejecutar las migraciones, incluidas `2026_12_14_100000_create_quick_payments_table`, `2026_12_14_110000_add_invoice_details_to_quick_payments` y `2026_12_24_090000_add_beneficiary_details_to_quick_payments`. El formulario permanece deshabilitado hasta instalar los detalles del beneficiario.
 2. Registrar en la misma cuenta Stripe el endpoint `https://app.sefaruniversal.com/api/stripe/quick-payments/webhook`, para `checkout.session.completed` y `checkout.session.async_payment_succeeded`.
 3. Configurar el secreto de **ese endpoint** en `STRIPE_QUICK_PAYMENT_WEBHOOK_SECRET`. Los secretos son distintos para cada endpoint y para cada modo. No reutilizar un secreto de otra cuenta.
 4. Mantener el scheduler Laravel y el correo de la App operativos. `payments:reconcile-quick` verifica lotes de sesiones pendientes cada cinco minutos y reintenta los avisos pendientes; rota las verificaciones para no bloquear pagos nuevos detrás de sesiones abandonadas.
@@ -43,7 +43,7 @@ Si Stripe rechaza crear la sesión, el formulario muestra una referencia de sopo
 
 ## Conciliación
 
-**Banca Online 2026 · Pagos por conciliar** (`/admin/quick-payments`) requiere `admin.payments` y acceso interno. Su botón nuevo comienza en Sin catalogar; el administrador puede moverlo a Finanzas con Organizar menú. La entrada existente de Banca Online 2026 también dirige a este listado. Administración busca un representado, comprueba referencias y deja una nota obligatoria al vincular. Se guardan representado, actor, fecha, nota y la referencia de la factura. Administración confirma el concepto antes de emitirla; para pagos antiguos sin concepto debe indicarlo. No se reasigna silenciosamente un registro ya vinculado.
+**Banca Online 2026 · Pagos por conciliar** (`/admin/quick-payments`) requiere `admin.payments` y acceso interno. Su botón nuevo comienza en Sin catalogar; el administrador puede moverlo a Finanzas con Organizar menú. La entrada existente de Banca Online 2026 también dirige a este listado. Administración busca un representado, comprueba referencias y deja una nota obligatoria al vincular. Se guardan representado, actor, fecha, nota y la referencia de la factura. El webhook y el retorno verificado intentan crear el comprobante automáticamente cuando el correo y documento del beneficiario identifican una única cuenta con rol Cliente exclusivamente y sin bloqueo. Se comparan sin distinguir mayúsculas y con espacios exteriores eliminados; no se usa coincidencia aproximada ni solo el correo del pagador. Identidades incompletas, duplicadas, bloqueadas o internas quedan en `needs_review`. Para esos casos Administración confirma el representado y concepto; para pagos antiguos sin concepto debe indicarlo. No se reasigna silenciosamente un registro ya vinculado.
 
 Al conciliar se crea una factura de la app para ese representado y una línea pagada con el importe real en EUR y el concepto confirmado. Ambas quedan visibles en su COS. Un reintento reutiliza la misma factura, sin duplicar ingresos ni reasignar el pago.
 
@@ -56,3 +56,33 @@ Referencia del proveedor: [confirmación de Checkout mediante webhooks](https://
 El catálogo y configurador antiguos se conservan en `/banca-online-2026-anterior`, con su administración en `/admin/banca-online-2026-anterior`. Sus nombres internos de rutas `banca-online.*` y `admin.banca-online.*` se mantienen, de modo que sus enlaces generan la URL archivada. Todos los enlaces con una ruta posterior a `/banca-online-2026/` redirigen a `/banca-online-2026` (303), sin conservar parámetros ni procesar cobros del flujo anterior. El archivo conserva sus propias rutas de pago.
 
 `/banca-online-2026` abre ahora el pago rápido en EUR. El acceso administrativo anterior `/admin/banca-online-2026` lleva a los pagos rápidos por conciliar, conservando su autorización financiera. El estado y los retornos Stripe mantienen `/pago-rapido/{token}` para no cambiar las solicitudes idempotentes existentes y permitir consultar un pago confirmado. No se eliminan datos ni se modifican pagos históricos.
+
+
+## Dónde se guarda y cómo consultar (24 de diciembre de 2026)
+
+- El listado Stripe consulta cargos externos `ch_` directamente; no crea por sí mismo comprobantes locales.
+- `quick_payments.payment_concept` guarda el concepto original cifrado. `payment_details` guarda cifrados los datos de beneficiario, servicio, tipo y referencia. Pagador y beneficiario son independientes.
+- `quick_payments.payment_intent_id` enlaza la operación Stripe `pi_`; `matched_client_id` y `factura_id` enlazan representado y comprobante. `reconciliation_status` distingue `completed`, `needs_review` y `failed`.
+- `facturas` guarda el comprobante y `compras` su línea pagada con `source=quick_payment`, concepto, referencia y `paid_at`. Se muestra en las finanzas y comprobantes del COS. Se conserva el concepto original de comprobantes ya emitidos.
+- El concepto, beneficiario (nombre/correo, sin documento), servicio, tipo y referencia se incluyen en `metadata` tanto de Checkout Session como de PaymentIntent para las automatizaciones Stripe existentes. El pasaporte no se envía a Stripe. No se deduce ni se crea un negocio/fase/cotización por un texto libre.
+
+Administración dispone de CSV en **Finanzas > Conciliar pagos rápidos > Exportar datos de pagos**. Es una descarga privada y neutraliza fórmulas de hoja de cálculo.
+
+Para n8n/Monday se añadió `GET /api/v1/payments/quick-payments`, con un Bearer token de usuario interno con ability `payments:read` y permiso `admin.payments`. No acepta cuentas Cliente, aunque también tengan roles internos. Parámetros: `updated_since` (fecha/hora ISO), `per_page` (1–100) y `page`. Devuelve referencia estable, `stripe_payment_intent`, pagador/beneficiario, servicio, concepto, tipo, referencia de cotización, importe en céntimos, moneda, fechas, cliente, comprobante y estado de aviso/conciliación. Omite documento, token del enlace privado, URL de Checkout y notas internas. Los actores sin autorización de revisión de expedientes reciben solamente pagos asociados a representados visibles; un administrador revisor puede consultar también los pendientes de asociación. Consumir todas las páginas y deduplicar por referencia; usar `updated_at` para recoger cambios posteriores. La conexión de un workflow n8n se configura en ese sistema; este cambio no crea credenciales ni activa proveedores.
+
+### Recuperar pagos anteriores
+
+`php artisan payments:reconcile-quick` consulta sesiones pendientes con la pasarela existente, reintenta registro COS y avisos de pagos confirmados. El scheduler ya lo ejecuta cada cinco minutos; verificar que se ejecute en el servidor. No crea nuevos cobros ni duplica comprobantes. Los pagos anteriores sin datos explícitos del beneficiario no se asignan al correo del pagador: quedan para revisión en el listado, con el concepto original recuperable en la vista, CSV y API autorizados. Al vincularlos manualmente se emite su comprobante una sola vez. Nunca reconstruir un beneficiario, servicio o concepto únicamente a partir del importe o del nombre de una landing. Si un cargo de Stripe no tiene registro `quick_payments` y sesión asociada, requiere investigación por referencia exacta antes de crear datos.
+
+Los avisos existentes ahora incluyen beneficiario, servicio, tipo, referencia y resultado del registro COS. Un fallo de correo mantiene el cobro confirmado y se reintenta; `notification_sent_at` registra envío al transporte, no garantiza entrega final al buzón.
+
+
+### Conciliación directa en Monday, igual que `/pay`
+
+Cada comprobante `quick_payment` confirmado encola `compras.metadata.crm_payment_sync.providers.monday` usando el mismo consumidor `cos:sync-monday-sales` que los pagos de `/pay`. No depende de que n8n consulte la API. Se reutilizan `services.monday.sales_board_id`, `sales_group_id`, el token y `cos_sales_enabled` existentes; no se activan servicios ni se crean credenciales nuevas. El scheduler existente procesa la cola cada minuto. El registro conserva beneficiario, pagador si es tercero, importe EUR, servicio/concepto, referencia de cotización, PaymentIntent y comprobante original.
+
+Monday valida la correspondencia única entre pago live, cliente, comprobante y recibo. Busca primero por la referencia exacta de pasarela, conserva la intención antes de crear y recupera un identificador existente cuando la respuesta fue incierta. No repite el POST a ciegas ni genera otro cobro o comprobante. Revalida bloqueo y roles del beneficiario inmediatamente antes de consultar o crear en Monday. Un fallo externo queda en reintento/revisión sin revertir el comprobante del COS.
+
+El administrador ve el estado de Monday junto al aviso por correo en Banca Online; el estado también se muestra en los pagos del COS mediante el parcial existente. La API/CSV devuelven `monday_status` y `monday_item_id`; el filtro incremental considera cambios del recibo y `updated_at` devuelve la fecha efectiva más reciente entre pago y recibo. Las fechas ISO de consulta se normalizan a la zona de almacenamiento de la App.
+
+Para recuperar un comprobante concreto con la herramienta existente: `php artisan cos:sync-monday-sales --invoice=ID` revisa sin escribir; `--write` permite procesarlo tras validar sus datos. No se ejecutaron operaciones de producción durante este cambio. El procesamiento periódico usa `cos:sync-monday-sales --pending --write --limit=10`; revisar el scheduler y el destino existentes al desplegar.

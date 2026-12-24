@@ -14,18 +14,34 @@ class QuickPaymentCheckout
         abort_unless($this->configured(),503,'La pasarela no está disponible en este momento.');
         $minor=StripeMoney::minor($data['amount'],'EUR');
         if($minor<100||$minor>10000000)throw ValidationException::withMessages(['amount'=>'El importe debe estar entre 1 y 100.000 EUR.']);
-        $payment=QuickPayment::firstOrCreate(['token_hash'=>hash('sha256',$data['request_key'])],[
+        $attributes = [
             'payment_concept'=>$data['payment_concept'],'uuid'=>(string)Str::uuid(),'payer_name'=>$data['payer_name'],'payer_email'=>mb_strtolower($data['payer_email']),
             'amount_minor'=>$minor,'currency'=>'EUR','stripe_mode'=>$this->mode(),'checkout_started_at'=>now(),
-        ]);
+        ];
+        if (isset($data['payment_details'])) $attributes['payment_details'] = $data['payment_details'];
+        $payment=QuickPayment::firstOrCreate(['token_hash'=>hash('sha256',$data['request_key'])], $attributes);
         abort_unless($payment->payer_name===$data['payer_name'] && $payment->payer_email===mb_strtolower($data['payer_email']) && $payment->amount_minor===$minor && ($payment->payment_concept===null || $payment->payment_concept===$data['payment_concept']),409,'La referencia ya corresponde a otro pago. Abre un formulario nuevo.');
+        abort_unless(($payment->payment_details ?? null) === ($data['payment_details'] ?? null), 409, 'La referencia ya corresponde a otro beneficiario o servicio. Abre un formulario nuevo.');
         abort_unless($payment->stripe_mode===$this->mode(),409,'Este intento necesita revisión.');
         if($payment->checkout_session_id||$payment->status==='paid')return $payment;
         abort_if($payment->checkout_started_at->lt(now()->subHours(23)),409,'Este intento necesita revisión antes de volver a cobrar.');
+        $details = $payment->payment_details ?? [];
+        // These fields reach PaymentIntent as well as Checkout for existing Stripe/n8n automations.
+        // The beneficiary's passport remains encrypted in the App; it is never sent to Stripe metadata.
+        $metadata = array_filter([
+            'sefar_flow' => 'quick_payment', 'quick_payment' => $payment->uuid,
+            'payment_concept' => $payment->payment_concept,
+            'beneficiary_type' => $details['beneficiary_type'] ?? null,
+            'beneficiary_name' => $details['beneficiary_name'] ?? null,
+            'beneficiary_email' => $details['beneficiary_email'] ?? null,
+            'service_label' => $details['service_label'] ?? null,
+            'payment_kind' => $details['payment_kind'] ?? null,
+            'quote_reference' => $details['quote_reference'] ?? null,
+        ], fn ($value) => $value !== null && $value !== '');
         $session=$this->stripe->create([
             'mode'=>'payment','allowed_payment_method_types'=>['card'],'customer_email'=>$payment->payer_email,'client_reference_id'=>$payment->uuid,
-            'metadata'=>['sefar_flow'=>'quick_payment','quick_payment'=>$payment->uuid],
-            'payment_intent_data'=>['metadata'=>['sefar_flow'=>'quick_payment','quick_payment'=>$payment->uuid],'receipt_email'=>$payment->payer_email],
+            'metadata'=>$metadata,
+            'payment_intent_data'=>['metadata'=>$metadata,'receipt_email'=>$payment->payer_email],
             'line_items'=>[['quantity'=>1,'price_data'=>['currency'=>'eur','unit_amount'=>$payment->amount_minor,'product_data'=>array_filter(['name'=>'Pago a Sefar Universal','description'=>$payment->payment_concept],fn($value)=>$value!==null)]]],
             'success_url'=>route('quick-payments.status',$data['request_key']),
             'cancel_url'=>route('quick-payments.status',$data['request_key']),
@@ -41,7 +57,10 @@ class QuickPaymentCheckout
     }
     public function refresh(QuickPayment $payment): QuickPayment
     {
-        if($payment->status==='paid')return $payment;
+        if($payment->status==='paid') {
+            $this->reconcile($payment->id);
+            return $payment->fresh();
+        }
         if($payment->checkout_session_id && $payment->stripe_mode===$this->mode()) {
             $session=$this->stripe->retrieve($payment->checkout_session_id);
             $this->confirm($session);
@@ -64,6 +83,7 @@ class QuickPaymentCheckout
             if($row->status==='paid')return $row->payment_intent_id===$session['payment_intent'];
             $row->update(['status'=>'paid','paid_at'=>now(),'payment_intent_id'=>$session['payment_intent']]);return true;
         });
+        if ($valid) $this->reconcile($payment->id);
         // Notify the team after the HTTP response; the verified payment must not wait for SMTP.
         // The scheduled reconciler remains the fallback if the process stops or mail fails.
         if($valid && !$payment->fresh()->notification_sent_at) {
@@ -71,6 +91,16 @@ class QuickPaymentCheckout
             catch (\Throwable $exception) { \Log::warning('Aviso de pago rápido pendiente.',['error_type'=>get_class($exception)]); }
         }
         return $valid;
+    }
+    public function reconcile(int $id): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('quick_payments', 'payment_details')) return;
+        try {
+            app(\App\Services\Payments\QuickPaymentReconciliation::class)->reconcile($id);
+        } catch (\Throwable $exception) {
+            QuickPayment::whereKey($id)->update(['reconciliation_status' => 'failed', 'reconciliation_checked_at' => now()]);
+            \Log::warning('Quick payment COS reconciliation pending.', ['payment_id' => $id, 'error_type' => $exception::class]);
+        }
     }
     public function notify(int $id): void
     {

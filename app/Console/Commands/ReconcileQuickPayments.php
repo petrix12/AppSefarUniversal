@@ -11,6 +11,12 @@ class ReconcileQuickPayments extends Command
     public function handle(QuickPaymentCheckout $checkout): int
     {
         if(!Schema::hasTable('quick_payments')||!$checkout->configured())return self::SUCCESS;
+        if (Schema::hasColumn('quick_payments', 'reconciliation_status')) {
+            QuickPayment::where('status', 'paid')->where('stripe_mode', $checkout->mode())
+                ->where(fn ($q) => $q->whereNull('factura_id')->orWhereNull('reconciliation_status')->orWhere('reconciliation_status', '!=', 'completed'))
+                ->orderBy('reconciliation_checked_at')->orderBy('id')->limit(100)->get()
+                ->each(fn ($payment) => $checkout->reconcile($payment->id));
+        }
         QuickPayment::where('status','paid')->whereNull('notification_sent_at')->orderBy('id')->chunkById(100,function($rows)use($checkout):void {
             foreach($rows as $payment)$checkout->notify($payment->id);
         });

@@ -27,6 +27,9 @@ use App\Http\Middleware\EnsureMcpReadToken;
 
 // Las rutas de negocio requieren sesión/token; los receptores firmados se declaran aparte al final.
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/v1/payments/quick-payments', \App\Http\Controllers\Api\QuickPaymentReadController::class)
+        ->middleware([EnsureInternalApiToken::class.':payments:read', 'throttle:60,1'])
+        ->name('api.quick-payments.index');
     Route::post('/v1/communications/external', \App\Http\Controllers\Api\ExternalCommunicationController::class)
         ->middleware([EnsureInternalApiToken::class.':communications:ingest','throttle:60,1'])
         ->name('api.communications.external');
