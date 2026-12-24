@@ -110,7 +110,7 @@ class GoogleAuthenticationTest extends TestCase
         $roles = $user->getRoleNames()->all();
         $this->get(route('login.google.redirect'))->assertRedirect();
         $oldSessionId = session()->getId();
-        $this->googleCallback()->assertRedirect('/');
+        $this->googleCallback()->assertRedirect(route('clientes.status'));
         $this->assertAuthenticatedAs($user); $this->assertNotSame($oldSessionId, session()->getId());
         $this->assertSame('123456789', $user->fresh()->googleIdentity->google_id);
         $this->assertSame($roles, $user->fresh()->getRoleNames()->all()); $this->assertSame(2, (int) $user->fresh()->pay);
@@ -125,16 +125,35 @@ class GoogleAuthenticationTest extends TestCase
     {
         $user = User::factory()->create(['email' => 'person@example.test']);
         $this->get(route('login.google.redirect'));
-        $this->googleCallback(['email' => $user->email, 'hd' => 'example.test'])->assertRedirect('/');
+        $this->googleCallback(['email' => $user->email, 'hd' => 'example.test'])->assertRedirect(route('clientes.status'));
         $this->assertAuthenticatedAs($user); $this->assertSame('123456789', $user->fresh()->googleIdentity->google_id);
         $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_existing_client_logs_in_directly_to_the_cos_instead_of_an_old_payment_url(): void
+    {
+        $user = User::factory()->create(['email' => 'person@gmail.com', 'pay' => 0])->syncRoles('Cliente');
+        $this->withSession(['url.intended' => route('clientes.pay')])->get(route('login.google.redirect'));
+        $this->googleCallback()->assertRedirect(route('clientes.status'))->assertSessionMissing('url.intended');
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame(0, (int) $user->fresh()->pay);
+        $this->assertDatabaseCount('compras', 0);
+    }
+
+    public function test_internal_google_login_keeps_the_intended_destination(): void
+    {
+        \Spatie\Permission\Models\Role::findOrCreate('Administrador');
+        $user = User::factory()->create(['email' => 'person@gmail.com'])->syncRoles('Administrador');
+        $this->withSession(['url.intended' => url('/users')])->get(route('login.google.redirect'));
+        $this->googleCallback()->assertRedirect(url('/users'));
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_a_linked_google_subject_keeps_the_same_account_even_if_google_changes_its_email(): void
     {
         $user = User::factory()->create(['email' => 'old@example.test']); $user->googleIdentity()->create(['google_id' => '123456789']);
         $this->get(route('login.google.redirect'));
-        $this->googleCallback(['email' => 'new@gmail.com'])->assertRedirect('/');
+        $this->googleCallback(['email' => 'new@gmail.com'])->assertRedirect(route('clientes.status'));
         $this->assertAuthenticatedAs($user); $this->assertSame('old@example.test', $user->fresh()->email);
         $this->assertDatabaseCount('users', 1);
     }
@@ -271,7 +290,7 @@ class GoogleAuthenticationTest extends TestCase
         $this->assertGuest(); $this->assertNull($user->fresh()->googleIdentity);
         $this->post('/login', ['email' => $user->email, 'password' => 'wrong-password'])->assertSessionHasErrors('email');
         $this->assertNull($user->fresh()->googleIdentity);
-        $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect('/');
+        $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect(route('clientes.status'));
         $this->assertAuthenticatedAs($user); $this->assertSame('123456789', $user->fresh()->googleIdentity->google_id);
     }
 
@@ -282,7 +301,7 @@ class GoogleAuthenticationTest extends TestCase
         $this->get(route('login.google.redirect'));
         $this->googleCallback()->assertRedirect(route('two-factor.login'))->assertSessionHas('login.id', $user->id);
         $this->assertGuest();
-        $this->post('/two-factor-challenge', ['recovery_code' => 'recovery-test'])->assertRedirect('/');
+        $this->post('/two-factor-challenge', ['recovery_code' => 'recovery-test'])->assertRedirect(route('clientes.status'));
         $this->assertAuthenticatedAs($user);
     }
 
@@ -293,7 +312,7 @@ class GoogleAuthenticationTest extends TestCase
         $this->get(route('login.google.redirect')); $this->googleCallback(['email' => $user->email]);
         $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect(route('two-factor.login'));
         $this->assertGuest(); $this->assertNull($user->fresh()->googleIdentity);
-        $this->post('/two-factor-challenge', ['recovery_code' => 'link-recovery'])->assertRedirect('/');
+        $this->post('/two-factor-challenge', ['recovery_code' => 'link-recovery'])->assertRedirect(route('clientes.status'));
         $this->assertAuthenticatedAs($user); $this->assertSame('123456789', $user->fresh()->googleIdentity->google_id);
     }
 
@@ -327,7 +346,7 @@ class GoogleAuthenticationTest extends TestCase
         $this->withMiddleware(AuditRequests::class);
         User::factory()->create(['email' => 'person@gmail.com']);
         $this->get(route('login.google.redirect')); $state = session('state');
-        $this->googleCallback()->assertRedirect('/');
+        $this->googleCallback()->assertRedirect(route('clientes.status'));
         $url = \App\Models\RequestAudit::where('route_name', 'register.v2.google.callback')->sole()->url;
         $this->assertStringNotContainsString('synthetic-code', $url); $this->assertStringNotContainsString($state, $url);
         $this->assertStringNotContainsString('code=', $url); $this->assertStringNotContainsString('state=', $url);

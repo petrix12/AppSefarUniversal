@@ -78,7 +78,8 @@ class GoogleAuthenticationController extends Controller
                 }
                 Auth::login($existingUser);
                 $request->session()->regenerate();
-                return redirect()->intended(RouteServiceProvider::HOME);
+                return \App\Support\ClientLoginRedirect::response($request)
+                    ?? redirect()->intended(RouteServiceProvider::HOME);
             }
             $request->session()->forget('google_oauth_flow');
             $request->session()->put(GoogleAuthenticationService::REGISTRATION, $profile);

@@ -19,6 +19,7 @@
 
     <div class="alert alert-info">
         Busca al representado y selecciona su presupuesto para aplicar un pago confirmado al saldo. La conciliación reutiliza el pago y su comprobante: no realiza otro cobro. Si el pago corresponde a otro concepto, puedes asociarlo solo al representado.
+        <span class="d-block mt-1">El aviso al equipo se envía al confirmar el pago; la factura se genera al conciliarlo con el representado.</span>
     </div>
 
     <div class="card">
@@ -54,6 +55,7 @@
                         <th scope="col">Pagador</th>
                         <th scope="col">Concepto indicado</th><th scope="col">Importe</th>
                         <th scope="col">Estado</th>
+                        <th scope="col">Aviso al equipo</th>
                         <th scope="col">Cliente asociado</th>
                         <th scope="col">Asociación manual</th>
                     </tr>
@@ -75,6 +77,16 @@
                                     <span class="badge badge-warning">Pendiente</span>
                                 @else
                                     <span class="badge badge-secondary">{{ ucfirst($payment->status) }}</span>
+                                @endif
+                            </td>
+                            <td>
+                                @if($payment->notification_sent_at)
+                                    <span class="badge badge-success">Aviso enviado</span>
+                                    <small class="d-block text-muted">{{ $payment->notification_sent_at->timezone('America/Caracas')->format('d/m/Y H:i') }}</small>
+                                @elseif($payment->notification_failed)
+                                    <span class="badge badge-warning">Aviso fallido · reintento pendiente</span>
+                                @else
+                                    <span class="badge badge-secondary">Aviso pendiente</span>
                                 @endif
                             </td>
                             <td>
@@ -141,7 +153,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="text-center text-muted p-4">Todavía no hay pagos rápidos.</td></tr>
+                        <tr><td colspan="8" class="text-center text-muted p-4">Todavía no hay pagos rápidos.</td></tr>
                     @endforelse
                 </tbody>
             </table>

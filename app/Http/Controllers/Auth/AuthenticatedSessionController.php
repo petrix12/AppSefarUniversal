@@ -32,7 +32,8 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(RouteServiceProvider::HOME);
+        return \App\Support\ClientLoginRedirect::response($request)
+            ?? redirect()->intended(RouteServiceProvider::HOME);
     }
 
     /**

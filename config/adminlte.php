@@ -520,6 +520,7 @@ return [
                     'icon_color' => 'white',
                     'can' => 'admin.payments',
                     'submenu' => [
+                        ['text' => 'Banner del COS', 'icon' => 'fa-fw fas fa-image', 'route' => 'admin.cos-banner.edit', 'can' => 'administrador'],
                         ['text' => 'Visitas a COS', 'icon' => 'fa-fw fas fa-chart-line', 'icon_color' => 'white', 'url' => 'cosvisitas', 'can' => 'cosvisitas.index'],
                         ['text' => 'Textos del COS', 'icon' => 'fa-fw fas fa-edit', 'icon_color' => 'white', 'url' => 'admin/procesos', 'can' => 'cosvisitas.index'],
                     ],

@@ -12,6 +12,8 @@ class QuickPaymentsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Payment fixtures intentionally use reserved email domains; anti-spam rules have their own tests.
+        config(['registration_security.blocked_email_terms' => [], 'registration_security.blocked_email_domains' => []]);
         config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array','session.driver'=>'array',
             'services.stripe.secret'=>'sk_test_fixture','services.stripe.quick_payment_webhook_secret'=>'whsec_test','app.key'=>'base64:'.base64_encode(str_repeat('q',32))]);
         DB::purge('sqlite');Http::preventStrayRequests();Mail::fake();
@@ -165,6 +167,18 @@ class QuickPaymentsTest extends TestCase
         $this->assertDatabaseCount('compras',1);
         $this->post(route('quick-payments.admin.match',$p),['payment_concept'=>'Investigación genealógica','client_id'=>$this->actor('Cliente')->id,'note'=>'Otro'])->assertConflict();
     }
+    public function test_administration_can_distinguish_pending_failed_and_sent_payment_notices(): void
+    {
+        $payment = $this->payment(['status' => 'paid', 'paid_at' => now(), 'payment_intent_id' => 'pi_fixture']);
+        $this->actingAs($this->actor('Administrador'))->get(route('quick-payments.admin.index'))
+            ->assertOk()->assertSee('Aviso al equipo')->assertSee('Aviso pendiente');
+        $payment->update(['notification_failed' => true]);
+        $this->get(route('quick-payments.admin.index'))->assertOk()->assertSee('Aviso fallido · reintento pendiente');
+        $payment->update(['notification_sent_at' => now(), 'notification_failed' => false]);
+        $this->get(route('quick-payments.admin.index'))->assertOk()->assertSee('Aviso enviado')->assertDontSee('Aviso pendiente');
+        Mail::assertNothingSent();
+    }
+
     public function test_invalid_amounts_and_unconfirmed_matches_are_rejected(): void
     {
         $this->mock(QuickPaymentStripeGateway::class)->shouldNotReceive('create');

@@ -845,6 +845,10 @@
                     @endif
 
                     @if($rolId === 5)
+                        @include('crud.users.partials.cos-banner')
+                    @endif
+
+                    @if($rolId === 5)
                         @php
                             $nextPhasePurchase = collect($activePhasePurchases ?? [])->first();
                         @endphp

@@ -304,11 +304,7 @@ class ClientRouteAccessTest extends TestCase
     {
         $client = $this->actor();
         $client->assignRole('Administrador');
-        $this->partialMock(\App\Http\Controllers\Controller::class)
-            ->shouldAllowMockingProtectedMethods()
-            ->shouldReceive('clientOnboardingRoute')->once()->andReturn('clientes.pay');
-
-        $this->actingAs($client)->get('/')->assertRedirect(route('clientes.pay'));
+        $this->actingAs($client)->get('/')->assertRedirect(route('clientes.status'));
     }
 
     public function test_internal_tree_file_requests_keep_their_existing_permissions(): void
