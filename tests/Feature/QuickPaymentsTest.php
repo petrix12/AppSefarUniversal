@@ -17,6 +17,8 @@ class QuickPaymentsTest extends TestCase
         config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array','session.driver'=>'array',
             'services.stripe.secret'=>'sk_test_fixture','services.stripe.quick_payment_webhook_secret'=>'whsec_test','app.key'=>'base64:'.base64_encode(str_repeat('q',32))]);
         DB::purge('sqlite');Http::preventStrayRequests();Mail::fake();
+        $this->mock(\App\Services\QuickPaymentAccounting::class)->shouldReceive('enrich')
+            ->andReturnUsing(fn (QuickPayment $payment) => $payment);
         Schema::create('users',function(Blueprint $t):void{$t->id();$t->string('name');$t->string('email');$t->string('password')->nullable();$t->timestamps();});
         require_once database_path('migrations/2021_03_08_173429_create_permission_tables.php');(new \CreatePermissionTables)->up();
         (require database_path('migrations/2026_12_14_100000_create_quick_payments_table.php'))->up();
@@ -112,6 +114,8 @@ class QuickPaymentsTest extends TestCase
             $this->assertSame('/v1/checkout/sessions',parse_url($url,PHP_URL_PATH));
             $this->assertArrayNotHasKey('payment_method_types',$params);
             $this->assertSame(['card'],$params['allowed_payment_method_types']);
+            $this->assertSame('required', $params['billing_address_collection']);
+            $this->assertSame('always', $params['customer_creation']);
             $this->assertSame(12300,$params['line_items'][0]['price_data']['unit_amount']);
             $this->assertSame('eur',$params['line_items'][0]['price_data']['currency']);
             return [json_encode(['id'=>'cs_test_supported','object'=>'checkout.session','livemode'=>false,
@@ -144,6 +148,32 @@ class QuickPaymentsTest extends TestCase
         $this->assertNotNull($p->fresh()->notification_sent_at);
         Mail::assertSent(QuickPaymentReceived::class,1);$this->assertDatabaseCount('users',0);
     }
+    public function test_accounting_notification_contains_verified_billing_and_beneficiaries(): void
+    {
+        Bus::fake();
+        $p = $this->payment(['payment_details' => ['beneficiary_type' => 'group', 'beneficiaries' => [
+            ['name' => 'Persona Uno', 'passport' => 'DOC-101', 'amount_minor' => 25000],
+            ['name' => 'Persona Dos', 'passport' => 'DOC-202', 'amount_minor' => 25000],
+        ]]]);
+        $session = $this->stripeSession($p, ['customer' => 'cus_accounting', 'customer_details' => [
+            'name' => 'Titular Stripe', 'email' => 'billing@example.test',
+            'address' => ['line1' => 'Calle de prueba', 'city' => 'Lima', 'country' => 'PE'],
+        ]]);
+        $this->webhook($session)->assertOk();
+        $p->refresh();
+        $this->assertSame('cus_accounting', data_get($p->payment_details, 'stripe_accounting.customer_id'));
+        $this->assertStringNotContainsString('Calle de prueba', $p->getRawOriginal('payment_details'));
+        app(QuickPaymentCheckout::class)->notify($p->id);
+        Mail::assertSent(QuickPaymentReceived::class, fn ($mail) => $mail->hasTo('contabilidad@sefarvzla.com'));
+        $html = (new QuickPaymentReceived($p))->render();
+        foreach (['Persona Uno', 'Persona Dos', 'DOC-101', 'DOC-202', '250', 'Titular Stripe', 'billing@example.test', 'Calle de prueba', 'cus_accounting'] as $value) {
+            $this->assertStringContainsString($value, $html);
+        }
+        $this->webhook($session)->assertOk();
+        app(QuickPaymentCheckout::class)->notify($p->id);
+        Mail::assertSent(QuickPaymentReceived::class, 1);
+    }
+
     public function test_return_url_does_not_trust_browser_claims_and_private_tokens_are_required(): void
     {
         $p=$this->payment();$this->mock(QuickPaymentStripeGateway::class)->shouldReceive('retrieve')->with($p->checkout_session_id)->once()->andReturn($this->stripeSession($p,['payment_status'=>'unpaid','status'=>'open']));

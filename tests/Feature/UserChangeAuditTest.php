@@ -48,4 +48,16 @@ class UserChangeAuditTest extends TestCase
         $this->assertSame('[oculto]', $audit->old_values['password_md5']);
         $this->assertSame('[oculto]', $audit->new_values['password_md5']);
     }
+
+    public function test_a_cached_user_update_after_deletion_cannot_create_an_orphan_audit(): void
+    {
+        $client = User::factory()->create();
+        $cached = $client->fresh();
+        $client->delete();
+
+        $cached->update(['remember_token' => 'rotated-after-deletion']);
+
+        $this->assertDatabaseMissing('users', ['id' => $client->id]);
+        $this->assertDatabaseCount('user_change_audits', 0);
+    }
 }

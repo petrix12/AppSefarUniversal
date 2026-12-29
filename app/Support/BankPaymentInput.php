@@ -7,9 +7,9 @@ use Illuminate\Http\Request;
 final class BankPaymentInput
 {
     private const FIELDS = ['_token', 'cf-turnstile-response', 'registration_website', 'website',
-        'request_key', 'payer_name', 'payer_email', 'payment_concept', 'amount', 'form_version', 'checkout_ui',
+        'request_key', 'payer_name', 'payer_email', 'payer_document', 'payment_concept', 'amount', 'form_version', 'checkout_ui',
         'beneficiary_type', 'beneficiary_name', 'beneficiary_email', 'beneficiary_passport', 'beneficiaries',
-        'service_label', 'payment_kind', 'quote_reference'];
+        'service_label', 'payment_kind', 'quote_reference', 'process_phase'];
 
     public static function sanitize(Request $request)
     {

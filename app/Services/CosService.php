@@ -195,14 +195,14 @@ class CosService
             // La fecha de carga del informe inicia la revisión del expediente (hito 2).
             [
                 'name' => 'Informe Cargado Recientemente',
-                'condition' => fn() => $this->isInformeCargadoReciente(),
+                'condition' => fn() => $certificadoDescargado === 0 && $this->isInformeCargadoReciente(),
                 'stepGen' => 15,
-                'stepJur' => 1,
+                'stepJur' => -1,
                 'warning' => null,
             ],
             [
                 'name' => 'Informe Cargado - En Revisión',
-                'condition' => fn() => filled($this->negocio->n3__informe_cargado ?? null),
+                'condition' => fn() => $certificadoDescargado === 0 && filled($this->negocio->n3__informe_cargado ?? null),
                 'stepGen' => 16,
                 'stepJur' => 1,
                 'warning' => null,
@@ -236,7 +236,7 @@ class CosService
 
             [
                 'name'      => 'Certificado Descargado',
-                'condition' => fn() => isset($this->negocio->n4__certificado_descargado),
+                'condition' => fn() => filled($this->negocio->n4__certificado_descargado ?? null),
                 'stepGen'   => $this->totalStepsGen - 1,   // ← TODA la línea gen completa
                 'stepJur'   => -1,
                 'warning'   => null,
@@ -995,7 +995,7 @@ class CosService
         //dd($this->negocio->n4__certificado_descargado);
 
         // Española Sefardí: lógica original
-        return is_null($this->negocio->n4__certificado_descargado) ? 0 : 1;
+        return filled($this->negocio->n4__certificado_descargado ?? null) ? 1 : 0;
     }
 
     private function isCartaNaturaleza(): bool

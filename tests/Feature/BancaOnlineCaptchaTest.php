@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\BancaOnlineController;
 use App\Http\Middleware\AuditRequests;
 use App\Models\{Compras, QuickPayment, Servicio, User};
-use App\Services\{QuickPaymentStripeGateway, RegistrationSecurity};
+use App\Services\{PublicRegistrationGuard, QuickPaymentStripeGateway, RegistrationSecurity};
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\{Cache, DB, Http, Mail, Queue, Schema};
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -88,6 +88,31 @@ class BancaOnlineCaptchaTest extends TestCase
         $payload['cf-turnstile-response'] = 'fresh-retry';
         $this->post(route('quick-payments.alias.store'), $payload)->assertRedirect('https://checkout.stripe.com/c/pay/bank');
         $this->assertDatabaseCount('quick_payments', 1); $this->assertDatabaseCount('users', 0); Http::assertSentCount(2);
+    }
+
+    public static function publicPaymentRoutes(): array
+    {
+        return [['quick-payments.store'], ['quick-payments.alias.store']];
+    }
+
+    #[DataProvider('publicPaymentRoutes')]
+    public function test_corporate_email_excluded_from_registration_can_pay_with_a_valid_captcha(string $route): void
+    {
+        $this->siteverify();
+        config(['registration_security.blocked_email_terms' => PublicRegistrationGuard::DEFAULT_EMAIL_TERMS,
+            'registration_security.blocked_email_domains' => PublicRegistrationGuard::DEFAULT_EMAIL_DOMAINS]);
+        $this->mock(QuickPaymentStripeGateway::class)->shouldReceive('create')->once()
+            ->withArgs(fn ($payload) => $payload['customer_email'] === 'pagador@sefarvzla.com')
+            ->andReturn(['id' => 'cs_test_corporate', 'livemode' => false, 'url' => 'https://checkout.stripe.com/c/pay/corporate']);
+        $payload = array_replace($this->payload(), ['payer_email' => 'pagador@sefarvzla.com',
+            'cf-turnstile-response' => 'verified-corporate-email']);
+        $this->post(route($route), $payload)->assertRedirect('https://checkout.stripe.com/c/pay/corporate');
+
+        $this->assertSame('pagador@sefarvzla.com', QuickPayment::sole()->payer_email);
+        $this->assertDatabaseCount('quick_payments', 1);
+        $this->assertDatabaseCount('users', 0);
+        Http::assertSentCount(1);
+        Mail::assertNothingOutgoing();
     }
 
     public function test_rejected_verification_preserves_form_data_without_flashing_the_captcha_token(): void
@@ -208,12 +233,12 @@ class BancaOnlineCaptchaTest extends TestCase
         $this->assertDatabaseCount('pending_registrations', 0);
     }
 
-    public function test_a_valid_captcha_does_not_allow_test_names_blocked_emails_or_honeypots_into_quick_payments(): void
+    public function test_a_valid_captcha_does_not_allow_test_names_invalid_emails_or_honeypots_into_quick_payments(): void
     {
         $this->siteverify();
         $this->mock(QuickPaymentStripeGateway::class)->shouldNotReceive('create');
         foreach (['quick-payments.store', 'quick-payments.alias.store'] as $route) {
-            foreach (['payer_name' => 'TEST2 PROBE2', 'payer_email' => 'qa17976502213516658@ex.com', 'registration_website' => 'bot'] as $field => $value) {
+            foreach (['payer_name' => 'TEST2 PROBE2', 'payer_email' => 'correo-sin-arroba', 'registration_website' => 'bot'] as $field => $value) {
                 $this->postJson(route($route), array_replace($this->payload(), [$field => $value, 'cf-turnstile-response' => (string) \Illuminate\Support\Str::uuid()]))
                     ->assertUnprocessable()->assertJsonValidationErrors($field);
             }

@@ -30,6 +30,7 @@ class CrmWebhooksTest extends TestCase
     {
         parent::setUp();
         config(['cache.default' => 'array', 'crm_sync.processing_enabled' => true, 'crm_sync.hubspot.enabled' => true,
+            'crm_sync.hubspot.object_mirror_enabled' => false,
             'cos_snapshot.backfill_progress_path' => sys_get_temp_dir().'/sefar-cos-'.bin2hex(random_bytes(8)).'/progress.json',
             'crm_sync.hubspot.portal_id' => '123', 'crm_sync.hubspot.client_secret' => 'example-secret',
             'crm_sync.hubspot.signature_version' => 'v3', 'crm_sync.teamleader.enabled' => true,
@@ -38,6 +39,10 @@ class CrmWebhooksTest extends TestCase
             'database/migrations/2014_10_12_000000_create_users_table.php',
             'database/migrations/2021_03_08_173429_create_permission_tables.php',
             'database/migrations/2026_11_16_120000_create_crm_webhook_mirrors.php',
+            'database/migrations/2026_11_23_130000_create_crm_object_mirrors.php',
+            'database/migrations/2026_11_24_150000_create_crm_identity_reviews_table.php',
+            'database/migrations/2026_11_23_090000_create_leads_table.php',
+            'database/migrations/2024_12_18_100615_create_negocios_table.php',
         ]])->assertExitCode(0);
         Schema::table('users', function (Blueprint $table) {
             $table->string('tl_id')->nullable();
@@ -167,10 +172,11 @@ class CrmWebhooksTest extends TestCase
         $user = User::factory()->create(['hs_id' => '10', 'nombres' => 'Original'])->assignRole('Cliente');
         $this->source->shouldReceive('contactExists')->once()->with('hubspot', '10')->andReturnTrue();
         $this->source->shouldReceive('contactDeals')->once()->with('hubspot', '10')->andReturn([]);
-        $this->source->shouldNotReceive('contact');
+        $this->source->shouldReceive('contact')->once()->with('hubspot', '10')
+            ->andReturn(['id' => '10', 'properties' => ['firstname' => 'Should not import']]);
         $snapshot = app(CrmContactMirrorService::class)->syncContact('hubspot', '10');
         $this->assertSame('lead', $snapshot->classification);
-        $this->assertNull($snapshot->contact);
+        $this->assertSame('10', $snapshot->contact['id']);
         $this->assertSame('Original', $user->fresh()->nombres);
         $this->assertDatabaseCount('users', 1);
     }
@@ -178,6 +184,7 @@ class CrmWebhooksTest extends TestCase
     public function test_qualified_client_sync_is_idempotent_and_cannot_change_access_or_payment_properties(): void
     {
         $user = User::factory()->create(['hs_id' => '10', 'pay' => 1, 'nombres' => 'Original'])->assignRole('Cliente');
+        \Illuminate\Support\Facades\DB::table('negocios')->insert(['user_id' => $user->id, 'teamleader_id' => 'client-10']);
         $deals = [['id' => '20', 'properties' => ['dealstage' => 'closedlost']]];
         $this->source->shouldReceive('contactExists')->twice()->andReturnTrue();
         $this->source->shouldReceive('contactDeals')->twice()->andReturn($deals);
@@ -185,7 +192,8 @@ class CrmWebhooksTest extends TestCase
             ['id' => '10', 'properties' => ['firstname' => 'Updated', 'pay' => 2, 'password' => 'bad']],
             ['properties' => ['password' => 'bad', 'pay' => 2, 'firstname' => 'Updated'], 'id' => '10'],
         );
-        $this->mock(HubspotDealLocalSyncService::class)->shouldReceive('sync')->once()->withArgs(fn ($client, $rows) => $client->id === $user->id && $rows === $deals)->andReturn([]);
+        $dealSync = $this->mock(HubspotDealLocalSyncService::class);
+        $dealSync->shouldReceive('sync')->once()->withArgs(fn ($client, $rows) => $client->id === $user->id && $rows === $deals)->andReturn([]);
         $this->mock(ClientRestrictionService::class)->shouldReceive('detectHubspotRetirement')->once();
         $service = app(CrmContactMirrorService::class);
         $this->assertSame('client', $service->syncContact('hubspot', '10')->classification);
@@ -217,9 +225,10 @@ class CrmWebhooksTest extends TestCase
             'deal_ids' => ['20'], 'contact' => ['id' => '10'], 'synced_at' => now(), 'content_hash' => 'old']);
         $this->source->shouldReceive('contactExists')->once()->andReturnTrue();
         $this->source->shouldReceive('contactDeals')->once()->andReturn([]);
+        $this->source->shouldReceive('contact')->once()->with('hubspot', '10')->andReturn([]);
         app(CrmContactMirrorService::class)->process('hubspot', ['subscriptionType' => 'deal.deletion', 'objectId' => 20]);
         $this->assertSame('lead', CrmContactSnapshot::first()->classification);
-        $this->assertNull(CrmContactSnapshot::first()->contact);
+        $this->assertSame([], CrmContactSnapshot::first()->contact);
         $this->source->shouldReceive('contactExists')->once()->andReturnFalse();
         $this->assertSame('deleted', app(CrmContactMirrorService::class)->syncContact('hubspot', '10')->classification);
         $this->assertNotNull($user->fresh());
@@ -229,6 +238,7 @@ class CrmWebhooksTest extends TestCase
     {
         $this->source->shouldReceive('contactExists')->once()->with('hubspot', '10')->andReturnTrue();
         $this->source->shouldReceive('contactDeals')->once()->with('hubspot', '10')->andReturn([]);
+        $this->source->shouldReceive('contact')->once()->with('hubspot', '10')->andReturn(['id' => '10', 'properties' => []]);
         app(CrmContactMirrorService::class)->process('hubspot', ['subscriptionType' => 'contact.associationChange',
             'associationType' => 'CONTACT_TO_DEAL', 'fromObjectId' => 10, 'toObjectId' => 20, 'associationRemoved' => true]);
         $this->assertSame('lead', CrmContactSnapshot::first()->classification);

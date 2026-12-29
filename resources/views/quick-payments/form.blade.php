@@ -27,7 +27,9 @@
         <input type="hidden" name="form_version" value="2">
         <input type="hidden" name="request_key" value="{{ old('request_key', $token) }}">
         <label for="payer_name"><span>Nombre de quien realiza el pago</span><input class="form-control @error('payer_name') is-invalid @enderror" id="payer_name" name="payer_name" type="text" maxlength="150" autocomplete="name" value="{{ old('payer_name') }}" required @disabled(!$configured)></label>
-        <label for="payer_email"><span>Correo de quien realiza el pago</span><input class="form-control @error('payer_email') is-invalid @enderror" id="payer_email" name="payer_email" type="email" maxlength="254" autocomplete="email" value="{{ old('payer_email') }}" required @disabled(!$configured)></label>
+        <label for="payer_email"><span>Correo de quien realiza el pago</span><input class="form-control @error('payer_email') is-invalid @enderror" id="payer_email" name="payer_email" type="email" maxlength="254" autocomplete="email" value="{{ old('payer_email') }}" required aria-describedby="payer-email-hint" @disabled(!$configured)></label>
+        <p id="payer-email-hint" class="small text-muted mb-0">Puedes pagar con cualquier correo válido, aunque no esté registrado en el COS. No necesitas verificarlo para realizar el pago.</p>
+        <label for="payer_document"><span>Documento de quien realiza el pago</span><input class="form-control @error('payer_document') is-invalid @enderror" id="payer_document" name="payer_document" type="text" maxlength="100" value="{{ old('payer_document') }}" required @disabled(!$configured)></label>
         <fieldset class="border rounded p-3">
             <legend class="h6 px-1" style="width:auto">¿Para quién es este pago?</legend>
             <label for="beneficiary_type"><span>Persona beneficiaria</span>
@@ -39,11 +41,12 @@
             </label>
             <div id="beneficiary-other-fields">
                 <label for="beneficiary_name"><span>Nombre completo del beneficiario</span><input id="beneficiary_name" name="beneficiary_name" class="form-control" maxlength="150" value="{{ old('beneficiary_name') }}" @disabled(!$configured)></label>
-                <label for="beneficiary_email"><span>Correo del beneficiario en la App</span><input id="beneficiary_email" name="beneficiary_email" class="form-control" type="email" maxlength="254" value="{{ old('beneficiary_email') }}" @disabled(!$configured)></label>
+                <label for="beneficiary_email"><span>Correo del beneficiario</span><input id="beneficiary_email" name="beneficiary_email" class="form-control" type="email" maxlength="254" value="{{ old('beneficiary_email') }}" @disabled(!$configured)></label>
             </div>
             <div id="beneficiary-single-document">
-            <label for="beneficiary_passport"><span>Pasaporte o documento del beneficiario registrado en la App</span><input id="beneficiary_passport" name="beneficiary_passport" class="form-control" maxlength="100" value="{{ old('beneficiary_passport') }}" required @disabled(!$configured) aria-describedby="beneficiary-hint"></label>
-            <p id="beneficiary-hint" class="small text-muted mb-0">Usa los datos del representado que recibe el servicio. Si pagas por varias personas, selecciona esa opción e indica cuánto corresponde a cada una.</p>
+            <label for="beneficiary_passport"><span>Pasaporte o documento del beneficiario</span><input id="beneficiary_passport" name="beneficiary_passport" class="form-control" maxlength="100" value="{{ old('beneficiary_passport') }}" required @disabled(!$configured) aria-describedby="beneficiary-hint"></label>
+            <p id="beneficiary-hint" class="small text-muted mb-0">Indica el documento con el que se registró el beneficiario o su documento actual. Puedes pagar con un correo distinto al registrado; si los datos no coinciden, Administración revisará la asociación del pago. Si pagas por varias personas, selecciona esa opción e indica cuánto corresponde a cada una.</p>
+            <label for="process_phase"><span>Fase del proceso (si corresponde)</span><input id="process_phase" name="process_phase" class="form-control" maxlength="100" value="{{ old('process_phase') }}" @disabled(!$configured)></label>
             </div>
             <div id="beneficiary-group-fields" hidden>
                 <p class="small text-muted">Indica los datos registrados en la App y el importe de cada persona. La suma debe coincidir con el total.</p>
@@ -69,7 +72,9 @@
     <section id="card-payment-section" aria-labelledby="card-payment-title" hidden>
         <h2 id="card-payment-title" class="h5 mt-3">Pago seguro con tarjeta</h2>
         <div id="card-payment-summary" class="payment-summary mb-3"></div>
-        <p class="payment-secure-note">Stripe protege y procesa los datos de tu tarjeta. No se guardan en esta App.</p>
+        <p class="payment-secure-note">Stripe protege y procesa tu tarjeta. Solo conservamos sus últimos cuatro dígitos como referencia del pago.</p>
+        <h3 class="h6">Titular y dirección de facturación</h3>
+        <div id="stripe-billing-address-element" class="mb-3"></div>
         <div id="stripe-payment-element"></div>
         <div id="card-payment-message" class="mt-3" role="status" aria-live="polite"></div>
         <div class="payment-actions">

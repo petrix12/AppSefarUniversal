@@ -26,6 +26,8 @@ class DeleteAccountTest extends TestCase
                         ->call('deleteUser');
 
         $this->assertNull($user->fresh());
+        $this->assertGuest();
+        $this->assertDatabaseCount('user_change_audits', 0);
     }
 
     public function test_correct_password_must_be_provided_before_account_can_be_deleted()

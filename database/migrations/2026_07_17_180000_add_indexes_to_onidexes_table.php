@@ -16,6 +16,10 @@ return new class extends Migration
 
     public function up(): void
     {
+        if (! $this->isMySql()) {
+            return;
+        }
+
         $existing = $this->existingIndexes();
         $clauses = [];
 
@@ -30,6 +34,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (! $this->isMySql()) {
+            return;
+        }
+
         $existing = $this->existingIndexes();
         $clauses = [];
 
@@ -49,6 +57,11 @@ return new class extends Migration
             ->unique()
             ->values()
             ->all();
+    }
+
+    private function isMySql(): bool
+    {
+        return DB::connection(self::CONNECTION)->getDriverName() === 'mysql';
     }
 
     private function indexes(): array

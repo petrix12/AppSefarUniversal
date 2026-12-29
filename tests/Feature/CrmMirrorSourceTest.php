@@ -12,24 +12,30 @@ use Tests\TestCase;
 
 class CrmMirrorSourceTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.hubspot.key' => 'test-token']);
+    }
+
     public function test_hubspot_association_reader_follows_every_page_and_deduplicates_ids(): void
     {
-        $client = Mockery::mock();
-        $client->shouldReceive('apiRequest')->once()->with(Mockery::on(fn ($args) => $args['path'] === '/crm/v4/objects/contacts/10/associations/deals' && ! isset($args['qs']['after'])))
+        $client = Mockery::mock(\GuzzleHttp\ClientInterface::class);
+        $client->shouldReceive('request')->once()->with('GET', 'https://api.hubapi.com/crm/objects/2026-09/contacts/10/associations/deals', Mockery::on(fn ($args) => ! isset($args['query']['after'])))
             ->andReturn(new Response(200, [], json_encode(['results' => [['toObjectId' => 20]], 'paging' => ['next' => ['after' => 'next']]])));
-        $client->shouldReceive('apiRequest')->once()->with(Mockery::on(fn ($args) => $args['qs']['after'] === 'next'))
+        $client->shouldReceive('request')->once()->with('GET', 'https://api.hubapi.com/crm/objects/2026-09/contacts/10/associations/deals', Mockery::on(fn ($args) => $args['query']['after'] === 'next'))
             ->andReturn(new Response(200, [], json_encode(['results' => [['toObjectId' => 20], ['toObjectId' => 21]]])));
         $service = Mockery::mock(HubspotService::class)->makePartial()->shouldAllowMockingProtectedMethods();
-        (new \ReflectionProperty(HubspotService::class, 'hubspot'))->setValue($service, $client);
+        $service->shouldReceive('makeHttpClient')->andReturn($client);
         $this->assertSame(['20', '21'], $service->webhookAssociations('contacts', '10', 'deals'));
     }
 
     public function test_invalid_association_response_is_not_treated_as_a_lead(): void
     {
-        $client = Mockery::mock();
-        $client->shouldReceive('apiRequest')->once()->andReturn(new Response(200, [], '{}'));
+        $client = Mockery::mock(\GuzzleHttp\ClientInterface::class);
+        $client->shouldReceive('request')->once()->andReturn(new Response(200, [], '{}'));
         $service = Mockery::mock(HubspotService::class)->makePartial()->shouldAllowMockingProtectedMethods();
-        (new \ReflectionProperty(HubspotService::class, 'hubspot'))->setValue($service, $client);
+        $service->shouldReceive('makeHttpClient')->once()->andReturn($client);
         $this->expectException(\UnexpectedValueException::class);
         $service->webhookAssociations('contacts', '10', 'deals');
     }

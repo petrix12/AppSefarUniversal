@@ -38,7 +38,9 @@ class QuickPaymentCheckout
         if (isset($data['payment_details'])) $attributes['payment_details'] = $data['payment_details'];
         $payment=QuickPayment::firstOrCreate(['token_hash'=>hash('sha256',$data['request_key'])], $attributes);
         abort_unless($payment->payer_name===$data['payer_name'] && $payment->payer_email===mb_strtolower($data['payer_email']) && $payment->amount_minor===$minor && ($payment->payment_concept===null || $payment->payment_concept===$data['payment_concept']),409,'La referencia ya corresponde a otro pago. Abre un formulario nuevo.');
-        abort_unless(($payment->payment_details ?? null) === ($data['payment_details'] ?? null), 409, 'La referencia ya corresponde a otro beneficiario o servicio. Abre un formulario nuevo.');
+        // Verified Stripe enrichment is not part of the submitted form identity.
+        $submittedDetails = \Illuminate\Support\Arr::except($payment->payment_details ?? [], ['stripe_accounting']);
+        abort_unless($submittedDetails === ($data['payment_details'] ?? []), 409, 'La referencia ya corresponde a otro beneficiario o servicio. Abre un formulario nuevo.');
         if (\Illuminate\Support\Facades\Schema::hasColumn('quick_payments', 'checkout_ui')) {
             abort_unless($payment->checkout_ui === $uiMode, 409, 'La referencia ya corresponde a otra forma de pago. Abre un formulario nuevo.');
         } elseif ($uiMode === 'elements') abort(503, 'El pago integrado no está disponible en este momento.');
@@ -72,6 +74,7 @@ class QuickPaymentCheckout
         }
         $payload = [
             'mode'=>'payment','allowed_payment_method_types'=>['card'],'customer_email'=>$payment->payer_email,'client_reference_id'=>$payment->uuid,
+            'billing_address_collection' => 'required', 'customer_creation' => 'always',
             'metadata'=>$metadata,
             'payment_intent_data'=>['metadata'=>$metadata,'receipt_email'=>$payment->payer_email],
             'line_items'=>[['quantity'=>1,'price_data'=>['currency'=>'eur','unit_amount'=>$payment->amount_minor,'product_data'=>array_filter(['name'=>'Pago a Sefar Universal','description'=>$payment->payment_concept],fn($value)=>$value!==null)]]],
@@ -181,7 +184,19 @@ class QuickPaymentCheckout
                 ||($session['client_reference_id']??null)!==$row->uuid||($session['amount_total']??null)!==$row->amount_minor
                 ||strtoupper($session['currency']??'')!==$row->currency||!preg_match('/^pi_[A-Za-z0-9]+$/D',(string)($session['payment_intent']??'')))return false;
             if($row->status==='paid')return $row->payment_intent_id===$session['payment_intent'];
-            $row->update(['status'=>'paid','paid_at'=>now(),'payment_intent_id'=>$session['payment_intent']]);return true;
+            $details = $row->payment_details ?? [];
+            // Store only accounting fields from the verified session, encrypted with the form details.
+            $details['stripe_accounting'] = [
+                'customer_id' => is_string($session['customer'] ?? null) ? $session['customer'] : null,
+                'name' => data_get($session, 'customer_details.name'),
+                'email' => data_get($session, 'customer_details.email'),
+                'address' => array_intersect_key((array) data_get($session, 'customer_details.address', []), array_flip(['line1', 'line2', 'city', 'state', 'postal_code', 'country'])),
+            ];
+            $attributes = ['status' => 'paid', 'paid_at' => now(), 'payment_intent_id' => $session['payment_intent']];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('quick_payments', 'payment_details')) {
+                $attributes['payment_details'] = $details;
+            }
+            $row->update($attributes);return true;
         });
         if ($valid) $this->reconcile($payment->id);
         // Notify the team after the HTTP response; the verified payment must not wait for SMTP.
@@ -211,7 +226,8 @@ class QuickPaymentCheckout
         });
         if(!$payment)return;
         try {
-            Mail::to(TeamleaderPhasePaymentRecipients::ADDRESSES)->send(new \App\Mail\QuickPaymentReceived($payment));
+            $payment = app(QuickPaymentAccounting::class)->enrich($payment);
+            Mail::to(array_values(array_unique(array_merge(TeamleaderPhasePaymentRecipients::ADDRESSES, ['contabilidad@sefarvzla.com']))))->send(new \App\Mail\QuickPaymentReceived($payment));
             $payment->update(['notification_sent_at'=>now(),'notification_leased_until'=>null,'notification_failed'=>false]);
         } catch(\Throwable){$payment->update(['notification_leased_until'=>null,'notification_failed'=>true]);}
     }

@@ -312,6 +312,7 @@ class PlatformManagementTest extends TestCase
     }
     public function test_admin_booking_uses_available_local_times_and_records_the_meeting_once(): void
     {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-30T12:00:00Z'));
         $this->actingAs($this->admin()); $customer=['id'=>'cli_one','name'=>'Contacto','email'=>'contact@example.invalid'];
         $row=$this->record('kalendia','customers',$customer);
         Http::fake(function($r) use ($customer) {

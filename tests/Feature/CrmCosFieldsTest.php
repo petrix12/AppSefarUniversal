@@ -27,7 +27,7 @@ class CrmCosFieldsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['cache.default' => 'array']);
+        config(['cache.default' => 'array', 'crm_sync.hubspot.object_mirror_enabled' => false]);
         Http::preventStrayRequests();
         $this->artisan('migrate', ['--path' => [
             'database/migrations/2014_10_12_000000_create_users_table.php',

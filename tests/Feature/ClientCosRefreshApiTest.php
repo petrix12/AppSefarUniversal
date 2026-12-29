@@ -294,9 +294,11 @@ class ClientCosRefreshApiTest extends TestCase
             $deal = ['id' => '10', 'properties' => [
                 'dealname' => 'Updated', 'servicio_solicitado' => 'Española Sefardi',
                 'n3__informe_cargado' => now()->toDateString(),
+                'hs_lastmodifieddate' => now()->addSecond()->toIso8601String(),
             ]];
             $certifiedDeal = $deal;
             $certifiedDeal['properties']['n4__certificado_descargado'] = now()->toDateString();
+            $certifiedDeal['properties']['hs_lastmodifieddate'] = now()->addSeconds(2)->toIso8601String();
             $mock->shouldReceive('getDealsByContactId')->with($client->hs_id)->twice()
                 ->andReturn([$deal], [$certifiedDeal]);
         });

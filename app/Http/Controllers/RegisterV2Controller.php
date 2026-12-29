@@ -30,10 +30,6 @@ class RegisterV2Controller extends Controller
     public function index()
     {
         $request = request();
-        if (Auth::check()) {
-            Auth::logout();
-        }
-
         $google = app(GoogleAuthenticationService::class);
         $registrationServices = ! $request->filled('servicio') && \Illuminate\Support\Facades\Schema::hasTable('servicios')
             ? Servicio::orderBy('nombre')->get()->filter(fn ($service) => ($service->tipo ?? 'servicio') === 'servicio'

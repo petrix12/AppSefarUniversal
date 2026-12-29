@@ -286,7 +286,9 @@ class User extends Authenticatable
 
     public static function recordChangeAudit(self $user, array $oldValues, array $newValues): void
     {
-        if (! Schema::hasTable('user_change_audits')) {
+        // Logout may rotate a remember token on a cached instance after the
+        // account has been deleted. Such an update affects no user row.
+        if (! Schema::hasTable('user_change_audits') || ! $user->newQueryWithoutScopes()->whereKey($user->getKey())->exists()) {
             return;
         }
 

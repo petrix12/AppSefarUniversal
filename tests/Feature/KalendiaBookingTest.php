@@ -527,7 +527,7 @@ class KalendiaBookingTest extends TestCase
         [$user, $purchase] = $this->customer();
         $user->forceFill(['contrato' => 0])->save();
         $this->assertFalse(\Illuminate\Support\Facades\Gate::forUser($user)->allows('registration.meeting'));
-        $this->actingAs($user)->get('/')->assertRedirect(route('cliente.contrato'));
+        $this->actingAs($user)->get('/')->assertRedirect(route('clientes.status'));
         $this->get('/mi-reunion')->assertRedirect(route('cliente.contrato'));
         $this->get('/contrato')->assertOk()->assertSee('Al completar el contrato')
             ->assertDontSee('href="'.route('clientes.meeting').'"', false);

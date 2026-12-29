@@ -154,6 +154,7 @@ class CommunicationsTest extends TestCase
 
     public function test_completed_form_and_initial_quote_use_the_same_followup_task_and_interest_notifications(): void
     {
+        $this->person->update(['email' => 'persona@correo.invalid']);
         $this->followupSchema([]);
         $asset=\App\Models\CrmCaptureAsset::create(['slug'=>(string)Str::uuid(),'type'=>'form','name'=>'Solicitud de orientación','title'=>'Formulario','button'=>'Enviar','is_active'=>true,
             'fields'=>[['key'=>'email','type'=>'email','label'=>'Correo','required'=>true]]]);
@@ -860,6 +861,8 @@ class CommunicationsTest extends TestCase
     }
     public function test_secure_mailbox_imports_a_reply_in_read_only_mode_without_fetching_attachments(): void
     {
+        $delivery = $this->sent();
+        $localMessageId = $delivery->mailLog->provider_message_id;
         $atom=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Atom((string)$value);
         $number=fn ($value)=>new \DirectoryTree\ImapEngine\Connection\Tokens\Number((string)$value);
         $nil=fn ()=>new \DirectoryTree\ImapEngine\Connection\Tokens\Nil('NIL');
@@ -868,7 +871,7 @@ class CommunicationsTest extends TestCase
         $fetch=fn ($key,$value)=>new \DirectoryTree\ImapEngine\Collections\ResponseCollection([
             $untagged([$atom('*'),$number(1),$atom('FETCH'),$list([$atom('UID'),$number(101),$atom($key),$value])]),
         ]);
-        $raw="From: represented@example.test\r\nSubject: Consulta\r\nMessage-ID: <secure-reply@example.test>\r\nDate: Fri, 04 Dec 2026 18:00:00 +0000\r\n\r\n";
+        $raw="From: represented@example.test\r\nSubject: Consulta\r\nReferences: <external-parent@example.test> <{$localMessageId}>\r\nIn-Reply-To: <external-one@example.test> <external-two@example.test>\r\nMessage-ID: <secure-reply@example.test>\r\nDate: Fri, 04 Dec 2026 18:00:00 +0000\r\n\r\n";
         $body='Hola, necesito ayuda.';
         $textPart=$list([$atom('TEXT'),$atom('PLAIN'),$list([$atom('CHARSET'),$atom('UTF-8')]),$nil(),$nil(),$atom('7BIT'),$number(strlen($body)),$number(1)]);
         $attachmentPart=$list([$atom('APPLICATION'),$atom('PDF'),$nil(),$nil(),$nil(),$atom('BASE64'),$number(9000000),$nil(),$nil(),$list([$atom('ATTACHMENT'),$nil()])]);
@@ -894,6 +897,9 @@ class CommunicationsTest extends TestCase
         $received=CommunicationMessage::where('direction','in')->sole();
         $this->assertSame($this->person->email,$received->sender_email);
         $this->assertSame($body,$received->body);
+        $this->assertSame($delivery->id, $received->quote_delivery_id);
+        $this->assertStringContainsString($localMessageId, $received->headers['references']);
+        $this->assertStringContainsString('external-two@example.test', $received->headers['in_reply_to']);
         $this->assertTrue($received->headers['has_attachments']);
         $this->assertFalse($received->headers['content_unavailable']);
         $cursor='communications.imap_cursor.'.hash('sha256','imap.gmail.com|app@sefaruniversal.eu|INBOX|1234');
@@ -901,7 +907,7 @@ class CommunicationsTest extends TestCase
         $this->assertNotEmpty(\App\Models\Setting::get('communications.imap_last_sync'));
         $this->assertSame(0,$service->sync($settings));
         $this->assertSame(1,CommunicationMessage::where('direction','in')->count());
-        Http::assertNothingSent(); $this->assertCount(0,$this->messages());
+        Http::assertNothingSent(); $this->assertCount(1,$this->messages());
     }
     public function test_gmail_connection_test_uses_the_sni_capable_client(): void
     {
@@ -955,7 +961,6 @@ class CommunicationsTest extends TestCase
     }
     public function test_mailbox_connection_test_reports_when_the_password_is_missing(): void
     {
-        if (!extension_loaded('imap')) $this->markTestSkipped('La prueba requiere la extensión IMAP.');
         config(['communications.imap.password'=>null]);
         $this->actingAs($this->admin)->from(route('communications.settings'))->put(route('communications.automation'),[
             'summary_prompt'=>'Resumen breve','reply_prompt'=>'Respuesta breve','imap_host'=>'imap.gmail.com','imap_port'=>993,

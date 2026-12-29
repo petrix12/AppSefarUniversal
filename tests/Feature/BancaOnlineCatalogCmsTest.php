@@ -174,6 +174,12 @@ class BancaOnlineCatalogCmsTest extends TestCase
         $catalog->syncBaseCatalog();
 
         $package = Servicio::where('id_hubspot', $catalog->packageHubspotId('espana', 'plan-demo', 'regular'))->firstOrFail();
+        $this->assertSame('Beneficio semilla', $catalog->packageFeatures($package)->first()['name']);
+        $this->assertSame(500.0, $catalog->packageSubtotal($package));
+        $this->assertSame(100.0, $catalog->packageDiscount($package));
+        $this->assertSame(400.0, $catalog->packageTotal($package));
+        $this->assertNotNull($catalog->packageForTier('espana', 'plan-demo', 'regular'));
+
         $metadata = $package->metadata;
         unset(
             $metadata['features'],

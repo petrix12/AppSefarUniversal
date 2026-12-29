@@ -16,6 +16,7 @@
     const csrf = form.querySelector('[name="_token"]').value;
     let data = null;
     let paymentElement = null;
+    let billingAddressElement = null;
     let actions = null;
     let busy = false;
     let paid = false;
@@ -64,7 +65,7 @@
                 input.name = `beneficiaries[${index}][${input.dataset.field}]`;
                 input.id = `recipient-${index}-${input.dataset.field}`;
                 input.closest('label').htmlFor = input.id;
-                input.required = beneficiaryType.value === 'group';
+                input.required = beneficiaryType.value === 'group' && input.dataset.field !== 'process_phase';
                 input.disabled = beneficiaryType.value !== 'group';
             });
             row.querySelector('button').disabled = recipients.children.length <= 2;
@@ -80,8 +81,9 @@
         heading.className = 'h6';
         row.append(heading);
         for (const [field, title, type, max] of [
-            ['name', 'Nombre y apellidos', 'text', 150], ['email', 'Correo registrado en la App', 'email', 254],
-            ['passport', 'Pasaporte o documento registrado', 'text', 100], ['amount', 'Importe para esta persona (EUR)', 'number', 20],
+            ['name', 'Nombre y apellidos', 'text', 150], ['email', 'Correo del beneficiario', 'email', 254],
+            ['passport', 'Pasaporte o documento del beneficiario', 'text', 100], ['amount', 'Importe para esta persona (EUR)', 'number', 20],
+            ['process_phase', 'Fase del proceso (si corresponde)', 'text', 100],
         ]) {
             const label = document.createElement('label');
             const text = document.createElement('span');
@@ -107,6 +109,7 @@
         byId('beneficiary-single-document').hidden = group;
         byId('beneficiary_passport').disabled = group;
         byId('beneficiary_passport').required = !group;
+        byId('process_phase').disabled = group;
         byId('beneficiary-group-fields').hidden = !group;
         if (group) while (recipients.children.length < 2) addPerson();
         renumber();
@@ -124,6 +127,7 @@
         byId('confirmed-payment-summary').textContent = `${money(result.amount_minor, result.currency)} · Referencia: ${result.reference}. Tu pago quedó confirmado. Los comprobantes se registran según los datos de cada beneficiario.`;
         clearCapability();
         paymentElement?.destroy(); paymentElement = null; actions = null; data = null;
+        billingAddressElement?.destroy(); billingAddressElement = null;
     }
     async function checkState() {
         if (!data || polling || paid) return;
@@ -175,13 +179,15 @@
         const checkout = stripe.initCheckoutElementsSdk({
             clientSecret: result.client_secret,
             adaptivePricing: {allowed: false},
-            defaultValues: {email: result.payer.email, billingAddress: {name: result.payer.name}},
+            // The server sets customer_email on the session; Stripe rejects another email update here.
             elementsOptions: {appearance: {theme: 'stripe', variables: {colorPrimary: '#093143', borderRadius: '8px'}}},
         });
         const loaded = await checkout.loadActions();
         if (loaded.type !== 'success') throw new Error(loaded.error?.message || 'No se pudo cargar el pago seguro.');
         actions = loaded.actions;
-        paymentElement = checkout.createPaymentElement({layout: 'accordion', fields: {billingDetails: {email: 'never', phone: 'never'}}});
+        billingAddressElement = checkout.createBillingAddressElement();
+        billingAddressElement.mount('#stripe-billing-address-element');
+        paymentElement = checkout.createPaymentElement({layout: 'accordion', fields: {billingDetails: {name: 'never', address: 'never', email: 'never', phone: 'never'}}});
         paymentElement.mount('#stripe-payment-element');
         confirm.textContent = `Pagar ${money(result.amount_minor, result.currency)}`;
         confirm.disabled = false;
@@ -211,7 +217,7 @@
         busy = true; confirm.disabled = true; edit.disabled = true; errors.hidden = true;
         message.textContent = 'Procesando el pago de forma segura…';
         try {
-            const result = await actions.confirm({redirect: 'if_required', email: data.payer.email});
+            const result = await actions.confirm({redirect: 'if_required'});
             if (result.type === 'error') throw new Error(result.error?.message || 'Revisa los datos de la tarjeta.');
             message.textContent = 'Comprobando la confirmación del pago…';
             await checkState();
@@ -226,7 +232,9 @@
             if (result.status === 'paid') { await checkState(); return; }
             if (result.status !== 'expired' || !/^[a-f0-9]{64}$/.test(result.request_key)) throw new Error('Comprueba el estado del pago antes de preparar otro intento.');
             paymentElement?.destroy(); paymentElement = null; actions = null; data = null;
+            billingAddressElement?.destroy(); billingAddressElement = null;
             byId('stripe-payment-element').replaceChildren();
+            byId('stripe-billing-address-element').replaceChildren();
             form.querySelector('[name="request_key"]').value = result.request_key;
             clearCapability();
             fields.hidden = false; fields.disabled = false; prepare.hidden = false; section.hidden = true;

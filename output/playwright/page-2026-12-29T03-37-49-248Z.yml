@@ -1,0 +1,125 @@
+- generic [active] [ref=e1]:
+  - link [ref=e2] [cursor=pointer]:
+    - /url: https://app.sefaruniversal.com/
+    - img "Sefar Universal" [ref=e3]
+  - text: APP SEFAR UNIVERSAL
+  - heading "Pago en euros · Stripe" [level=1] [ref=e4]
+  - paragraph [ref=e5]: Se confirmó un pago de Banca Online 2026.
+  - heading "Datos de quien realiza el pago" [level=2] [ref=e6]
+  - table [ref=e7]:
+    - rowgroup [ref=e8]:
+      - row [ref=e9]:
+        - rowheader "Nombre del pagador" [ref=e10]
+        - cell "Persona pagadora de ejemplo" [ref=e11]
+      - row [ref=e12]:
+        - rowheader "Documento de identidad del pagador" [ref=e13]
+        - cell "DOC-123456" [ref=e14]
+      - row [ref=e15]:
+        - rowheader "Correo del pagador" [ref=e16]
+        - cell "pagador@example.com" [ref=e17]
+      - row [ref=e18]:
+        - rowheader "Forma de pago" [ref=e19]
+        - cell "STRIPE (TARJETA)" [ref=e20]
+      - row [ref=e21]:
+        - rowheader "Concepto indicado" [ref=e22]
+        - cell "Abono de cliente" [ref=e23]
+      - row [ref=e24]:
+        - rowheader "Servicio" [ref=e25]
+        - cell "Investigación genealógica" [ref=e26]
+      - row [ref=e27]:
+        - rowheader "Tipo de pago" [ref=e28]
+        - cell "Abono o cuota" [ref=e29]
+      - row [ref=e30]:
+        - rowheader "Cotización o referencia" [ref=e31]
+        - cell "COT-2026-100" [ref=e32]
+  - heading "Personas por las que se paga" [level=2] [ref=e33]
+  - table [ref=e34]:
+    - rowgroup [ref=e35]:
+      - row [ref=e36]:
+        - columnheader "Nombres y apellidos" [ref=e37]
+        - columnheader "Pasaporte o documento" [ref=e38]
+        - columnheader "Monto (EUR)" [ref=e39]
+        - columnheader "Fase del proceso" [ref=e40]
+    - rowgroup [ref=e41]:
+      - row [ref=e42]:
+        - cell "María Beneficiaria Ejemplo maria@example.com" [ref=e43]: María Beneficiaria Ejemplomaria@example.com
+        - cell "PAS-1001" [ref=e44]
+        - cell "978 EUR" [ref=e45]
+        - cell "Investigación" [ref=e46]
+      - row [ref=e47]:
+        - cell "Carlos Beneficiario Ejemplo carlos@example.com" [ref=e48]: Carlos Beneficiario Ejemplocarlos@example.com
+        - cell "PAS-1002" [ref=e49]
+        - cell "978 EUR" [ref=e50]
+        - cell "N/A" [ref=e51]
+  - heading "Información del cobro" [level=2] [ref=e52]
+  - table [ref=e53]:
+    - rowgroup [ref=e54]:
+      - row [ref=e55]:
+        - rowheader "Descripción" [ref=e56]
+        - 'cell "Investigación genealógica · Abono · Abono de cliente · Referencia: COT-2026-100" [ref=e57]'
+      - row [ref=e58]:
+        - rowheader "Importe total" [ref=e59]
+        - cell "1.956 EUR" [ref=e60]
+      - row [ref=e61]:
+        - rowheader "Moneda" [ref=e62]
+        - cell "EUR" [ref=e63]
+      - row [ref=e64]:
+        - rowheader "ID de transacción Stripe" [ref=e65]
+        - cell "pi_ejemploContabilidad" [ref=e66]
+      - row [ref=e67]:
+        - rowheader "ID de cliente Stripe" [ref=e68]
+        - cell "cus_ejemploContabilidad" [ref=e69]
+      - row [ref=e70]:
+        - rowheader "Referencia del pago" [ref=e71]
+        - cell "ff089cd9-c550-4932-9c65-e1558ad88218" [ref=e72]
+      - row [ref=e73]:
+        - rowheader "Fecha del pago" [ref=e74]
+        - cell "29/12/2026 15:30 (Caracas)" [ref=e75]
+  - heading "Información del titular de la tarjeta" [level=2] [ref=e76]
+  - table [ref=e77]:
+    - rowgroup [ref=e78]:
+      - row [ref=e79]:
+        - rowheader "Nombre y apellidos del titular" [ref=e80]
+        - cell "María Titular Ejemplo" [ref=e81]
+      - row [ref=e82]:
+        - rowheader "Correo registrado en Stripe" [ref=e83]
+        - cell "titular@example.com" [ref=e84]
+      - row [ref=e85]:
+        - rowheader "Últimos 4 dígitos de la tarjeta" [ref=e86]
+        - cell "8343" [ref=e87]
+  - heading "Dirección de facturación" [level=2] [ref=e88]
+  - table [ref=e89]:
+    - rowgroup [ref=e90]:
+      - row [ref=e91]:
+        - rowheader "Calle (línea 1)" [ref=e92]
+        - cell "Calle Ejemplo 456" [ref=e93]
+      - row [ref=e94]:
+        - rowheader "Calle (línea 2)" [ref=e95]
+        - cell "Departamento 701" [ref=e96]
+      - row [ref=e97]:
+        - rowheader "Ciudad" [ref=e98]
+        - cell "Lima" [ref=e99]
+      - row [ref=e100]:
+        - rowheader "Estado / Provincia" [ref=e101]
+        - cell "Lima" [ref=e102]
+      - row [ref=e103]:
+        - rowheader "Código postal" [ref=e104]
+        - cell "15073" [ref=e105]
+      - row [ref=e106]:
+        - rowheader "País" [ref=e107]
+        - cell "PE" [ref=e108]
+  - paragraph [ref=e109]:
+    - strong [ref=e110]: Requiere revisión de Administración para completar el registro en el COS.
+  - paragraph [ref=e111]:
+    - link "Revisar y vincular con un representado del COS" [ref=e112] [cursor=pointer]:
+      - /url: https://app.sefaruniversal.com/admin/quick-payments
+  - paragraph [ref=e113]: Los datos del pagador, beneficiarios y fase fueron indicados en el formulario. Los datos del titular y de facturación corresponden a Stripe. Administración revisará las asignaciones que no identifiquen inequívocamente a un representado antes de emitir su comprobante.
+  - strong [ref=e114]: Atención al Representado
+  - link "info@sefaruniversal.com" [ref=e115] [cursor=pointer]:
+    - /url: mailto:info@sefaruniversal.com
+  - link "+34 911 980 993" [ref=e116] [cursor=pointer]:
+    - /url: tel:+34911980993
+  - paragraph [ref=e117]:
+    - text: © 2026 Sefar Universal · Derecho Genealogista
+    - link "sefaruniversal.com" [ref=e118] [cursor=pointer]:
+      - /url: https://sefaruniversal.com/

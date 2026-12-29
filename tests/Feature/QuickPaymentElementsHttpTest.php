@@ -51,6 +51,8 @@ class QuickPaymentElementsHttpTest extends QuickPaymentDetailsTest
         $response = $this->get(route('quick-payments.create'))->assertOk()
             ->assertSee('https://js.stripe.com/endive/stripe.js', false)->assertSee('stripe-payment-element')
             ->assertSee('data-stripe-key="pk_test_fixture"', false)->assertSee('Estoy pagando para varias personas')
+            ->assertSee('name="payer_document"', false)->assertSee('name="process_phase"', false)
+            ->assertSee('stripe-billing-address-element')->assertSee('Titular y dirección de facturación')
             ->assertDontSee('name="card_number"', false)->assertDontSee('name="cvc"', false)
             ->assertDontSee('name="payment_concept"', false)->assertDontSee('sk_test_fixture');
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
@@ -89,6 +91,23 @@ class QuickPaymentElementsHttpTest extends QuickPaymentDetailsTest
         $this->postJson(route('quick-payments.store'), $this->formData())->assertOk()
             ->assertJsonPath('status','paid')->assertJsonPath('client_secret',null);
         $this->assertDatabaseCount('quick_payments',1);
+    }
+
+    public function test_reposting_a_confirmed_payment_preserves_accounting_data_without_another_charge(): void
+    {
+        \Illuminate\Support\Facades\Bus::fake();
+        $payment = $this->prepare();
+        $this->assertTrue(app(\App\Services\QuickPaymentCheckout::class)->confirm($this->sessionData($payment, [
+            'status' => 'complete', 'payment_status' => 'paid', 'payment_intent' => 'pi_repost',
+            'customer_details' => ['name' => 'Titular confirmado', 'email' => 'billing@example.test'],
+        ])));
+        $this->postJson(route('quick-payments.store'), $this->formData())->assertOk()
+            ->assertJsonPath('status', 'paid')->assertJsonPath('client_secret', null);
+        $this->assertSame('Titular confirmado', data_get($payment->fresh()->payment_details, 'stripe_accounting.name'));
+        $this->postJson(route('quick-payments.store'), array_replace($this->formData(), ['beneficiary_passport' => 'OTHER']))
+            ->assertConflict();
+        $this->assertDatabaseCount('quick_payments', 1);
+        $this->assertDatabaseCount('facturas', 0);
     }
 
     public function test_elements_cannot_bypass_required_beneficiary_fields_using_a_legacy_submission(): void
@@ -133,6 +152,73 @@ class QuickPaymentElementsHttpTest extends QuickPaymentDetailsTest
         $data['beneficiaries'][1]=array_replace($data['beneficiaries'][0],['amount'=>'70.00']);
         $this->postJson(route('quick-payments.store'),$data)->assertUnprocessable()->assertJsonValidationErrors('beneficiaries');
         $this->assertDatabaseCount('quick_payments',0);
+    }
+
+    public function test_accounting_document_and_phase_are_encrypted_and_do_not_reach_stripe_metadata_or_browser_responses(): void
+    {
+        $input = $this->formData() + ['payer_document' => ' payer-doc-123 ', 'process_phase' => ' Fase de expediente '];
+        $gateway = $this->mock(QuickPaymentStripeGateway::class);
+        $gateway->shouldReceive('create')->once()->withArgs(function (array $payload): bool {
+            $this->assertSame('required', $payload['billing_address_collection']);
+            $this->assertSame('always', $payload['customer_creation']);
+            $this->assertStringNotContainsString('PAYER-DOC', json_encode($payload));
+            $this->assertStringNotContainsString('Fase de expediente', json_encode($payload));
+
+            return true;
+        })->andReturnUsing(fn () => $this->sessionData(QuickPayment::sole()));
+        $this->postJson(route('quick-payments.store'), $input)->assertOk()
+            ->assertDontSee('PAYER-DOC')->assertDontSee('Fase de expediente');
+        $payment = QuickPayment::sole();
+        $this->assertSame('PAYER-DOC-123', data_get($payment->payment_details, 'payer_document'));
+        $this->assertSame('Fase de expediente', data_get($payment->payment_details, 'process_phase'));
+        $this->assertStringNotContainsString('PAYER-DOC-123', $payment->getRawOriginal('payment_details'));
+        $this->assertStringNotContainsString('Fase de expediente', $payment->getRawOriginal('payment_details'));
+
+        $gateway->shouldReceive('retrieve')->with('cs_test_inline', true)
+            ->andReturn($this->sessionData($payment));
+        $this->postJson(route('quick-payments.store'), $input)->assertOk();
+        $this->postJson(route('quick-payments.store'), array_replace($input, ['payer_document' => 'OTHER']))->assertConflict();
+        $this->assertDatabaseCount('quick_payments', 1);
+    }
+
+    public function test_group_phases_keep_their_own_beneficiary_when_input_indices_are_sparse(): void
+    {
+        $input = array_replace($this->formData(), [
+            'beneficiary_type' => 'group', 'payer_document' => 'GROUP-PAYER',
+            'beneficiaries' => [
+                3 => ['name' => 'Persona Una', 'email' => 'one@example.test', 'passport' => 'ONE',
+                    'amount' => '40.00', 'process_phase' => ' Fase de estudio '],
+                7 => ['name' => 'Persona Dos', 'email' => 'two@example.test', 'passport' => 'TWO',
+                    'amount' => '60.00', 'process_phase' => ''],
+            ],
+        ]);
+        $this->mock(QuickPaymentStripeGateway::class)->shouldReceive('create')->once()
+            ->withArgs(function (array $payload): bool {
+                $this->assertSame('2', $payload['metadata']['beneficiary_count']);
+                $this->assertStringNotContainsString('GROUP-PAYER', json_encode($payload));
+                $this->assertStringNotContainsString('Fase de estudio', json_encode($payload));
+
+                return true;
+            })->andReturnUsing(fn () => $this->sessionData(QuickPayment::sole()));
+        $this->postJson(route('quick-payments.store'), $input)->assertOk();
+        $details = QuickPayment::sole()->payment_details;
+        $this->assertSame('GROUP-PAYER', $details['payer_document']);
+        $this->assertSame('Fase de estudio', $details['beneficiaries'][0]['process_phase']);
+        $this->assertArrayNotHasKey('process_phase', $details['beneficiaries'][1]);
+    }
+
+    public function test_present_but_empty_document_and_invalid_accounting_fields_are_rejected_before_stripe(): void
+    {
+        $this->mock(QuickPaymentStripeGateway::class)->shouldNotReceive('create');
+        foreach ([
+            ['payer_document' => ''], ['payer_document' => '   '],
+            ['payer_document' => '<b>DOC</b>'], ['payer_document' => str_repeat('A', 101)],
+            ['process_phase' => '<b>Fase</b>'], ['process_phase' => str_repeat('A', 101)],
+        ] as $invalid) {
+            $this->postJson(route('quick-payments.store'), array_replace($this->formData(), $invalid))
+                ->assertUnprocessable()->assertJsonValidationErrors(array_keys($invalid));
+        }
+        $this->assertDatabaseCount('quick_payments', 0);
     }
 
     public function test_card_session_cancellation_is_server_verified_before_generating_another_attempt(): void

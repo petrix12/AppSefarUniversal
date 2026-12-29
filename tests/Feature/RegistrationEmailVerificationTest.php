@@ -39,6 +39,135 @@ class RegistrationEmailVerificationTest extends TestCase
         });
     }
 
+    public function test_opening_registerv2_logs_out_and_rotates_the_authenticated_session(): void
+    {
+        config(['services.google.client_id' => null]);
+        $user = User::factory()->create();
+        $this->actingAs($user)->withSession(['url.intended' => '/dashboard', 'login.id' => $user->id,
+            'login.remember' => true, '_old_input' => ['nombres' => 'María']]);
+        $oldSession = session()->getId();
+        $oldToken = session()->token();
+        $this->get('/registerv2')->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSessionMissing('url.intended')->assertSessionMissing('login.id')->assertSessionMissing('login.remember')
+            ->assertSee("if (event.persisted) window.location.reload();", false);
+        $this->assertGuest();
+        $this->assertNotSame($oldSession, session()->getId());
+        $this->assertNotSame($oldToken, session()->token());
+        $this->get('/registerv2')->assertOk();
+        $this->assertGuest();
+    }
+
+    public static function restrictedRegistrationVisitors(): array
+    {
+        return [
+            'coordinator without contract' => ['Coord. de Nacionalidad y Genealogía', false],
+            'blocked client' => ['Cliente', true],
+        ];
+    }
+
+    #[DataProvider('restrictedRegistrationVisitors')]
+    public function test_registration_logs_out_even_when_the_current_account_has_access_restrictions(string $role, bool $blocked): void
+    {
+        \Spatie\Permission\Models\Role::findOrCreate($role);
+        $user = User::factory()->create(['contrato' => 0])->syncRoles($role);
+        if ($blocked) {
+            \Illuminate\Support\Facades\Schema::create('user_access_blocks', function (\Illuminate\Database\Schema\Blueprint $table): void {
+                $table->id(); $table->unsignedBigInteger('user_id'); $table->string('reason')->nullable();
+            });
+            DB::table('user_access_blocks')->insert(['user_id' => $user->id, 'reason' => 'retired']);
+        }
+        $this->actingAs($user)->get('/registerv2')->assertOk()->assertSee('registerV2Form');
+        $this->assertGuest();
+        $this->assertTrue($user->fresh()->hasRole($role));
+        $this->assertSame($blocked, $user->fresh()->hasIndividualClientBlock());
+    }
+
+    public function test_logout_preserves_confirmed_email_google_progress_and_validation_errors(): void
+    {
+        $this->sendLink()->assertOk();
+        $this->get($this->link())->assertOk();
+        $proof = session(RegistrationEmailVerification::SESSION);
+        $google = ['email' => 'person@gmail.com', 'subject' => 'google-fixture', 'nombres' => 'Persona',
+            'apellidos' => 'Ficticia', 'authoritative_email' => true, 'expires_at' => now()->addMinutes(10)->timestamp];
+        $errors = new \Illuminate\Support\ViewErrorBag;
+        $errors->put('default', new \Illuminate\Support\MessageBag(['passport' => 'Revisa tu documento.']));
+        $user = User::factory()->create();
+        $this->actingAs($user)->withSession([
+            \App\Services\GoogleAuthenticationService::REGISTRATION => $google,
+            '_old_input' => ['nombres' => 'María'], 'errors' => $errors,
+        ])->get('/registerv2')->assertOk()->assertSessionHasErrors('passport')
+            ->assertSessionHasInput('nombres', 'María')->assertSee('Google verificado');
+        $this->assertGuest();
+        $this->assertSame($proof, session(RegistrationEmailVerification::SESSION));
+        $this->assertSame($google, session(\App\Services\GoogleAuthenticationService::REGISTRATION));
+        $this->getJson(route('registration-email.status'))->assertOk()->assertJsonPath('status', 'ready');
+    }
+
+    public function test_remembered_login_cannot_reauthenticate_after_opening_registration(): void
+    {
+        $user = User::factory()->create()->syncRoles('Cliente');
+        $login = $this->post('/login', ['email' => $user->email, 'password' => 'password', 'remember' => true,
+            'cf-turnstile-response' => 'login-'.Str::uuid()])->assertRedirect();
+        $this->assertAuthenticatedAs($user);
+        $guard = \Illuminate\Support\Facades\Auth::guard('web');
+        $cookieName = $guard->getRecallerName();
+        $cookieValue = $login->getCookie($cookieName)->getValue();
+        $rememberToken = $user->fresh()->getRememberToken();
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+        $this->withCookie($cookieName, $cookieValue)->get('/registerv2')->assertOk()->assertCookieExpired($cookieName);
+        $this->assertGuest();
+        $this->assertNotSame($rememberToken, $user->fresh()->getRememberToken());
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+        Route::middleware(['web', 'auth'])->get('/__registration-protected', fn () => response('private'));
+        $this->get('/__registration-protected')->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_opening_registration_cancels_an_unfinished_two_factor_login(): void
+    {
+        $this->withSession(['login.id' => 123, 'login.remember' => true, 'password_hash_web' => 'previous-login',
+            'auth.password_confirmed_at' => now()->timestamp, 'url.intended' => '/dashboard']);
+        $previousId = session()->getId();
+        $this->get('/registerv2')->assertOk()->assertSessionMissing('login.id')->assertSessionMissing('login.remember')
+            ->assertSessionMissing('password_hash_web')->assertSessionMissing('auth.password_confirmed_at')
+            ->assertSessionMissing('url.intended');
+        $this->assertGuest();
+        $this->assertNotSame($previousId, session()->getId());
+    }
+
+    public function test_registration_renders_a_working_csrf_token_after_logout_and_rejects_the_old_token(): void
+    {
+        $this->app->bind(\App\Http\Middleware\VerifyCsrfToken::class, fn ($app) =>
+            new class($app, $app['encrypter']) extends \App\Http\Middleware\VerifyCsrfToken {
+                protected function runningUnitTests() { return false; }
+            });
+        Route::middleware('web')->post('/__registration-csrf', fn () => response('accepted'));
+        $user = User::factory()->create();
+        $oldToken = Str::random(40);
+        $html = $this->actingAs($user)->withSession(['_token' => $oldToken])->get('/registerv2')->assertOk()->getContent();
+        $document = new \DOMDocument;
+        @$document->loadHTML($html);
+        $token = (new \DOMXPath($document))->query('//form[@id="registerV2Form"]//input[@name="_token"]')->item(0)->getAttribute('value');
+        $this->assertNotSame($oldToken, $token);
+        $this->post('/__registration-csrf', ['_token' => $oldToken])->assertStatus(419);
+        $this->post('/__registration-csrf', ['_token' => $token])->assertOk();
+    }
+
+    public function test_the_registration_logout_does_not_sign_out_other_routes_or_prevent_a_later_login(): void
+    {
+        Route::middleware(['web', 'auth'])->get('/__logout-scope', fn () => response('private'));
+        $previous = User::factory()->create();
+        $next = User::factory()->create();
+        $this->actingAs($previous)->get('/__logout-scope?next=/registerv2')->assertOk();
+        $this->assertAuthenticatedAs($previous);
+        $this->get('/registerv2')->assertOk()->assertSessionMissing('password_hash_web');
+        $this->assertGuest();
+        $this->post('/login', ['email' => $next->email, 'password' => 'password',
+            'cf-turnstile-response' => 'login-'.Str::uuid()])->assertRedirect();
+        $this->get('/__logout-scope')->assertOk();
+        $this->assertAuthenticatedAs($next);
+    }
+
     private function sendLink(string $email = 'maria@correo.invalid', bool $resend = false)
     {
         return $this->postJson(route('registration-email.send'), ['email' => $email, 'nombres' => 'María', 'apellidos' => 'García',

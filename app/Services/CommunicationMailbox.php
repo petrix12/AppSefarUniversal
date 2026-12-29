@@ -19,7 +19,8 @@ class CommunicationMailbox
     public function ready(): bool
     {
         $c=$this->settings();
-        return extension_loaded('imap') && filled($c['host']??null) && filled($c['username']??null) && filled($c['password']??null);
+        return ($this->useSecureGmailClient($c) || extension_loaded('imap'))
+            && filled($c['host']??null) && filled($c['username']??null) && filled($c['password']??null);
     }
     public function sync(): int
     {
@@ -65,7 +66,6 @@ class CommunicationMailbox
     public function testConnection(): void
     {
         $c=$this->settings();
-        if (!extension_loaded('imap')) throw new CommunicationMailboxConnectionException('missing_extension');
         if (blank($c['host']??null)) throw new CommunicationMailboxConnectionException('missing_host');
         if (blank($c['username']??null)) throw new CommunicationMailboxConnectionException('missing_username');
         if (blank($c['password']??null)) throw new CommunicationMailboxConnectionException('missing_password');
@@ -74,6 +74,7 @@ class CommunicationMailbox
             Setting::set('communications.imap_tested_at',now()->toIso8601String());
             return;
         }
+        if (!extension_loaded('imap')) throw new CommunicationMailboxConnectionException('missing_extension');
         $connection=$this->connect($c);
         imap_close($connection); imap_errors(); imap_alerts();
         Setting::set('communications.imap_tested_at',now()->toIso8601String());

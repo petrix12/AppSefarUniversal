@@ -218,6 +218,10 @@
 
     <!-- Scripts -->
     <script>
+        // A restored page skips the controller: reload so opening this form always logs out.
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted) window.location.reload();
+        });
         document.addEventListener("DOMContentLoaded", function () {
             const form = document.getElementById("registerV2Form");
             const modal = document.getElementById("successModal");

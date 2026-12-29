@@ -23,21 +23,25 @@ class QuickPaymentController extends Controller
     public function store(Request $request,QuickPaymentCheckout $checkout)
     {
         if ($response = \App\Support\BankPaymentInput::sanitize($request)) return $response;
-        app(\App\Services\PublicRegistrationGuard::class)->validate($request->all(), ['payer_name'], 'payer_email');
+        // Payments retain name/honeypot checks. Registration email exclusions must not prevent a charge.
+        // Validate the payer email syntax below, independently of registration or COS membership.
+        app(\App\Services\PublicRegistrationGuard::class)->validate($request->except('payer_email'), ['payer_name'], 'payer_email');
         $data=$request->validate(['request_key'=>['required','regex:/^[a-f0-9]{64}$/D'],'payer_name'=>['required','string','max:150','not_regex:/[\x00-\x1F]/'],
-            'payer_email'=>['required','email:rfc','max:254'],'payment_concept'=>['required_without:service_label','nullable','string','max:500','not_regex:/[<>\x00-\x1F\x7F]/u'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D'],
+            'payer_email'=>['required','email:rfc','max:254'],'payer_document'=>['sometimes','required','string','max:100','not_regex:/[<>\x00-\x1F\x7F]/u'],'payment_concept'=>['required_without:service_label','nullable','string','max:500','not_regex:/[<>\x00-\x1F\x7F]/u'],'amount'=>['required','string','regex:/^\d{1,6}(?:\.\d{1,2})?$/D'],
             'form_version' => ['required_if:checkout_ui,elements', 'nullable', 'integer', 'in:2'],
             'checkout_ui' => ['nullable', 'in:elements'],
             'beneficiary_type' => ['required_if:form_version,2', 'nullable', 'in:self,other,group'],
             'beneficiary_name' => ['required_if:beneficiary_type,other', 'nullable', 'string', 'max:150', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
             'beneficiary_email' => ['required_if:beneficiary_type,other', 'nullable', 'email:rfc', 'max:254'],
             'beneficiary_passport' => [\Illuminate\Validation\Rule::requiredIf(fn () => (int) $request->input('form_version') === 2 && $request->input('beneficiary_type') !== 'group'), 'nullable', 'string', 'max:100', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
+            'process_phase' => ['sometimes', 'nullable', 'string', 'max:100', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
             'beneficiaries' => ['required_if:beneficiary_type,group', 'prohibited_unless:beneficiary_type,group', 'array', 'min:2', 'max:10'],
-            'beneficiaries.*' => ['array:name,email,passport,amount'],
+            'beneficiaries.*' => ['array:name,email,passport,amount,process_phase'],
             'beneficiaries.*.name' => ['required', 'string', 'max:150', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
             'beneficiaries.*.email' => ['required', 'email:rfc', 'max:254'],
             'beneficiaries.*.passport' => ['required', 'string', 'max:100', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
             'beneficiaries.*.amount' => ['required', 'string', 'regex:/^\d{1,6}(?:\.\d{1,2})?$/D'],
+            'beneficiaries.*.process_phase' => ['sometimes', 'nullable', 'string', 'max:100', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
             'service_label' => ['required_if:form_version,2', 'nullable', 'string', 'max:150', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
             'payment_kind' => ['required_if:form_version,2', 'nullable', 'in:full,deposit,installment'],
             'quote_reference' => ['nullable', 'string', 'max:100', 'not_regex:/[<>\x00-\x1F\x7F]/u'],
@@ -59,11 +63,18 @@ class QuickPaymentController extends Controller
             ];
             if ($group) {
                 abort_unless(\Illuminate\Support\Facades\Schema::hasTable('quick_payment_allocations'), 503, 'Los pagos para varias personas están en actualización.');
-                $people = collect($data['beneficiaries'])->values()->map(fn ($person) => [
-                    'name' => trim($person['name']), 'email' => mb_strtolower(trim($person['email'])),
-                    'passport' => mb_strtoupper(trim($person['passport'])),
-                    'amount_minor' => \App\Services\StripeMoney::minor($person['amount'], 'EUR'),
-                ]);
+                $people = collect($data['beneficiaries'])->values()->map(function (array $person): array {
+                    $details = [
+                        'name' => trim($person['name']), 'email' => mb_strtolower(trim($person['email'])),
+                        'passport' => mb_strtoupper(trim($person['passport'])),
+                        'amount_minor' => \App\Services\StripeMoney::minor($person['amount'], 'EUR'),
+                    ];
+                    if (filled($person['process_phase'] ?? null)) {
+                        $details['process_phase'] = trim($person['process_phase']);
+                    }
+
+                    return $details;
+                });
                 $identities = $people->map(fn ($person) => $person['email']."\0".$person['passport']);
                 if ($identities->unique()->count() !== $people->count()) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['beneficiaries' => 'Cada beneficiario debe aparecer una sola vez.']);
@@ -72,6 +83,15 @@ class QuickPaymentController extends Controller
                     throw \Illuminate\Validation\ValidationException::withMessages(['beneficiaries' => 'La suma de los importes por persona debe coincidir con el importe total.']);
                 }
                 $data['payment_details']['beneficiaries'] = $people->all();
+            }
+        }
+        if (array_key_exists('payer_document', $data) || filled($data['process_phase'] ?? null)) {
+            abort_unless(\Illuminate\Support\Facades\Schema::hasColumn('quick_payments', 'payment_details'), 503, 'El formulario de pago está en actualización. Inténtalo más tarde.');
+            if (array_key_exists('payer_document', $data)) {
+                $data['payment_details']['payer_document'] = mb_strtoupper(trim($data['payer_document']));
+            }
+            if (($data['beneficiary_type'] ?? null) !== 'group' && filled($data['process_phase'] ?? null)) {
+                $data['payment_details']['process_phase'] = trim($data['process_phase']);
             }
         }
         if (blank($data['payment_concept'] ?? null)) {

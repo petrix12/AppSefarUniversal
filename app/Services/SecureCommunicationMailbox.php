@@ -51,19 +51,23 @@ class SecureCommunicationMailbox
                 $message = new Message($folder, $uid, [], '', '');
                 $raw = $message->head(fetch: true);
                 if ($raw !== '') {
-                    $header = imap_rfc822_parse_headers($raw);
-                    $from = $header->from[0] ?? null;
+                    $header = \ZBateson\MailMimeParser\Message::from($raw."\r\n", false);
+                    $from = $header->getHeader('From')?->getAddresses()[0] ?? null;
+                    $messageIds = static fn (string $name): string => implode(' ', array_map(
+                        static fn (string $id): string => '<'.$id.'>',
+                        $header->getHeader($name)?->getIds() ?? [],
+                    ));
                     if ($from) {
                         $structure = $message->bodyStructure(fetch: true);
                         $parts = $structure?->flatten() ?? [];
                         $body = $this->textBody($message, $parts);
                         $fields = [
-                            'from' => ($from->mailbox ?? '').'@'.($from->host ?? ''),
-                            'message_id' => filled($header->message_id ?? null) ? $header->message_id : ('imap-'.$validity.'-'.$uid.'-'.hash('sha256', $settings['host'].'|'.$settings['username'].'|'.$settings['folder']).'@sefar.local'),
-                            'subject' => iconv_mime_decode($header->subject ?? '', ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8') ?: ($header->subject ?? ''),
+                            'from' => $from->getEmail(),
+                            'message_id' => $header->getHeaderValue('Message-ID') ?: ('imap-'.$validity.'-'.$uid.'-'.hash('sha256', $settings['host'].'|'.$settings['username'].'|'.$settings['folder']).'@sefar.local'),
+                            'subject' => $header->getHeaderValue('Subject') ?? '',
                             'body' => $body,
-                            'in_reply_to' => $header->in_reply_to ?? '',
-                            'references' => $header->references ?? '',
+                            'in_reply_to' => $messageIds('In-Reply-To'),
+                            'references' => $messageIds('References'),
                             'has_attachments' => collect($parts)->contains(fn (BodyStructurePart $part) => $part->isAttachment() || $part->type() !== 'text'),
                             'content_unavailable' => blank($body),
                         ];

@@ -132,7 +132,7 @@ class CrmContactMirrorService
                 if ($affected) app(CosStatusChangeTracker::class)->prepare($affected);
             }
         }
-        $writeSnapshot = fn () => DB::transaction(function () use ($provider, $id, $ids, $contact, $deals, $user, $exists, $contentHash, $changed, $classification) {
+        $writeSnapshot = fn () => DB::transaction(function () use ($provider, $id, $ids, $contact, $deals, $user, $exists, $contentHash, $changed, $classification, $previous) {
             if ($provider === 'hubspot') {
                 app(CrmObjectMirrorService::class)->storeAssociationSnapshot(
                     'contacts', $id, 'deals', $ids,

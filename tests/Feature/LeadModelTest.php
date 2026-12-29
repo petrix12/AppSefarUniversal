@@ -18,10 +18,17 @@ class LeadModelTest extends TestCase
 
         Schema::create('users', function (Blueprint $table) {
             $table->id();
+            foreach (['name', 'email', 'passport', 'hs_id'] as $field) $table->string($field)->nullable();
+            $table->timestamps();
         });
 
         $migration = require database_path('migrations/2026_11_23_090000_create_leads_table.php');
         $migration->up();
+        $this->artisan('migrate', ['--path' => [
+            'database/migrations/2021_03_08_173429_create_permission_tables.php',
+            'database/migrations/2026_11_24_150000_create_crm_identity_reviews_table.php',
+        ]])->assertSuccessful();
+        \Spatie\Permission\Models\Role::findOrCreate('Cliente', 'web');
     }
 
     protected function tearDown(): void
@@ -58,26 +65,19 @@ class LeadModelTest extends TestCase
         ]);
     }
 
-    public function test_registration_conversion_closes_all_matching_leads_without_deleting_them(): void
+    public function test_ambiguous_registration_matches_remain_in_the_lead_queue_for_review(): void
     {
-        $userId = DB::table('users')->insertGetId([]);
-        Lead::create(['nombre' => 'Lead por correo', 'email' => 'CLIENTE@example.test']);
-        Lead::create(['nombre' => 'Lead por pasaporte', 'passport' => 'AB12345']);
+        $userId = DB::table('users')->insertGetId(['email' => 'cliente@example.test', 'passport' => 'ab12345']);
+        $user = User::findOrFail($userId)->syncRoles('Cliente');
+        Lead::create(['nombre' => 'Lead por correo', 'email' => 'CLIENTE@example.test', 'hubspot_id' => '101']);
+        Lead::create(['nombre' => 'Lead por pasaporte', 'passport' => 'AB12345', 'hubspot_id' => '102']);
 
-        $user = new User();
-        $user->exists = true;
-        $user->setRawAttributes([
-            'id' => $userId,
-            'email' => 'cliente@example.test',
-            'passport' => 'ab12345',
-        ]);
-
-        $this->assertSame(2, app(LeadConversionService::class)->convertFor($user));
+        $this->assertSame(0, app(LeadConversionService::class)->convertFor($user));
         $this->assertDatabaseCount('leads', 2);
-        $this->assertDatabaseMissing('leads', ['estado' => Lead::STATUS_OPEN]);
-        $this->assertDatabaseHas('leads', [
-            'converted_user_id' => $userId,
-            'estado' => Lead::STATUS_CONVERTED,
-        ]);
+        $this->assertSame(2, Lead::whereNull('converted_user_id')->where('estado', Lead::STATUS_OPEN)->count());
+        $this->assertDatabaseHas('crm_identity_reviews', ['external_id' => '101', 'status' => 'pending',
+            'reason_code' => 'registration_matches_multiple_leads']);
+        $this->assertDatabaseHas('crm_identity_reviews', ['external_id' => '102', 'status' => 'pending']);
+        $this->assertNull($user->fresh()->hs_id);
     }
 }

@@ -81,12 +81,7 @@ class TeamleaderServiceMissingCustomerIdTest extends TestCase
         $teamleader->shouldNotReceive('getProjectsWithDetailsByCustomerId');
 
         $hubspot = Mockery::mock(HubspotService::class);
-        $hubspot->shouldReceive('getDealById')
-            ->once()
-            ->with('hubspot-deal')
-            ->andReturn([
-                'properties' => ['lastmodifieddate' => '2026-01-01T00:00:00Z'],
-            ]);
+        $hubspot->shouldNotReceive('getDealById');
 
         $response = (new NegocioController($teamleader, $hubspot))->edit($deal->id);
 

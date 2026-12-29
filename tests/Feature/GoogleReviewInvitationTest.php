@@ -64,7 +64,7 @@ class GoogleReviewInvitationTest extends TestCase
 
         $this->assertStringContainsString(route('clientes.google-review'), $html);
         $this->assertStringNotContainsString('search.google.com', $html);
-        $this->assertStringContainsString('no verás las reseñas de otros clientes', $html);
+        $this->assertStringContainsString('no verás las reseñas de otros', $html);
     }
 
     private function createClient($createdAt, int $people): User

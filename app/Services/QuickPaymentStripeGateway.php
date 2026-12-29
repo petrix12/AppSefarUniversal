@@ -14,6 +14,15 @@ class QuickPaymentStripeGateway
         $options = $elements ? ['stripe_version' => self::ELEMENTS_API_VERSION] : null;
         return (new \Stripe\StripeClient((string)config('services.stripe.secret')))->checkout->sessions->retrieve($id, null, $options)->toArray();
     }
+    public function retrievePaymentIntent(string $id, bool $elements = false): array
+    {
+        $options = $elements ? ['stripe_version' => self::ELEMENTS_API_VERSION] : null;
+
+        return (new \Stripe\StripeClient((string) config('services.stripe.secret')))
+            ->paymentIntents
+            ->retrieve($id, ['expand' => ['latest_charge']], $options)
+            ->toArray();
+    }
     public function expire(string $id, bool $elements = false): array
     {
         $options = $elements ? ['stripe_version' => self::ELEMENTS_API_VERSION] : null;
