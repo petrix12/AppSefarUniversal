@@ -10,7 +10,14 @@ class ReconcileQuickPayments extends Command
     protected $description='Verifica pagos rápidos pendientes y reintenta avisos a Administración.';
     public function handle(QuickPaymentCheckout $checkout): int
     {
-        if(!Schema::hasTable('quick_payments')||!$checkout->configured())return self::SUCCESS;
+        if(!Schema::hasTable('quick_payments'))return self::SUCCESS;
+        if (app(\App\Services\QuickPaymentBankTransfer::class)->configured()) {
+            QuickPayment::where('payment_method', 'bank_transfer')->where('status', 'declared')->whereNull('notification_sent_at')
+                ->orderBy('id')->chunkById(100, function ($rows): void {
+                    foreach ($rows as $payment) app(\App\Services\QuickPaymentBankTransfer::class)->notify($payment->id);
+                });
+        }
+        if (! $checkout->configured()) return self::SUCCESS;
         if (Schema::hasColumn('quick_payments', 'reconciliation_status')) {
             QuickPayment::where('status', 'paid')->where('stripe_mode', $checkout->mode())
                 ->where(fn ($q) => $q->whereNull('factura_id')->orWhereNull('reconciliation_status')->orWhere('reconciliation_status', '!=', 'completed'))

@@ -15,6 +15,7 @@ class QuickPaymentInvoiceService
     {
         return DB::transaction(function () use ($paymentId, $clientId, $concept): Factura {
             $payment = QuickPayment::whereKey($paymentId)->lockForUpdate()->firstOrFail();
+            abort_if($payment->isBankTransfer(), 409, 'Una declaración de transferencia no confirma un ingreso ni permite emitir un comprobante.');
             abort_if(data_get($payment->payment_details, 'beneficiary_type') === 'group', 409, 'Un pago compartido debe registrarse mediante sus asignaciones.');
             abort_unless($payment->status === 'paid' && $payment->stripe_mode === 'live'
                 && $payment->currency === 'EUR' && app(\App\Services\QuickPaymentCheckout::class)->mode() === 'live'

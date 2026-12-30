@@ -114,6 +114,39 @@ Cada factura conserva el PaymentIntent real como referencia de pasarela; el hash
 
 Las notificaciones incluyen el reparto y los comprobantes de cada beneficiario; un correo enviado no garantiza entrega final al buzón. La creación/eliminación de webhooks de Stripe y los pagos históricos de otras pasarelas requieren revisión independiente de referencias y configuración; esta integración no elimina endpoints remotos ni reconstruye datos ausentes.
 
+## Declaración de transferencias bancarias
+
+El mismo formulario permite elegir **Tarjeta / Google Pay (Stripe)** o **Transferencia bancaria**. Las transferencias se declaran solamente en EUR y no muestran cuentas de destino, IBAN ni instrucciones para transferir.
+
+Se reutilizan los campos existentes para evitar pedir la misma información de nuevo:
+
+| Campo del formulario anterior | Campo compartido actual |
+| --- | --- |
+| Pasaporte del depositante | Documento de quien realiza el pago (`payer_document`) |
+| Nombre y apellidos del depositante | Nombre de quien realiza el pago (`payer_name`) |
+| Correo | Correo de quien realiza el pago (`payer_email`) |
+| Servicio por el que paga | Servicio (`service_label`) |
+| Monto total y divisa | Importe existente en EUR (`amount`); la divisa se fija en el servidor |
+| Personas por las que se paga | Beneficiario individual o grupo existente, con nombre, correo, documento e importe por persona |
+
+Solo se añaden fecha de transferencia, nombre del banco, número de recibo o referencia bancaria, archivo del recibo y observaciones opcionales. El tipo de pago, la referencia de cotización y las fases siguen usando los campos actuales. La fecha no admite días futuros; los importes se conservan en céntimos y un grupo debe sumar exactamente el total, con importes positivos por persona.
+
+El archivo es obligatorio: PDF, JPG/JPEG, PNG, GIF o DOC, de hasta 5 MB, con extensión y MIME compatibles. Se guarda cifrado en el disco local privado, fuera de `public`, con ruta y metadatos cifrados en `payment_details`. La descarga exige los permisos financieros existentes y acceso de revisor; se entrega como adjunto con `no-store`, `nosniff` y CSP sandbox. Ni el enlace público de estado ni el JSON exponen la ruta del archivo. El mismo token y los mismos datos/recibo reutilizan la declaración sin duplicar archivos; cambiar los datos o el contenido del recibo exige una solicitud nueva. Si falla el guardado en BD, se elimina el archivo nuevo.
+
+La fila compartida de `quick_payments` se identifica con `payment_method=bank_transfer`, `status=declared` y `stripe_mode=none`. `paid_at`, sesión Stripe, PaymentIntent y factura quedan vacíos. Una declaración no acredita recepción del dinero: no cobra, no crea comprobantes ni ventas en COS/Monday y no entra en la API/CSV de ingresos confirmados. Los revisores la consultan en Banca Online filtrando **Transferencias declaradas**, con los datos declarados y el recibo protegido. Esta versión recoge declaraciones; no añade un botón para confirmar automáticamente su recepción.
+
+Se envía un aviso con logo, datos del depositante y beneficiarios, referencia bancaria, fecha, importe y enlace privado al recibo a los destinatarios administrativos existentes y `contabilidad@sefarvzla.com`. Su asunto y contenido indican que está pendiente de verificar. El reconciliador existente reintenta estos avisos aun cuando Stripe no esté configurado; declarar una transferencia no depende de Stripe.
+
+### Cambio de método y Google Pay
+
+Al pasar de una tarjeta ya preparada a transferencia, el navegador espera a que el servidor confirme la cancelación o expiración del intento. Si Stripe informa que ya se pagó, muestra esa confirmación; ante un fallo de red conserva el intento anterior para comprobarlo. Tras cerrar el intento destruye Payment Element, Billing Address Element y Express Checkout Element, retira sus handlers y vacía sus contenedores. Al volver a tarjeta crea componentes nuevos. El selector se bloquea durante preparación, declaración y consultas de estado; los callbacks de un montaje anterior no pueden afectar al siguiente. Se mantiene la corrección del correo: se establece solo al crear la sesión en el servidor.
+
+Google Pay se integra mediante Express Checkout Element dentro de la sesión Stripe existente, con `googlePay=auto`, sin nuevos proveedores. Solo se muestra cuando Stripe comunica que está disponible; la tarjeta habitual sigue funcionando cuando no lo está. El evento nativo se confirma mediante las acciones de Checkout y el estado final se verifica en el servidor, igual que cualquier tarjeta. Para que aparezca en producción, el dominio de pago debe estar registrado en Stripe y la cuenta/dispositivo deben admitirlo. No se cambió configuración remota de Stripe ni se realizaron cobros reales. Referencias: [Express Checkout Element](https://docs.stripe.com/elements/express-checkout-element), [registro de dominios](https://docs.stripe.com/payments/payment-methods/pmd-registration) y [API de Checkout Elements](https://github.com/stripe/stripe-js/blob/master/types/stripe-js/checkout.d.ts).
+
+### Despliegue de esta ampliación
+
+Aplicar `2026_12_29_120000_add_payment_method_to_quick_payments` después de las migraciones existentes de detalles, interfaz y asignaciones. La migración conserva las filas anteriores como `stripe`; sin ella el formulario mantiene las tarjetas y no ofrece transferencias. Publicar también las vistas, el JavaScript y los nuevos servicios. El disco local de `storage/app/private/bank-transfer-receipts` necesita escritura y copias de seguridad privadas junto con la clave de cifrado existente. No se configura almacenamiento público ni se activan servicios de pago adicionales.
+
 ### Correo completo para Contabilidad
 
 El aviso de cada pago confirmado se dirige también a `contabilidad@sefarvzla.com`, conservando los destinatarios administrativos existentes y la plantilla compartida con el logo de Sefar. Incluye:

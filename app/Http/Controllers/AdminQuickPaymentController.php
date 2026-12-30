@@ -26,7 +26,7 @@ class AdminQuickPaymentController extends Controller
     }
     public function listing(Request $request)
     {
-        $data=$request->validate(['client_q'=>'nullable|string|max:100']);
+        $data=$request->validate(['client_q'=>'nullable|string|max:100', 'payment_method' => 'nullable|in:stripe,bank_transfer']);
         $query=trim($data['client_q']??'');
         $restrictions=app(\App\Services\ClientRestrictionService::class);
         $clients=mb_strlen($query)<2?collect():$restrictions->scopeVisible(User::query(),$request->user())->whereHas('roles',fn($q)=>$q->where('name','Cliente'))
@@ -41,7 +41,20 @@ class AdminQuickPaymentController extends Controller
             $with[] = 'allocations.invoice.compras';
             $with['allocations.matchedClient'] = fn ($query) => $restrictions->scopeVisible($query->getQuery(), $request->user())->select('id', 'name');
         }
-        $payments=QuickPayment::where('status','paid')->where('stripe_mode',app(\App\Services\QuickPaymentCheckout::class)->mode())->with($with)->latest('paid_at')->paginate(25)->withQueryString();
+        $canReviewTransfers = $restrictions->canReview($request->user())
+            && app(\App\Services\QuickPaymentBankTransfer::class)->configured();
+        $method = $data['payment_method'] ?? null;
+        abort_if($method === 'bank_transfer' && ! $canReviewTransfers, 403);
+        $paymentsQuery = QuickPayment::where(function ($query) use ($canReviewTransfers, $method): void {
+            $query->where(function ($card) use ($method): void {
+                $card->where('status', 'paid')->where('stripe_mode', app(\App\Services\QuickPaymentCheckout::class)->mode());
+                if ($method === 'bank_transfer') $card->whereRaw('1 = 0');
+            });
+            if ($canReviewTransfers && $method !== 'stripe') {
+                $query->orWhere(fn ($transfer) => $transfer->where('payment_method', 'bank_transfer')->where('status', 'declared'));
+            }
+        });
+        $payments = $paymentsQuery->with($with)->orderByRaw('COALESCE(paid_at, created_at) DESC')->orderByDesc('id')->paginate(25)->withQueryString();
         $ids=$clients->pluck('id')->merge($payments->getCollection()->map(fn($p)=>$p->matchedClient?->id)->filter())->unique()->all();
         $quoteOptions=collect();
         if ($canLinkQuotes && $ids) {
@@ -53,7 +66,7 @@ class AdminQuickPaymentController extends Controller
                 ->map(fn($q)=>['id'=>$q->id,'client_id'=>$q->client_id,'client_name'=>$q->client?->name,
                     'number'=>$q->quote_number,'balance'=>\App\Support\QuoteMoney::cents($q->total)-\App\Support\QuoteMoney::cents($q->paid_total ?: 0)]);
         }
-        return response()->view('admin.quick-payments.index',compact('payments','clients','quoteOptions','canLinkQuotes'))->header('Cache-Control','private, no-store');
+        return response()->view('admin.quick-payments.index',compact('payments','clients','quoteOptions','canLinkQuotes', 'canReviewTransfers'))->header('Cache-Control','private, no-store');
     }
     public function match(Request $request,QuickPayment $payment)
     {

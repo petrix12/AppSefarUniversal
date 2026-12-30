@@ -289,6 +289,8 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictClientRoutes::class])->g
 
     Route::middleware(['can:admin.payments', 'can:notCliente'])->prefix('admin/quick-payments')->name('quick-payments.admin.')->group(function () {
         Route::get('/export', [\App\Http\Controllers\AdminQuickPaymentController::class, 'export'])->name('export');
+        Route::get('/{payment}/transfer-receipt', \App\Http\Controllers\BankTransferReceiptController::class)
+            ->whereNumber('payment')->name('transfer-receipt');
         Route::post('/{payment}/allocations/{allocation}/match', [\App\Http\Controllers\AdminQuickPaymentController::class, 'allocation'])
             ->whereNumber('payment')->whereNumber('allocation')->name('allocation');
         Route::get('/', [\App\Http\Controllers\AdminQuickPaymentController::class, 'listing'])->defaults('navigation_title', 'Banca Online 2026 · Pagos por conciliar')->name('index');

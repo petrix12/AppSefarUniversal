@@ -19,15 +19,25 @@
 
     <div class="alert alert-info">
         Busca al representado y selecciona su presupuesto para aplicar un pago confirmado al saldo. La conciliación reutiliza el pago y su comprobante: no realiza otro cobro. Si el pago corresponde a otro concepto, puedes asociarlo solo al representado.
-        <span class="d-block mt-1">Los nuevos pagos se asocian automáticamente cuando el correo y el documento identifican a un único representado. Los casos incompletos o ambiguos quedan para revisión.</span>
+        <span class="d-block mt-1">Los pagos con tarjeta se asocian automáticamente cuando el correo y el documento identifican a un único representado. Las transferencias declaradas quedan pendientes de verificar su recepción y no generan comprobantes.</span>
     </div>
-    <div class="mb-3"><a class="btn btn-outline-primary" href="{{ route('quick-payments.admin.export') }}"><i class="fas fa-download" aria-hidden="true"></i> Exportar datos de pagos (CSV)</a></div>
+    <div class="mb-3"><a class="btn btn-outline-primary" href="{{ route('quick-payments.admin.export') }}"><i class="fas fa-download" aria-hidden="true"></i> Exportar pagos confirmados (CSV)</a></div>
 
     <div class="card">
         <div class="card-header"><h2 class="card-title">Buscar cliente para asociar</h2></div>
         <div class="card-body">
             <form method="GET" action="{{ route('quick-payments.admin.index') }}" class="form-row align-items-end">
-                <div class="form-group col-md-8 mb-md-0">
+                @if($canReviewTransfers)
+                    <div class="form-group col-md-4 mb-md-0">
+                        <label for="payment_method">Forma de pago</label>
+                        <select id="payment_method" name="payment_method" class="form-control">
+                            <option value="">Todos los registros</option>
+                            <option value="stripe" @selected(request('payment_method') === 'stripe')>Tarjeta · pagos confirmados</option>
+                            <option value="bank_transfer" @selected(request('payment_method') === 'bank_transfer')>Transferencias declaradas</option>
+                        </select>
+                    </div>
+                @endif
+                <div class="form-group {{ $canReviewTransfers ? 'col-md-4' : 'col-md-8' }} mb-md-0">
                     <label for="client_q">Nombre o correo electrónico</label>
                     <input id="client_q" name="client_q" type="search" class="form-control" value="{{ request('client_q') }}" maxlength="150" autocomplete="off">
                 </div>
@@ -64,7 +74,10 @@
                 <tbody>
                     @forelse($payments as $payment)
                         <tr>
-                            <td><code>{{ $payment->uuid }}</code><small class="d-block text-muted">Stripe: {{ $payment->payment_intent_id }}</small></td>
+                            <td><code>{{ $payment->uuid }}</code>
+                                @if($payment->isBankTransfer())<small class="d-block text-muted">Transferencia bancaria</small>
+                                @else<small class="d-block text-muted">Stripe: {{ $payment->payment_intent_id }}</small>@endif
+                            </td>
                             <td>
                                 <strong>{{ $payment->payer_name }}</strong><br>
                                 <span class="text-muted">{{ $payment->payer_email }}</span>
@@ -74,9 +87,25 @@
                                 @if(data_get($payment->payment_details, 'service_label'))<small class="d-block text-muted">Servicio: {{ data_get($payment->payment_details, 'service_label') }}</small>@endif
                                 @if(data_get($payment->payment_details, 'payment_kind'))<small class="d-block">{{ ['full' => 'Pago completo', 'deposit' => 'Inicial', 'installment' => 'Abono o cuota'][data_get($payment->payment_details, 'payment_kind')] ?? 'Otro pago' }}</small>@endif
                                 @if(data_get($payment->payment_details, 'quote_reference'))<small class="d-block">Referencia: {{ data_get($payment->payment_details, 'quote_reference') }}</small>@endif
+                                @if($payment->isBankTransfer())
+                                    <details class="mt-2">
+                                        <summary>Datos de la transferencia y recibo</summary>
+                                        <div class="small mt-2">
+                                            <strong>Documento del depositante:</strong> {{ data_get($payment->payment_details, 'payer_document') }}<br>
+                                            <strong>Fecha indicada:</strong> {{ data_get($payment->payment_details, 'bank_transfer.paid_on') }}<br>
+                                            <strong>Banco:</strong> {{ data_get($payment->payment_details, 'bank_transfer.bank') }}<br>
+                                            <strong>Número de recibo:</strong> {{ data_get($payment->payment_details, 'bank_transfer.reference') }}
+                                            @if(data_get($payment->payment_details, 'bank_transfer.notes'))<p class="mt-2" style="white-space:pre-line;">{{ data_get($payment->payment_details, 'bank_transfer.notes') }}</p>@endif
+                                            <a class="btn btn-sm btn-outline-primary mt-2" href="{{ route('quick-payments.admin.transfer-receipt', $payment) }}">Descargar recibo adjunto</a>
+                                        </div>
+                                    </details>
+                                @endif
                             </td><td class="text-nowrap">{{ format_money($payment->amount_minor / 100, 2, ',', '.') }} {{ strtoupper($payment->currency) }}</td>
                             <td>
-                                @if($payment->status === 'paid')
+                                @if($payment->isBankTransfer())
+                                    <span class="badge badge-warning">Declarada · pendiente de verificar</span>
+                                    <div class="small text-muted mt-1">Declarada {{ $payment->created_at?->format('d/m/Y H:i') }}</div>
+                                @elseif($payment->status === 'paid')
                                     <span class="badge badge-success">{{ $payment->stripe_mode === 'live' ? 'Confirmado' : 'Prueba · sin cobro real' }}</span>
                                     @if($payment->paid_at)<div class="small text-muted mt-1">{{ $payment->paid_at->format('d/m/Y H:i') }}</div>@endif
                                 @elseif($payment->status === 'pending')
@@ -106,7 +135,7 @@
                                 @if(data_get($payment->payment_details, 'beneficiary_name') && ($payment->matchedClient || app(\App\Services\ClientRestrictionService::class)->canReview(auth()->user())))
                                     <div class="mb-2"><strong>Beneficiario indicado:</strong> {{ data_get($payment->payment_details, 'beneficiary_name') }}<small class="d-block text-muted">{{ data_get($payment->payment_details, 'beneficiary_email') }}</small></div>
                                 @endif
-                                @if($payment->reconciliation_status === 'needs_review')<span class="badge badge-warning">Revisar beneficiario o concepto</span>@endif
+                                @if(!$payment->isBankTransfer() && $payment->reconciliation_status === 'needs_review')<span class="badge badge-warning">Revisar beneficiario o concepto</span>@endif
                                 @if($payment->reconciliation_status === 'failed')<span class="badge badge-warning">Registro COS pendiente de reintento</span>@endif
                                 @if(data_get($payment->payment_details, 'beneficiary_type') === 'group')
                                     <strong>Pago repartido entre varias personas</strong>
@@ -118,7 +147,22 @@
                                 @endif
                             </td>
                             <td style="min-width: 270px">
-                                @if(data_get($payment->payment_details, 'beneficiary_type') === 'group')
+                                @if($payment->isBankTransfer())
+                                    <p class="small text-muted">Recepción pendiente de verificar. Esta declaración no permite emitir un comprobante.</p>
+                                    @if(data_get($payment->payment_details, 'beneficiary_type') === 'group')
+                                        @foreach(data_get($payment->payment_details, 'beneficiaries', []) as $person)
+                                            <div class="small border-bottom pb-2 mb-2">
+                                                <strong>{{ data_get($person, 'name') }}</strong><br>
+                                                {{ data_get($person, 'email') }}<br>
+                                                Documento: {{ data_get($person, 'passport') }}<br>
+                                                {{ \App\Services\StripeMoney::display((int) data_get($person, 'amount_minor'), $payment->currency) }} · Fase: {{ data_get($person, 'process_phase') ?: 'N/A' }}
+                                            </div>
+                                        @endforeach
+                                    @else
+                                        <small>Documento del beneficiario: {{ data_get($payment->payment_details, 'beneficiary_passport') }}<br>
+                                            Fase: {{ data_get($payment->payment_details, 'process_phase') ?: 'N/A' }}</small>
+                                    @endif
+                                @elseif(data_get($payment->payment_details, 'beneficiary_type') === 'group')
                                     @if(app(\App\Services\ClientRestrictionService::class)->canReview(auth()->user()) && \Illuminate\Support\Facades\Schema::hasTable('quick_payment_allocations'))
                                         @foreach($payment->allocations as $allocation)
                                             <div class="border rounded p-2 mb-2">

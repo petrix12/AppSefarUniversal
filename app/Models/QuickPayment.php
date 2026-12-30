@@ -8,6 +8,10 @@ class QuickPayment extends Model
     protected $casts=['payer_name'=>'encrypted','payer_email'=>'encrypted','checkout_url'=>'encrypted','match_note'=>'encrypted','payment_concept'=>'encrypted','amount_minor'=>'integer',
         'payment_details'=>'encrypted:array','reconciliation_checked_at'=>'datetime',
         'last_checked_at'=>'datetime','checkout_started_at'=>'datetime','paid_at'=>'datetime','notification_sent_at'=>'datetime','notification_leased_until'=>'datetime','matched_at'=>'datetime','notification_failed'=>'boolean'];
+    public function isBankTransfer(): bool
+    {
+        return $this->payment_method === 'bank_transfer';
+    }
     public function receiptConcept(): string
     {
         $details = $this->payment_details ?? [];

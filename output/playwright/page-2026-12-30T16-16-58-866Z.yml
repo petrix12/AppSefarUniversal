@@ -1,0 +1,79 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - img "Sefar Universal" [ref=e4]
+      - generic [ref=e5]:
+        - strong [ref=e6]: Banca Online 2026
+        - generic [ref=e7]: Especialistas en Derecho Genealogista
+  - main [ref=e8]:
+    - generic [ref=e9]:
+      - generic [ref=e11]:
+        - heading "Realizar un pago" [level=1] [ref=e12]
+        - paragraph [ref=e13]: Indica quién paga, para quién es el pago y el servicio correspondiente.
+      - generic [ref=e14]:
+        - generic [aria-hidden]:
+          - generic:
+            - text: Sitio web
+            - textbox
+        - group "Método de pago" [ref=e15]:
+          - generic [ref=e17]:
+            - generic [ref=e18]: Elige cómo realizarás el pago
+            - combobox "Elige cómo realizarás el pago" [required] [ref=e19]:
+              - option "Tarjeta / Google Pay (Stripe)" [selected]
+              - option "Transferencia bancaria"
+          - paragraph [ref=e20]: Elige tarjeta o declara una transferencia ya realizada. Google Pay se mostrará cuando esté disponible en tu dispositivo.
+        - group [ref=e21]:
+          - group [ref=e22]:
+            - generic [ref=e23]:
+              - generic [ref=e24]: Nombre de quien realiza el pago
+              - textbox "Nombre de quien realiza el pago" [required] [ref=e25]
+            - generic [ref=e26]:
+              - generic [ref=e27]: Correo de quien realiza el pago
+              - textbox "Correo de quien realiza el pago" [required] [ref=e28]
+            - paragraph [ref=e29]: Puedes pagar con cualquier correo válido, aunque no esté registrado en el COS. No necesitas verificarlo para realizar el pago.
+            - generic [ref=e30]:
+              - generic [ref=e31]: Documento de quien realiza el pago
+              - textbox "Documento de quien realiza el pago" [required] [ref=e32]
+            - group "¿Para quién es este pago?" [ref=e33]:
+              - generic [ref=e35]:
+                - generic [ref=e36]: Persona beneficiaria
+                - combobox "Persona beneficiaria" [required] [ref=e37]:
+                  - option "Estoy pagando para mí" [selected]
+                  - option "Estoy pagando para otra persona"
+                  - option "Estoy pagando para varias personas"
+              - generic [ref=e38]:
+                - generic [ref=e39]:
+                  - generic [ref=e40]: Pasaporte o documento del beneficiario
+                  - textbox "Pasaporte o documento del beneficiario" [required] [ref=e41]
+                - paragraph [ref=e42]: Indica el documento con el que se registró el beneficiario o su documento actual. Puedes pagar con un correo distinto al registrado; si los datos no coinciden, Administración revisará la asociación del pago. Si pagas por varias personas, selecciona esa opción e indica cuánto corresponde a cada una.
+                - generic [ref=e43]:
+                  - generic [ref=e44]: Fase del proceso (si corresponde)
+                  - textbox "Fase del proceso (si corresponde)" [ref=e45]
+            - generic [ref=e46]:
+              - generic [ref=e47]: Servicio que estás pagando
+              - textbox "Servicio que estás pagando" [required] [ref=e48]:
+                - /placeholder: "Ej.: Auditoría de expediente"
+                - text: Auditoría de expediente
+            - generic [ref=e49]:
+              - generic [ref=e50]: Tipo de pago
+              - combobox "Tipo de pago" [required] [ref=e51]:
+                - option "Selecciona una opción" [selected]
+                - option "Pago completo"
+                - option "Inicial"
+                - option "Abono o cuota"
+            - generic [ref=e52]:
+              - generic [ref=e53]: Número de cotización o referencia (opcional)
+              - textbox "Número de cotización o referencia (opcional)" [ref=e54]
+            - generic [ref=e55]:
+              - generic [ref=e56]: Importe (EUR)
+              - spinbutton "Importe (EUR)" [required] [ref=e57]
+            - paragraph [ref=e58]: Mínimo 1 EUR. Revisarás el importe antes de confirmar el pago.
+        - button "Continuar al pago seguro" [ref=e59] [cursor=pointer]
+      - paragraph [ref=e60]: Paga aquí sin volver a escribir tus datos. Tu banco puede solicitar una verificación de seguridad.
+  - contentinfo [ref=e61]:
+    - text: Atención al Representado
+    - link "info@sefaruniversal.com" [ref=e62] [cursor=pointer]:
+      - /url: mailto:info@sefaruniversal.com
+    - text: ·
+    - link "+34 911 980 993" [ref=e63] [cursor=pointer]:
+      - /url: tel:+34911980993

@@ -37,6 +37,7 @@ class QuickPaymentCheckout
         if (\Illuminate\Support\Facades\Schema::hasColumn('quick_payments', 'checkout_ui')) $attributes['checkout_ui'] = $uiMode;
         if (isset($data['payment_details'])) $attributes['payment_details'] = $data['payment_details'];
         $payment=QuickPayment::firstOrCreate(['token_hash'=>hash('sha256',$data['request_key'])], $attributes);
+        abort_if($payment->isBankTransfer(), 409, 'La referencia ya corresponde a una transferencia declarada. Abre un formulario nuevo.');
         abort_unless($payment->payer_name===$data['payer_name'] && $payment->payer_email===mb_strtolower($data['payer_email']) && $payment->amount_minor===$minor && ($payment->payment_concept===null || $payment->payment_concept===$data['payment_concept']),409,'La referencia ya corresponde a otro pago. Abre un formulario nuevo.');
         // Verified Stripe enrichment is not part of the submitted form identity.
         $submittedDetails = \Illuminate\Support\Arr::except($payment->payment_details ?? [], ['stripe_accounting']);
@@ -158,6 +159,7 @@ class QuickPaymentCheckout
     }
     public function refresh(QuickPayment $payment): QuickPayment
     {
+        if ($payment->isBankTransfer()) return $payment->fresh();
         if($payment->status==='paid') {
             $this->reconcile($payment->id);
             return $payment->fresh();
@@ -180,6 +182,7 @@ class QuickPaymentCheckout
         if(!$payment)return false;
         $valid=DB::transaction(function()use($payment,$session):bool{
             $row=QuickPayment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            if ($row->isBankTransfer()) return false;
             if($row->stripe_mode!==$this->mode()||data_get($session,'metadata.quick_payment')!==$row->uuid
                 ||($session['client_reference_id']??null)!==$row->uuid||($session['amount_total']??null)!==$row->amount_minor
                 ||strtoupper($session['currency']??'')!==$row->currency||!preg_match('/^pi_[A-Za-z0-9]+$/D',(string)($session['payment_intent']??'')))return false;
@@ -221,7 +224,7 @@ class QuickPaymentCheckout
     {
         $payment=DB::transaction(function()use($id){
             $row=QuickPayment::whereKey($id)->lockForUpdate()->firstOrFail();
-            if($row->status!=='paid'||$row->notification_sent_at||$row->notification_leased_until?->isFuture())return null;
+            if($row->isBankTransfer()||$row->status!=='paid'||$row->notification_sent_at||$row->notification_leased_until?->isFuture())return null;
             $row->update(['notification_leased_until'=>now()->addMinutes(5)]);return $row;
         });
         if(!$payment)return;
