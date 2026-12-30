@@ -270,7 +270,9 @@
         actions = loaded.actions;
         billingAddressElement = checkout.createBillingAddressElement();
         billingAddressElement.mount('#stripe-billing-address-element');
-        paymentElement = checkout.createPaymentElement({layout: 'accordion', fields: {billingDetails: {name: 'never', address: 'never', email: 'never', phone: 'never'}}});
+        // Hide only data collected by the address Element or fixed on the Session.
+        // Hiding phone as well makes Checkout require fully manual billing collection.
+        paymentElement = checkout.createPaymentElement({layout: 'accordion', fields: {billingDetails: {name: 'never', address: 'never', email: 'never'}}});
         paymentElement.mount('#stripe-payment-element');
         byId('stripe-wallet-status').textContent = 'Comprobando disponibilidad de Apple Pay y Google Pay…';
         byId('stripe-wallet-status').hidden = false;

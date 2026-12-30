@@ -165,6 +165,7 @@ class QuickPaymentElementsHttpTest extends QuickPaymentDetailsTest
         $gateway->shouldReceive('create')->once()->withArgs(function (array $payload): bool {
             $this->assertSame('required', $payload['billing_address_collection']);
             $this->assertSame('always', $payload['customer_creation']);
+            $this->assertFalse(data_get($payload, 'phone_number_collection.enabled', false));
             $this->assertStringNotContainsString('PAYER-DOC', json_encode($payload));
             $this->assertStringNotContainsString('Fase de expediente', json_encode($payload));
 

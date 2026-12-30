@@ -53,8 +53,16 @@ function setup({resume = false, payerEmail = 'payer@sefarvzla.com', stripe = tru
             confirmations.push(options); return {type: 'success'};
         }}}),
         createPaymentElement: options => {
+            // Checkout treats every hidden billing field as fully manual collection,
+            // which also requires a phone-enabled Session and a separately supplied phone.
+            const billing = options.fields.billingDetails;
+            if (billing === 'never' || ['name', 'address', 'email', 'phone'].every(field => billing?.[field] === 'never')) {
+                throw new Error('You specified "never" for fields.billing_details when creating the Payment Element. This requires setting phone_number_collection.enabled to true.');
+            }
             assert.equal(options.fields.billingDetails.address, 'never');
             assert.equal(options.fields.billingDetails.name, 'never');
+            assert.equal(options.fields.billingDetails.email, 'never');
+            assert.equal(options.fields.billingDetails.phone ?? 'auto', 'auto');
             return {mount() { mounts++; }, destroy() { destroyed++; }};
         },
         createBillingAddressElement: () => ({mount(target) {
@@ -127,6 +135,16 @@ test('group identity and amount fields stay required and follow their beneficiar
     type.value = 'self'; type.listeners.change();
     assert.equal(retainedPassport.disabled, true);
     assert.equal(retainedPassport.required, false);
+});
+
+test('separate billing collection opens card and wallet elements without requiring a manual phone number', async () => {
+    const page = setup();
+    await page.node('quick-payment-form').listeners.submit({preventDefault() {}});
+    assert.equal(page.node('payment-errors').hidden, true);
+    assert.equal(page.addressMounts(), 1);
+    assert.equal(page.mounts(), 1);
+    assert.equal(page.expressMounts(), 1);
+    assert.equal(page.node('confirm-card-payment').disabled, false);
 });
 
 for (const resume of [false, true]) {
