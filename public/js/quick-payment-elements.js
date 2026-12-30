@@ -24,6 +24,8 @@
     let billingAddressElement = null;
     let expressCheckoutElement = null;
     let expressReadyHandler = null;
+    let expressAvailabilityHandler = null;
+    let expressLoadErrorHandler = null;
     let expressConfirmHandler = null;
     let actions = null;
     let busy = false;
@@ -75,7 +77,7 @@
                 input.name = `beneficiaries[${index}][${input.dataset.field}]`;
                 input.id = `recipient-${index}-${input.dataset.field}`;
                 input.closest('label').htmlFor = input.id;
-                input.required = beneficiaryType.value === 'group' && input.dataset.field !== 'process_phase';
+                input.required = beneficiaryType.value === 'group';
                 input.disabled = beneficiaryType.value !== 'group';
             });
             row.querySelector('button').disabled = recipients.children.length <= 2;
@@ -86,14 +88,13 @@
     function addPerson() {
         if (recipients.children.length >= 10) return;
         const row = document.createElement('div');
-        row.className = 'payment-recipient';
+        row.className = 'payment-recipient payment-fields';
         const heading = document.createElement('h3');
         heading.className = 'h6';
         row.append(heading);
         for (const [field, title, type, max] of [
             ['name', 'Nombre y apellidos', 'text', 150], ['email', 'Correo del beneficiario', 'email', 254],
             ['passport', 'Pasaporte o documento del beneficiario', 'text', 100], ['amount', 'Importe para esta persona (EUR)', 'number', 20],
-            ['process_phase', 'Fase del proceso (si corresponde)', 'text', 100],
         ]) {
             const label = document.createElement('label');
             const text = document.createElement('span');
@@ -119,7 +120,6 @@
         byId('beneficiary-single-document').hidden = group;
         byId('beneficiary_passport').disabled = group;
         byId('beneficiary_passport').required = !group;
-        byId('process_phase').disabled = group;
         byId('beneficiary-group-fields').hidden = !group;
         if (group) while (recipients.children.length < 2) addPerson();
         renumber();
@@ -137,16 +137,33 @@
             : 'Mínimo 1 EUR. Revisarás el importe antes de confirmar el pago.';
         byId('card-payment-security-hint').hidden = transfer;
     }
-    function clearStripeElements() {
-        stripeGeneration++;
+    function clearExpressCheckoutElement() {
         if (expressCheckoutElement) {
             if (expressReadyHandler) expressCheckoutElement.off('ready', expressReadyHandler);
+            if (expressAvailabilityHandler) expressCheckoutElement.off('availablepaymentmethodschange', expressAvailabilityHandler);
+            if (expressLoadErrorHandler) expressCheckoutElement.off('loaderror', expressLoadErrorHandler);
             if (expressConfirmHandler) expressCheckoutElement.off('confirm', expressConfirmHandler);
             expressCheckoutElement.destroy();
         }
         expressCheckoutElement = null;
         expressReadyHandler = null;
+        expressAvailabilityHandler = null;
+        expressLoadErrorHandler = null;
         expressConfirmHandler = null;
+        byId('stripe-express-checkout-element').replaceChildren();
+        byId('stripe-express-checkout-element').hidden = true;
+        byId('stripe-wallet-status').textContent = '';
+        byId('stripe-wallet-status').hidden = true;
+    }
+    function showWalletLoadError() {
+        byId('stripe-express-checkout-element').hidden = true;
+        byId('stripe-wallet-status').textContent = 'No se pudieron cargar Apple Pay y Google Pay. Puedes continuar con tu tarjeta.';
+        byId('stripe-wallet-status').hidden = false;
+        console.warn('No se pudieron cargar los botones de pago de Stripe.');
+    }
+    function clearStripeElements() {
+        stripeGeneration++;
+        clearExpressCheckoutElement();
         paymentElement?.destroy();
         paymentElement = null;
         billingAddressElement?.destroy();
@@ -154,8 +171,6 @@
         actions = null;
         byId('stripe-payment-element').replaceChildren();
         byId('stripe-billing-address-element').replaceChildren();
-        byId('stripe-express-checkout-element').replaceChildren();
-        byId('stripe-express-checkout-element').hidden = true;
     }
     function returnToForm(selectedMethod) {
         data = null;
@@ -257,24 +272,40 @@
         billingAddressElement.mount('#stripe-billing-address-element');
         paymentElement = checkout.createPaymentElement({layout: 'accordion', fields: {billingDetails: {name: 'never', address: 'never', email: 'never', phone: 'never'}}});
         paymentElement.mount('#stripe-payment-element');
+        byId('stripe-wallet-status').textContent = 'Comprobando disponibilidad de Apple Pay y Google Pay…';
+        byId('stripe-wallet-status').hidden = false;
         try {
             expressCheckoutElement = checkout.createExpressCheckoutElement({
-                paymentMethods: {googlePay: 'auto', applePay: 'never', link: 'never', paypal: 'never'},
+                // "always" also offers wallet setup on supported browsers; Stripe still determines eligibility.
+                paymentMethods: {googlePay: 'always', applePay: 'always', link: 'never', paypal: 'never'},
             });
-            expressReadyHandler = event => {
+            const updateWalletAvailability = available => {
                 if (generation !== stripeGeneration || paid) return;
-                const available = event.availablePaymentMethods;
-                byId('stripe-express-checkout-element').hidden = !available?.googlePay;
+                const hasWallet = Boolean(available?.applePay || available?.googlePay);
+                byId('stripe-express-checkout-element').hidden = !hasWallet;
+                byId('stripe-wallet-status').hidden = hasWallet;
+                byId('stripe-wallet-status').textContent = hasWallet ? ''
+                    : 'Apple Pay y Google Pay no están disponibles para este pago. Puedes continuar con tu tarjeta.';
+            };
+            expressReadyHandler = event => updateWalletAvailability(event.availablePaymentMethods);
+            expressAvailabilityHandler = event => updateWalletAvailability({
+                applePay: event.paymentMethods?.applePay?.available,
+                googlePay: event.paymentMethods?.googlePay?.available,
+            });
+            expressLoadErrorHandler = () => {
+                if (generation !== stripeGeneration || paid) return;
+                showWalletLoadError();
             };
             expressConfirmHandler = async event => {
                 if (generation !== stripeGeneration || busy || polling || paid || !actions || !data) return;
                 busy = true;
                 confirm.disabled = true;
                 edit.disabled = true;
-                message.textContent = 'Procesando el pago con Google Pay…';
+                errors.hidden = true;
+                message.textContent = 'Procesando el pago…';
                 try {
                     const result = await actions.confirm({redirect: 'if_required', expressCheckoutConfirmEvent: event});
-                    if (result.type === 'error') throw new Error(result.error?.message || 'No se pudo confirmar Google Pay.');
+                    if (result.type === 'error') throw new Error(result.error?.message || 'No se pudo confirmar el pago.');
                     message.textContent = 'Comprobando la confirmación del pago…';
                     await checkState();
                 } catch (error) {
@@ -286,20 +317,14 @@
                 }
             };
             expressCheckoutElement.on('ready', expressReadyHandler);
+            expressCheckoutElement.on('availablepaymentmethodschange', expressAvailabilityHandler);
+            expressCheckoutElement.on('loaderror', expressLoadErrorHandler);
             expressCheckoutElement.on('confirm', expressConfirmHandler);
             byId('stripe-express-checkout-element').hidden = false;
             expressCheckoutElement.mount('#stripe-express-checkout-element');
         } catch (_) {
-            if (expressCheckoutElement) {
-                if (expressReadyHandler) expressCheckoutElement.off('ready', expressReadyHandler);
-                if (expressConfirmHandler) expressCheckoutElement.off('confirm', expressConfirmHandler);
-                expressCheckoutElement.destroy();
-            }
-            expressCheckoutElement = null;
-            expressReadyHandler = null;
-            expressConfirmHandler = null;
-            byId('stripe-express-checkout-element').replaceChildren();
-            byId('stripe-express-checkout-element').hidden = true;
+            clearExpressCheckoutElement();
+            showWalletLoadError();
         }
         confirm.textContent = `Pagar ${money(result.amount_minor, result.currency)}`;
         confirm.disabled = false;

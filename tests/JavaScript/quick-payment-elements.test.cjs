@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const script = fs.readFileSync(require('node:path').join(__dirname, '../../public/js/quick-payment-elements.js'), 'utf8');
 const flush = () => new Promise(setImmediate);
 
-function setup({resume = false, payerEmail = 'payer@sefarvzla.com', stripe = true, stripeScript = true, transfer = true, googlePay = true, selectedMethod, responses = {}} = {}) {
+function setup({resume = false, payerEmail = 'payer@sefarvzla.com', stripe = true, stripeScript = true, transfer = true, googlePay = true, applePay = false, expressError = null, selectedMethod, responses = {}} = {}) {
     const nodes = new Map();
     const element = (tagName = 'div') => ({
         tagName, value: '', dataset: {}, children: [], hidden: false, disabled: false, textContent: '',
@@ -61,12 +61,18 @@ function setup({resume = false, payerEmail = 'payer@sefarvzla.com', stripe = tru
             assert.equal(target, '#stripe-billing-address-element'); addressMounts++;
         }, destroy() { addressDestroyed++; }}),
         createExpressCheckoutElement: options => {
-            assert.equal(options.paymentMethods.googlePay, 'auto');
+            assert.equal(options.paymentMethods.googlePay, 'always');
+            assert.equal(options.paymentMethods.applePay, 'always');
+            if (expressError === 'create') throw new Error('Fixture: wallet creation failed');
             expressHandlers = {};
             return {
                 on(name, handler) { expressHandlers[name] = handler; },
                 off(name) { delete expressHandlers[name]; },
-                mount() { expressMounts++; expressHandlers.ready?.({availablePaymentMethods: googlePay ? {googlePay: true} : {}}); },
+                mount() {
+                    expressMounts++;
+                    if (expressError === 'mount') throw new Error('Fixture: wallet mounting failed');
+                    expressHandlers.ready?.({availablePaymentMethods: {googlePay, applePay}});
+                },
                 destroy() { expressDestroyed++; },
             };
         },
@@ -99,29 +105,28 @@ function setup({resume = false, payerEmail = 'payer@sefarvzla.com', stripe = tru
         fetches, navigations, requestKey, checkoutUi};
 }
 
-test('group phases stay optional and follow their beneficiary when rows are removed', () => {
+test('group identity and amount fields stay required and follow their beneficiary when rows are removed', () => {
     const page = setup();
     const type = page.node('beneficiary_type');
     type.value = 'group'; type.listeners.change();
     const recipients = page.node('payment-recipients');
     assert.equal(recipients.children.length, 2);
-    assert.equal(page.node('process_phase').disabled, true);
     for (const row of recipients.children) {
+        assert.deepEqual(row.querySelectorAll('[data-field]').map(input => input.dataset.field), ['name', 'email', 'passport', 'amount']);
         for (const input of row.querySelectorAll('[data-field]')) {
-            assert.equal(input.required, input.dataset.field !== 'process_phase');
+            assert.equal(input.required, true);
             assert.equal(input.disabled, false);
         }
     }
-    const retainedPhase = recipients.children[1].querySelectorAll('[data-field]').find(input => input.dataset.field === 'process_phase');
-    retainedPhase.value = 'Investigación';
+    const retainedPassport = recipients.children[1].querySelectorAll('[data-field]').find(input => input.dataset.field === 'passport');
+    retainedPassport.value = 'DOC-1234';
     page.node('add-payment-recipient').listeners.click();
     recipients.children[0].querySelector('button').listeners.click();
-    assert.equal(retainedPhase.name, 'beneficiaries[0][process_phase]');
-    assert.equal(retainedPhase.value, 'Investigación');
+    assert.equal(retainedPassport.name, 'beneficiaries[0][passport]');
+    assert.equal(retainedPassport.value, 'DOC-1234');
     type.value = 'self'; type.listeners.change();
-    assert.equal(page.node('process_phase').disabled, false);
-    assert.equal(retainedPhase.disabled, true);
-    assert.equal(retainedPhase.required, false);
+    assert.equal(retainedPassport.disabled, true);
+    assert.equal(retainedPassport.required, false);
 });
 
 for (const resume of [false, true]) {
@@ -161,6 +166,7 @@ test('switching from a pending card session cancels authoritatively, destroys ev
     assert.equal(page.addressDestroyed(), 1);
     assert.equal(page.expressDestroyed(), 1);
     assert.equal(page.requestKey.value, 'c'.repeat(64));
+    assert.deepEqual(Object.keys(page.expressHandlers()), []);
     page.method.value = 'stripe';
     page.method.listeners.change();
     assert.equal(page.node('transfer-details-fields').hidden, true);
@@ -217,24 +223,59 @@ test('transfer declaration works without Stripe and redirects only to same-origi
     assert.equal(page.navigations[0], 'https://app.test/declaracion/abc');
 });
 
-test('wallet confirmation passes the Stripe event into Checkout actions', async () => {
-    const page = setup();
-    await page.node('quick-payment-form').listeners.submit({preventDefault() {}});
-    const event = {paymentMethod: {id: 'pm_google_pay'}};
-    await page.expressHandlers().confirm(event);
-    assert.equal(page.confirmations.length, 1);
-    assert.equal(page.confirmations[0].expressCheckoutConfirmEvent, event);
-    assert.equal(page.node('card-payment-success').hidden, false);
-});
+for (const wallet of ['applePay', 'googlePay']) {
+    test(`${wallet} alone is visible and confirms through the existing Checkout session`, async () => {
+        const page = setup({googlePay: false, applePay: false, [wallet]: true});
+        await page.node('quick-payment-form').listeners.submit({preventDefault() {}});
+        assert.equal(page.node('stripe-express-checkout-element').hidden, false);
+        assert.equal(page.node('stripe-wallet-status').hidden, true);
+        const event = {expressPaymentType: wallet === 'applePay' ? 'apple_pay' : 'google_pay'};
+        await page.expressHandlers().confirm(event);
+        assert.equal(page.confirmations.length, 1);
+        assert.equal(page.confirmations[0].expressCheckoutConfirmEvent, event);
+        assert.equal(page.node('card-payment-success').hidden, false);
+    });
+}
 
-test('card payment remains available when Stripe reports Google Pay is not eligible', async () => {
+test('wallet visibility tracks Stripe availability updates after the initial ready event', async () => {
     const page = setup({googlePay: false});
     await page.node('quick-payment-form').listeners.submit({preventDefault() {}});
     assert.equal(page.node('stripe-express-checkout-element').hidden, true);
+    page.expressHandlers().availablepaymentmethodschange({paymentMethods: {applePay: {available: true}, googlePay: {available: true}}});
+    assert.equal(page.node('stripe-express-checkout-element').hidden, false);
+    assert.equal(page.node('stripe-wallet-status').hidden, true);
+    page.expressHandlers().availablepaymentmethodschange({paymentMethods: {applePay: {available: false}, googlePay: {available: false}}});
+    assert.equal(page.node('stripe-express-checkout-element').hidden, true);
+    assert.equal(page.node('stripe-wallet-status').hidden, false);
+    page.expressHandlers().availablepaymentmethodschange({});
+    assert.equal(page.node('stripe-express-checkout-element').hidden, true);
+});
+
+test('card payment remains available with an explanation when Stripe reports neither wallet is eligible', async () => {
+    const page = setup({googlePay: false});
+    await page.node('quick-payment-form').listeners.submit({preventDefault() {}});
+    assert.equal(page.node('stripe-express-checkout-element').hidden, true);
+    assert.equal(page.node('stripe-wallet-status').hidden, false);
+    assert.match(page.node('stripe-wallet-status').textContent, /no están disponibles/);
     assert.equal(page.node('confirm-card-payment').disabled, false);
     await page.node('confirm-card-payment').listeners.click();
     assert.equal(page.confirmations.length, 1);
 });
+
+for (const failure of ['create', 'mount', 'loaderror']) {
+    test(`a wallet ${failure} failure is explained without blocking card payment`, async () => {
+        const page = setup({expressError: failure});
+        await page.node('quick-payment-form').listeners.submit({preventDefault() {}});
+        if (failure === 'loaderror') page.expressHandlers().loaderror({error: {message: 'Fixture: network failed'}});
+        assert.equal(page.node('stripe-express-checkout-element').hidden, true);
+        assert.equal(page.node('stripe-wallet-status').hidden, false);
+        assert.match(page.node('stripe-wallet-status').textContent, /No se pudieron cargar Apple Pay y Google Pay/);
+        assert.equal(page.node('confirm-card-payment').disabled, false);
+        await page.node('confirm-card-payment').listeners.click();
+        assert.equal(page.confirmations.length, 1);
+        assert.equal(page.node('card-payment-success').hidden, false);
+    });
+}
 
 test('a delayed card preparation freezes the selected method and includes it in the submitted form', async () => {
     let resolvePreparation;
@@ -302,9 +343,12 @@ test('callbacks from a destroyed wallet cannot alter or charge a newly mounted s
     await page.method.listeners.change();
     await page.node('quick-payment-form').listeners.submit({preventDefault() {}});
     staleHandlers.ready({availablePaymentMethods: {}});
+    staleHandlers.availablepaymentmethodschange({});
+    staleHandlers.loaderror({error: {message: 'Fixture: stale error'}});
     await staleHandlers.confirm({paymentMethod: {id: 'pm_stale'}});
     assert.equal(page.confirmations.length, 0);
     assert.equal(page.node('stripe-express-checkout-element').hidden, false);
+    assert.equal(page.node('stripe-wallet-status').hidden, true);
     await page.expressHandlers().confirm({paymentMethod: {id: 'pm_current'}});
     assert.equal(page.confirmations.length, 1);
 });

@@ -51,8 +51,12 @@ class QuickPaymentElementsHttpTest extends QuickPaymentDetailsTest
         $response = $this->get(route('quick-payments.create'))->assertOk()
             ->assertSee('https://js.stripe.com/endive/stripe.js', false)->assertSee('stripe-payment-element')
             ->assertSee('data-stripe-key="pk_test_fixture"', false)->assertSee('Estoy pagando para varias personas')
-            ->assertSee('name="payer_document"', false)->assertSee('name="process_phase"', false)
+            ->assertSee('name="payer_document"', false)
+            ->assertSee('PAGO CON TARJETA DE DEBITO/CREDITO')
+            ->assertDontSee('Tarjeta / Google Pay (Stripe)')
+            ->assertDontSee('name="process_phase"', false)->assertDontSee('name="quote_reference"', false)
             ->assertSee('stripe-billing-address-element')->assertSee('Titular y dirección de facturación')
+            ->assertSee('stripe-express-checkout-element')->assertSee('stripe-wallet-status')
             ->assertDontSee('name="card_number"', false)->assertDontSee('name="cvc"', false)
             ->assertDontSee('name="payment_concept"', false)->assertDontSee('sk_test_fixture');
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
